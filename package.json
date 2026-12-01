@@ -1,5 +1,5 @@
 {
-  "name": "tarkov-offline-map",
+  "name": "aquamap",
   "productName": "淼图-Aqua Map",
   "version": "2.6.7",
   "description": "淼图-Aqua Map - 日志自动识别地图 + 截图定位 + 悬浮小地图，默认完全本地运行；房间联机（和队友互看位置与标注）为可选功能",
@@ -70,7 +70,7 @@
     "postject": "^1.0.0-alpha.6"
   },
   "build": {
-    "appId": "com.neppure.tarkov-offline-map",
+    "appId": "com.haipengw18.aquamap",
     "productName": "淼图-Aqua Map",
     "directories": {
       "output": "dist",
@@ -122,7 +122,7 @@
         }
       ],
       "icon": "build/icon.png",
-      "artifactName": "tarkov-offline-map-${version}-win-x64.${ext}"
+      "artifactName": "AquaMap-${version}-win-x64.${ext}"
     }
   },
   "dependencies": {

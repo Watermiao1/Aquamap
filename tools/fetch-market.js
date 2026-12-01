@@ -32,7 +32,7 @@ const REPO = path.join(__dirname, '..');
 const BASE = 'https://json.tarkov.dev';
 const OUT = path.join(REPO, 'data', 'market-dump.json');
 const ECON = path.join(REPO, 'data', 'economy-dump.json');
-const UA = 'tarkov-offline-map/2.5 (+https://github.com/neppure/tarkov-offline-map)';
+const UA = 'AquaMap/2.5 (+https://github.com/haipengw18/Aquamap)';
 
 const arg = (name, dflt) => {
   const a = process.argv.find((x) => x.startsWith(`--${name}`));

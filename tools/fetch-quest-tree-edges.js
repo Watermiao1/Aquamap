@@ -22,7 +22,7 @@ const DATA = path.join(ROOT, 'data');
 const OUT = path.join(DATA, 'quest-requires.json');
 
 const res = await fetch('https://www.eftarkov.com/task-tree', {
-  headers: { 'user-agent': 'Mozilla/5.0 (tarkov-offline-map data sync)' },
+  headers: { 'user-agent': 'Mozilla/5.0 (AquaMap data sync)' },
 });
 if (!res.ok) throw new Error(`HTTP ${res.status}`);
 const html = await res.text();

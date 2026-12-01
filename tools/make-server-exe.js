@@ -4,7 +4,7 @@
 /**
  * 把房间服务端打成 **Windows 单文件 exe**（Node SEA：官方 Single Executable Application）。
  *
- * 产物：`dist-server/tarkov-offline-map-server-<版本>-win-x64.exe`，双击即启动（监听 0.0.0.0:8787），
+ * 产物：`dist-server/aquamap-server-<版本>-win-x64.exe`，双击即启动（监听 0.0.0.0:8787），
  * 不需要装 Node、也不需要 Docker —— 给不想碰 docker 的 Windows 用户一条路。
  *
  * 做法（三步，都是官方推荐）：
@@ -44,7 +44,7 @@ const SEA_RESOURCE = 'NODE_SEA_BLOB';
 
 const serverPkg = JSON.parse(fs.readFileSync(path.join(SERVER_DIR, 'package.json'), 'utf-8'));
 const version = serverPkg.version;
-const exeName = `tarkov-offline-map-server-${version}-win-x64.exe`;
+const exeName = `aquamap-server-${version}-win-x64.exe`;
 const exePath = path.join(OUT_DIR, exeName);
 const tmpDir = path.join(OUT_DIR, '.tmp');
 

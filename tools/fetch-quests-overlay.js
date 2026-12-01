@@ -36,7 +36,7 @@ const CALIB_OUT = path.join(REPO, 'build', 'quests-overlay-calibration.json');
 const QUEST_DUMP = path.join(REPO, 'data', 'quests-dump.json');
 const MAPS_DUMP = path.join(REPO, 'data', 'maps-dump.json');
 
-const UA = 'tarkov-offline-map/2.5 (+https://github.com/neppure/tarkov-offline-map; open-source offline companion)';
+const UA = 'AquaMap/2.5 (+https://github.com/haipengw18/Aquamap; open-source offline companion)';
 
 const arg = (name, dflt) => {
   const a = process.argv.find((x) => x.startsWith(`--${name}`));

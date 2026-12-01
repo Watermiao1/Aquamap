@@ -80,7 +80,7 @@ test('isProtected：用户数据目录及其内部一律受保护', () => {
   assert.strictEqual(ua.isProtected('Aquamap_data\\settings.json'), true, '反斜杠要归一');
   assert.strictEqual(ua.isProtected('tarkov-offline-map-temp/logs/app.log'), true, '老数据目录同样保护');
   assert.strictEqual(ua.isProtected('resources/app.asar'), false);
-  assert.strictEqual(ua.isProtected('tarkov-offline-map.exe'), false);
+  assert.strictEqual(ua.isProtected('淼图-Aqua Map.exe'), false);
   // 只是名字前缀相同，不是它本身
   assert.strictEqual(ua.isProtected('Aquamap_data_backup/x.txt'), false);
 });
@@ -102,7 +102,7 @@ test('isProtected：畸形路径当受保护（宁可不写，也不能写错地
 test('extractTo：正常包能解出来，中文文件名不丢', () => {
   const dir = tmpDir('extract');
   const zip = makeZip([
-    ['tarkov-offline-map.exe', 'EXE'],
+    ['淼图-Aqua Map.exe', 'EXE'],
     ['resources/app.asar', 'ASAR'],
     ['resources/数据/地图说明.txt', '中文内容'],
   ], path.join(dir, 'ok.zip'));
@@ -117,20 +117,20 @@ test('extractTo：正常包能解出来，中文文件名不丢', () => {
 test('extractTo：包里带了用户数据目录 → 跳过，不落到暂存区', () => {
   const dir = tmpDir('prot');
   const zip = makeZip([
-    ['tarkov-offline-map.exe', 'EXE'],
+    ['淼图-Aqua Map.exe', 'EXE'],
     ['Aquamap_data/settings.json', '{"evil":true}'],
   ], path.join(dir, 'p.zip'));
   const staging = path.join(dir, 'staging');
   const r = ua.extractTo(zip, staging);
   assert.strictEqual(r.ok, true, r.error);
   assert.ok(!fs.existsSync(path.join(staging, 'Aquamap_data/settings.json')), '用户数据绝不能被新版覆盖');
-  assert.deepStrictEqual(r.files.map((f) => f.rel), ['tarkov-offline-map.exe']);
+  assert.deepStrictEqual(r.files.map((f) => f.rel), ['淼图-Aqua Map.exe']);
 });
 
 test('extractTo：../ 穿越包 → 整包拒绝', () => {
   const dir = tmpDir('trav');
   const zip = makeZip([
-    ['tarkov-offline-map.exe', 'EXE'],
+    ['淼图-Aqua Map.exe', 'EXE'],
     ['../escaped.txt', 'nope'],
   ], path.join(dir, 't.zip'));
   const r = ua.extractTo(zip, path.join(dir, 'staging'));
@@ -178,12 +178,12 @@ test('buildPlan：算出"铺哪些 / 删哪些 / 保护哪些"', () => {
   const staging = path.join(root, 'staging');
   const target = path.join(root, 'target');
   fs.mkdirSync(path.join(staging, 'resources'), { recursive: true });
-  fs.writeFileSync(path.join(staging, 'tarkov-offline-map.exe'), 'NEW');
+  fs.writeFileSync(path.join(staging, '淼图-Aqua Map.exe'), 'NEW');
   fs.writeFileSync(path.join(staging, 'resources/app.asar'), 'NEW ASAR');
 
   fs.mkdirSync(path.join(target, 'resources'), { recursive: true });
   fs.mkdirSync(path.join(target, 'Aquamap_data'), { recursive: true });
-  fs.writeFileSync(path.join(target, 'tarkov-offline-map.exe'), 'OLD');
+  fs.writeFileSync(path.join(target, '淼图-Aqua Map.exe'), 'OLD');
   fs.writeFileSync(path.join(target, 'resources/app.asar'), 'OLD ASAR');
   fs.writeFileSync(path.join(target, 'resources/old.dll'), 'STALE');
   fs.writeFileSync(path.join(target, 'Aquamap_data/settings.json'), '{"mine":true}');
@@ -191,7 +191,7 @@ test('buildPlan：算出"铺哪些 / 删哪些 / 保护哪些"', () => {
   const r = ua.buildPlan(staging, target);
   assert.strictEqual(r.ok, true, r.error);
   const p = r.plan;
-  assert.deepStrictEqual(p.write.sort(), ['resources/app.asar', 'tarkov-offline-map.exe']);
+  assert.deepStrictEqual(p.write.sort(), ['resources/app.asar', '淼图-Aqua Map.exe']);
   assert.deepStrictEqual(p.remove, ['resources/old.dll'], '旧版本删掉的文件要一并清掉');
   assert.ok(p.keep.includes('Aquamap_data'));
   assert.ok(!p.remove.some((x) => x.startsWith('Aquamap_data')), '用户数据不能被列入删除清单');
@@ -229,12 +229,12 @@ test('完整往返：解压 → 生成计划 → 按计划铺文件，用户数�
   const target = path.join(root, 'target');
   fs.mkdirSync(path.join(target, 'resources'), { recursive: true });
   fs.mkdirSync(path.join(target, 'Aquamap_data'), { recursive: true });
-  fs.writeFileSync(path.join(target, 'tarkov-offline-map.exe'), 'OLD EXE');
+  fs.writeFileSync(path.join(target, '淼图-Aqua Map.exe'), 'OLD EXE');
   fs.writeFileSync(path.join(target, 'resources/app.asar'), 'OLD ASAR');
   fs.writeFileSync(path.join(target, 'Aquamap_data/settings.json'), '{"mine":true}');
 
   const zip = makeZip([
-    ['tarkov-offline-map.exe', 'NEW EXE'],
+    ['淼图-Aqua Map.exe', 'NEW EXE'],
     ['resources/app.asar', 'NEW ASAR'],
     ['newfile.txt', 'landed'],
   ], path.join(root, 'release.zip'));
@@ -252,7 +252,7 @@ test('完整往返：解压 → 生成计划 → 按计划铺文件，用户数�
   }
   for (const rel of built.plan.remove) fs.rmSync(path.join(target, rel), { force: true });
 
-  assert.strictEqual(fs.readFileSync(path.join(target, 'tarkov-offline-map.exe'), 'utf8'), 'NEW EXE');
+  assert.strictEqual(fs.readFileSync(path.join(target, '淼图-Aqua Map.exe'), 'utf8'), 'NEW EXE');
   assert.strictEqual(fs.readFileSync(path.join(target, 'resources/app.asar'), 'utf8'), 'NEW ASAR');
   assert.strictEqual(fs.readFileSync(path.join(target, 'newfile.txt'), 'utf8'), 'landed');
   assert.strictEqual(fs.readFileSync(path.join(target, 'Aquamap_data/settings.json'), 'utf8'), '{"mine":true}',

@@ -35,7 +35,7 @@ const OUT = path.join(REPO, 'data', 'key-locations.json');
 const ECON = path.join(REPO, 'data', 'economy-dump.json');
 const MAPS = path.join(REPO, 'data', 'maps-dump.json');
 const BASE = 'https://www.eftarkov.com';
-const UA = 'Mozilla/5.0 (compatible; tarkov-offline-map/2.6; +https://github.com/NepPure/tarkov-offline-map)';
+const UA = 'Mozilla/5.0 (compatible; aquamap/2.6; +https://github.com/haipengw18/Aquamap)';
 
 const arg = (name, dflt) => {
   const a = process.argv.find((x) => x.startsWith(`--${name}`));

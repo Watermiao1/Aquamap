@@ -22,7 +22,7 @@ const REPO = path.join(__dirname, '..');
 const OUT = path.join(REPO, 'data', 'bosses-dump.json');
 const PORTRAITS = path.join(REPO, 'data', 'boss-portraits');
 const API = 'https://member.kaedeori.com/api/tarkov/boss/list';
-const UA = 'tarkov-offline-map/2.5 (+https://github.com/neppure/tarkov-offline-map)';
+const UA = 'AquaMap/2.5 (+https://github.com/haipengw18/Aquamap)';
 
 const arg = (name, dflt) => {
   const a = process.argv.find((x) => x.startsWith(`--${name}`));

@@ -31,10 +31,10 @@ test('品牌名：一律写「塔科夫」，不再出现误写的「塔可夫�
   assert.strictEqual(pkg.productName, '淼图-Aqua Map');
   // 2026-12-01 起只发目录版 zip，产物名挂在 build.win.artifactName 上（portable 配置已删）。
   // 注意它**不再**以品牌名开头：zip 文件名要过命令行、下载器、CI 的 shell，
-  // ASCII 名（tarkov-offline-map-<ver>-win-x64.zip）比中文名可靠得多；
+  // ASCII 名（AquaMap-<ver>-win-x64.zip）比中文名可靠得多；
   // 用户看到的中文名由窗口标题/关于页/Release 标题负责。这里只钉"不再叫离线"。
   const artifact = (pkg.build.win && pkg.build.win.artifactName) || '';
-  assert.ok(/^tarkov-offline-map-/.test(artifact), `产物名格式异常：${artifact}`);
+  assert.ok(/^AquaMap-/.test(artifact), `产物名格式异常：${artifact}`);
   assert.ok(!artifact.includes('离线'), '产物名不该带「离线」');
 });
 
@@ -79,7 +79,7 @@ test('关于弹窗：版本号 / 本项目地址 / 原项目地址 / 功能简�
   );
   assert.ok(html.includes('原项目地址'), '关于页的链接标签应是「原项目地址」（不是「开源地址」）');
   assert.ok(!html.includes('开源地址'), '「开源地址」这个说法已经改成「原项目地址」');
-  assert.ok(/二次开发得到/.test(html), '关于页的简介应写明是在 tarkov-offline-map 上二次开发');
+  assert.ok(/二次开发得到/.test(html), '关于页的简介应写明是在 AquaMap 上二次开发');
   assert.ok(html.includes('1048014387'), '关于页要给出 QQ 群号');
   assert.ok(/最新的版本/.test(html) && /交流/.test(html), '关于页要说明 QQ 群是干什么的（最新版本 / 交流）');
   for (const kw of ['日志识图', '截图定位', '悬浮小地图', '标记与图例', '任务清单', '手动标注', '房间联机']) {

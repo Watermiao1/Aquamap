@@ -7,7 +7,7 @@ $exe = (Get-ChildItem (Join-Path $repo 'dist') -Filter '*.exe' | Sort-Object Las
 $wrapper = [System.IO.Path]::GetFileNameWithoutExtension($exe)
 $inner = $wrapper -replace '-\d+(\.\d+)*$', ''
 $names = @($wrapper, $inner) | Select-Object -Unique
-$state = Join-Path $env:APPDATA 'tarkov-offline-map\state.json'
+$state = Join-Path $env:APPDATA 'Aquamap_data\state.json'
 $shot = Join-Path $repo 'build\verify-exe.png'
 
 function Get-AppProcs {

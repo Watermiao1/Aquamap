@@ -140,7 +140,7 @@ function makeClient(i) {
   //         也会在用户真在游戏里时跟着乱切）
   //   - 房间先关掉：别让这个临时实例一启动就用用户的身份连进他真实的房间
   //   - 玩家/轨迹两个图例开关临时打开：演示截图里要能看到"自己"（用户自己那份是关着的）
-  const live = path.join(process.env.APPDATA || '', 'tarkov-offline-map', 'settings.json');
+  const live = path.join(process.env.APPDATA || '', 'Aquamap_data', 'settings.json');
   if (fs.existsSync(live)) {
     try {
       const cfg = JSON.parse(fs.readFileSync(live, 'utf8'));

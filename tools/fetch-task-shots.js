@@ -31,7 +31,7 @@ const MANIFEST = path.join(OUTDIR, 'manifest.json');
 const ENC_JOBS = path.join(RAW, 'jobs.json');
 const ENC_OUT = path.join(RAW, 'enc-out.json');
 
-const UA = 'tarkov-offline-map/2.5 (+https://github.com/neppure/tarkov-offline-map; open-source offline companion)';
+const UA = 'AquaMap/2.5 (+https://github.com/haipengw18/Aquamap; open-source offline companion)';
 
 const arg = (name, dflt) => {
   const a = process.argv.find((x) => x.startsWith(`--${name}`));

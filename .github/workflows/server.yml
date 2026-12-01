@@ -98,7 +98,7 @@ jobs:
           SRC=$(ls dist-server/*.exe | head -n 1)
           echo "产物: $SRC ($(du -h "$SRC" | cut -f1))"
           # Release 资源文件名统一 ASCII（和客户端 exe 一样，避免中文名被转义/截断）
-          cp "$SRC" "release/tarkov-offline-map-server-${VERSION}-win-x64.exe"
+          cp "$SRC" "release/aquamap-server-${VERSION}-win-x64.exe"
           cd release
           sha256sum *.exe > SHA256SUMS-server.txt
           ls -lh
@@ -107,7 +107,7 @@ jobs:
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: tarkov-offline-map-server-win-x64
+          name: aquamap-server-win-x64
           path: release/*
           if-no-files-found: error
           retention-days: 30
@@ -157,8 +157,8 @@ jobs:
         shell: bash
         run: |
           OWNER_LC=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')
-          echo "name=ghcr.io/${OWNER_LC}/tarkov-offline-map-server" >> "$GITHUB_OUTPUT"
-          echo "镜像名: ghcr.io/${OWNER_LC}/tarkov-offline-map-server"
+          echo "name=ghcr.io/${OWNER_LC}/aquamap-server" >> "$GITHUB_OUTPUT"
+          echo "镜像名: ghcr.io/${OWNER_LC}/aquamap-server"
 
       - name: Tags & labels
         id: meta

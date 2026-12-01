@@ -63,21 +63,21 @@ test('pickWindowsAsset：优先 win-x64 的 zip', () => {
   const assets = [
     { name: 'SHA256SUMS.txt' },
     { name: 'latest.yml' },
-    { name: 'tarkov-offline-map-2.6.7-win-x64.zip' },
+    { name: 'AquaMap-2.6.7-win-x64.zip' },
     { name: 'src.zip' },
   ];
   const pick = uc.pickWindowsAsset(assets);
-  assert.strictEqual(pick.name, 'tarkov-offline-map-2.6.7-win-x64.zip');
+  assert.strictEqual(pick.name, 'AquaMap-2.6.7-win-x64.zip');
 });
 
 test('pickWindowsAsset：排除服务端/源码包，非 zip 一律不选', () => {
   const pick = uc.pickWindowsAsset([
     { name: 'aquamap-server-win-x64.zip' },
     { name: 'source-code.zip' },
-    { name: 'tarkov-offline-map-2.6.7-win-x64.zip' },
+    { name: 'AquaMap-2.6.7-win-x64.zip' },
     { name: 'aquamap.exe' },
   ]);
-  assert.strictEqual(pick.name, 'tarkov-offline-map-2.6.7-win-x64.zip');
+  assert.strictEqual(pick.name, 'AquaMap-2.6.7-win-x64.zip');
   assert.strictEqual(uc.pickWindowsAsset([{ name: 'a.exe' }]), null);
   assert.strictEqual(uc.pickWindowsAsset([]), null);
   assert.strictEqual(uc.pickWindowsAsset(null), null);
@@ -91,7 +91,7 @@ test('pickWindowsAsset：只有一个不完美的 zip 时也要能用（宁可�
 
 test('findSha256：支持"<hex>  文件名"与"文件名: <hex>"两种写法', () => {
   const h = 'a'.repeat(64);
-  const name = 'tarkov-offline-map-2.6.7-win-x64.zip';
+  const name = 'AquaMap-2.6.7-win-x64.zip';
   assert.strictEqual(uc.findSha256(`${h}  ${name}`, name), h);
   assert.strictEqual(uc.findSha256(`${name}: ${h}`, name), h);
   // 大小写归一
@@ -108,7 +108,7 @@ test('normalizeRelease：当前已是最新 → hasUpdate=false', () => {
   const r = uc.normalizeRelease({
     tag_name: 'v2.6.7',
     body: '修了一些 bug',
-    assets: [{ name: 'tarkov-offline-map-2.6.7-win-x64.zip', browser_download_url: 'https://github.com/x/y.zip', size: 100 }],
+    assets: [{ name: 'AquaMap-2.6.7-win-x64.zip', browser_download_url: 'https://github.com/x/y.zip', size: 100 }],
   }, '2.6.7');
   assert.strictEqual(r.ok, true);
   assert.strictEqual(r.latest, '2.6.7');
@@ -119,19 +119,19 @@ test('normalizeRelease：当前已是最新 → hasUpdate=false', () => {
 test('normalizeRelease：有新版 → hasUpdate=true 并挑出资产', () => {
   const r = uc.normalizeRelease({
     tag_name: '2.6.8',
-    body: `${'d'.repeat(64)}  tarkov-offline-map-2.6.8-win-x64.zip`,
-    assets: [{ name: 'tarkov-offline-map-2.6.8-win-x64.zip', browser_download_url: 'https://github.com/x/y.zip', size: 2048 }],
+    body: `${'d'.repeat(64)}  AquaMap-2.6.8-win-x64.zip`,
+    assets: [{ name: 'AquaMap-2.6.8-win-x64.zip', browser_download_url: 'https://github.com/x/y.zip', size: 2048 }],
   }, '2.6.7');
   assert.strictEqual(r.hasUpdate, true);
   assert.strictEqual(r.latest, '2.6.8');
   assert.strictEqual(r.sha256, 'd'.repeat(64));
-  assert.strictEqual(r.asset.name, 'tarkov-offline-map-2.6.8-win-x64.zip');
+  assert.strictEqual(r.asset.name, 'AquaMap-2.6.8-win-x64.zip');
 });
 
 test('normalizeRelease：用户没开预发布 → 预发布版本直接跳过', () => {
   const r = uc.normalizeRelease({
     tag_name: '2.7.0-beta.1',
-    assets: [{ name: 'tarkov-offline-map-2.7.0-beta.1-win-x64.zip', browser_download_url: 'https://github.com/x/y.zip' }],
+    assets: [{ name: 'AquaMap-2.7.0-beta.1-win-x64.zip', browser_download_url: 'https://github.com/x/y.zip' }],
   }, '2.6.7');
   assert.strictEqual(r.ok, true);
   assert.strictEqual(r.hasUpdate, false, '普通用户不该被推测试版');
@@ -141,7 +141,7 @@ test('normalizeRelease：用户没开预发布 → 预发布版本直接跳过',
 test('normalizeRelease：用户开了预发布 → 预发布也算更新', () => {
   const r = uc.normalizeRelease({
     tag_name: '2.7.0-beta.1',
-    assets: [{ name: 'tarkov-offline-map-2.7.0-beta.1-win-x64.zip', browser_download_url: 'https://github.com/x/y.zip' }],
+    assets: [{ name: 'AquaMap-2.7.0-beta.1-win-x64.zip', browser_download_url: 'https://github.com/x/y.zip' }],
   }, '2.6.7', { allowPrerelease: true });
   assert.strictEqual(r.hasUpdate, true);
 });

@@ -56,7 +56,7 @@ check('有可以发布的提交（领先 origin/main）', ahead.length > 0, `${a
 // ---------------------------------------------------------------- 2) 版本一致
 check('客户端与服务端版本号一致', pkg.version === srvPkg.version, `package.json ${pkg.version} / server ${srvPkg.version}`);
 const compose = fs.readFileSync(path.join(ROOT, 'server', 'docker-compose.yml'), 'utf-8');
-const imageTag = `ghcr.io/neppure/tarkov-offline-map-server:${srvPkg.version}`;
+const imageTag = `ghcr.io/haipengw18/aquamap-server:${srvPkg.version}`;
 check('docker-compose 指的镜像 tag = 当前版本', compose.includes(imageTag), imageTag);
 const artifact = `dist/淼图-Aqua Map-${version}.exe`;
 
@@ -132,7 +132,7 @@ if (!fs.existsSync(exePath)) {
 
 // 服务端单文件 exe（npm run dist:server）—— 可选交付路径，缺了只提醒不拦发布
 {
-  const srvName = `tarkov-offline-map-server-${srvPkg.version}-win-x64.exe`;
+  const srvName = `aquamap-server-${srvPkg.version}-win-x64.exe`;
   const srvExe = path.join(ROOT, 'dist-server', srvName);
   if (fs.existsSync(srvExe)) {
     const srvMtime = fs.statSync(srvExe).mtimeMs;

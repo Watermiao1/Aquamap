@@ -22,7 +22,7 @@ const BASE = 'https://member.kaedeori.com/api/tarkov/task/requirements';
   const modes = {};
   for (const [apiMode, key] of [['pvp', 'regular'], ['pve', 'pve']]) {
     const url = `${BASE}?lang=zh&gameMode=${apiMode}`;
-    const r = await fetch(url, { headers: { accept: 'application/json', 'user-agent': 'tarkov-offline-map/2.5' } });
+    const r = await fetch(url, { headers: { accept: 'application/json', 'user-agent': 'AquaMap/2.5' } });
     if (!r.ok) throw new Error(`${url} -> HTTP ${r.status}`);
     const j = await r.json();
     const data = (j && j.data && j.data.data) || {};

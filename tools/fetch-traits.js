@@ -21,7 +21,7 @@ const unescapeAttr = (s) => String(s)
   .replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 
 (async () => {
-  const r = await fetch(PAGE, { headers: { 'user-agent': 'tarkov-offline-map/2.5' } });
+  const r = await fetch(PAGE, { headers: { 'user-agent': 'AquaMap/2.5' } });
   if (!r.ok) throw new Error('HTTP ' + r.status);
   const html = await r.text();
   const traits = [];

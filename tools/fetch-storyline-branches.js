@@ -15,7 +15,7 @@ const REPO = path.join(__dirname, '..');
 const DATA = path.join(REPO, 'data', 'storylines.json');
 const OUT = path.join(REPO, 'data', 'storylines-branches.json');
 const BASE = 'https://www.eftarkov.com';
-const UA = 'tarkov-offline-map/2.5 (+https://github.com/neppure/tarkov-offline-map)';
+const UA = 'AquaMap/2.5 (+https://github.com/haipengw18/Aquamap)';
 const REFRESH = process.argv.includes('--refresh');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

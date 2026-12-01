@@ -78,7 +78,7 @@ test('.dockerignore：别把测试/源码仓库/落盘目录塞进镜像', () =>
 test('docker-compose：镜像标签与版本一致、端口与默认值合理', () => {
   const compose = read('docker-compose.yml');
   const pkg = JSON.parse(read('package.json'));
-  const tag = `ghcr.io/neppure/tarkov-offline-map-server:${pkg.version}`;
+  const tag = `ghcr.io/haipengw18/aquamap-server:${pkg.version}`;
   assert.ok(compose.includes(tag), `compose 里应该指向当前版本的镜像 ${tag}（改版本号时一起改，免得 compose 指着一个不存在的 tag）`);
   assert.match(compose, /"8787:8787"/, '默认映射 8787 端口');
   assert.match(compose, /restart: unless-stopped/);
@@ -94,7 +94,12 @@ test('CI 工作流：测试 -> 构建 -> 推 ghcr，且 PR 只构建不推', () 
   assert.match(yml, /docker\/build-push-action/);
   assert.match(yml, /push: \$\{\{ github\.event_name != 'pull_request' \}\}/, 'PR 只构建不推');
   assert.match(yml, /context: server/, '构建上下文是 server/');
-  assert.match(yml, /images: ghcr\.io\/neppure\/tarkov-offline-map-server/, '镜像名必须全小写（ghcr 不收大写）');
+  // 镜像名由工作流现算（ghcr.io/${OWNER_LC}/aquamap-server）——仓库换 owner 也不用改这里，
+  // 但必须保证"算出来的名字是小写的 aquamap-server"，不能退回上游的硬编码命名空间。
+  assert.match(yml, /name=ghcr\.io\/\$\{OWNER_LC\}\/aquamap-server/, '镜像名必须由 OWNER_LC 现算且是小写 aquamap-server');
+  // 注释里可以提"原来写死成上游"这段历史，但**可执行的行**里不能再出现上游命名空间。
+  const active = yml.split(/\r?\n/).filter((l) => !l.trim().startsWith('#')).join('\n');
+  assert.ok(!/ghcr\.io\/neppure\//.test(active), '镜像不能推回上游的 neppure 命名空间');
   assert.match(yml, /type=semver,pattern=\{\{version\}\}/, '打 tag 时用版本号做镜像标签');
   assert.match(yml, /value=latest/, '要有 latest 标签');
 });

@@ -37,7 +37,7 @@ const P = require('./protocol');
 // 版本号只用来打日志和 /healthz。打包进 asar 时如果漏了这份 package.json，
 // 也不该让整个服务端（以及内嵌跑它的客户端）加载失败 —— 退回一个占位版本号即可。
 const PKG = (() => {
-  try { return require('./package.json'); } catch { return { name: 'tarkov-offline-map-server', version: 'unknown' }; }
+  try { return require('./package.json'); } catch { return { name: 'aquamap-server', version: 'unknown' }; }
 })();
 const SERVER_VERSION = PKG.version;
 const SERVER_NAME = PKG.name;

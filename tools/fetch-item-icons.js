@@ -27,7 +27,7 @@ const OUTDIR = path.join(REPO, 'data', 'item-icons');
 const MANIFEST = path.join(OUTDIR, 'manifest.json');
 const ECON = path.join(REPO, 'data', 'economy-dump.json');
 const ASSETS = 'https://assets.tarkov.dev';
-const UA = 'tarkov-offline-map/2.5 (+https://github.com/neppure/tarkov-offline-map)';
+const UA = 'AquaMap/2.5 (+https://github.com/haipengw18/Aquamap)';
 
 const arg = (name, dflt) => {
   const a = process.argv.find((x) => x.startsWith(`--${name}`));

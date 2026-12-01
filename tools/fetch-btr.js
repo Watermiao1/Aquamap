@@ -20,7 +20,7 @@ const OUT = path.join(REPO, 'data', 'btr-dump.json');
 const PAGE = 'https://www.eftarkov.com/btr';
 
 (async () => {
-  const r = await fetch(PAGE, { headers: { 'user-agent': 'tarkov-offline-map/2.5' } });
+  const r = await fetch(PAGE, { headers: { 'user-agent': 'AquaMap/2.5' } });
   if (!r.ok) throw new Error('HTTP ' + r.status);
   const html = await r.text();
   const m = html.match(/(\{"version":\d+,"maps":[\s\S]*?\})\s*<\/script>/);

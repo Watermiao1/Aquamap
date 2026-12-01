@@ -171,7 +171,7 @@ async function fetchGoonReports(opts = {}) {
     const timer = ctl ? setTimeout(() => { try { ctl.abort(); } catch {} }, timeoutMs) : null;
     try {
       const res = await doFetch(s.url, {
-        headers: { 'User-Agent': 'Mozilla/5.0 (tarkov-offline-map goon-alert)' },
+        headers: { 'User-Agent': 'Mozilla/5.0 (AquaMap goon-alert)' },
         signal: ctl ? ctl.signal : undefined,
       });
       if (!res || !res.ok) throw new Error(`HTTP ${res ? res.status : '?'}`);

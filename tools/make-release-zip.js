@@ -10,7 +10,7 @@
  * 但 electron-builder 的 `dir` 目标只产出一个文件夹，不能直接给人下载；而自动更新还需要
  * 一份"最新版本是什么、文件在哪、指纹是多少"的元信息。两件事合并在这个脚本里做：
  *
- *   1. `dist/win-unpacked/` → `tarkov-offline-map-<版本>-win-x64.zip`
+ *   1. `dist/win-unpacked/` → `AquaMap-<版本>-win-x64.zip`
  *   2. 同一目录写出 `latest.json`：版本号 / 下载地址 / 大小 / SHA256 / 更新说明
  *
  * ## 为什么不用 Compress-Archive 或第三方 zip 库
@@ -259,7 +259,7 @@ async function main() {
     process.exit(1);
   }
 
-  const zipName = `tarkov-offline-map-${version}-win-x64.zip`;
+  const zipName = `AquaMap-${version}-win-x64.zip`;
   const zipPath = path.join(ROOT, 'dist', zipName);
   try { fs.rmSync(zipPath, { force: true }); } catch {}
 

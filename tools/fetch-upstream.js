@@ -28,7 +28,7 @@ const NAMES = (ONLY ? ONLY.split(',') : ['items', 'items_zh', 'barters', 'crafts
 const FORCE = process.argv.includes('--force');
 const JOBS = Number(arg('jobs', 3));
 
-const UA = 'tarkov-offline-map/2.5 (+https://github.com/neppure/tarkov-offline-map)';
+const UA = 'AquaMap/2.5 (+https://github.com/haipengw18/Aquamap)';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function good(file) {
