@@ -20,7 +20,9 @@
 <img width="767" height="47" alt="image" src="https://github.com/user-attachments/assets/c68acf1e-3597-4381-b60b-3231dfe4f68f" />
 
 第一次打开后看看软件下方状态栏是否与图片类似，正常就可以用了。如果不对，到设置里核对**游戏截图目录**和**日志目录**
+
 <img width="661" height="234" alt="image" src="https://github.com/user-attachments/assets/ab259978-6f90-4ec3-8d9f-37cc4ea2decf" />
+
 关于如何寻找这两个正确地址，见https://www.bilibili.com/video/BV1g7sA6REkU?t=58.2
 ---
 
