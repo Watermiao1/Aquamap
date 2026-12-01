@@ -1,4 +1,4 @@
-# 淼图 · Aqua Map
+<img width="1126" height="722" alt="image" src="https://github.com/user-attachments/assets/73de89a5-0c95-458a-8111-f2d8ae723419" /># 淼图 · Aqua Map
 
 《逃离塔科夫》的离线地图助手：**局内小地图 + 一键识物 + 日志识别任务**。
 
@@ -9,17 +9,22 @@
 
 > 📺 **介绍视频与使用教程**：<https://www.bilibili.com/video/BV1g7sA6REkU>
 
-基于 [tarkov-offline-map](https://github.com/NepPure/tarkov-offline-map) 二次开发，感谢原作者。
+基于 [tarkov-offline-map](https://github.com/NepPure/tarkov-offline-map) 二次开发，原作者为NepPure
 
 ---
 
 ## 主要功能
 
+### 截图获取位置（F2）
+
+将游戏内截图按键设置为F2，局内按F2后可获取你的位置与朝向
+
 ### 一键识物（F3）
+<img width="1126" height="722" alt="image" src="https://github.com/user-attachments/assets/cbc461af-a19b-4acf-ab20-87b603a13e3b" />
 
-游戏里按 **F3**，截取屏幕右上角那一块，直接告诉你这件东西值多少钱、有哪个任务要、藏身处哪一级需要它。
+游戏里按 **F3**，截取鼠标右上角那一块，告诉你这件东西值多少钱、有哪个任务要、藏身处哪一级需要它
 
-结果会**跟着你的进度变**——任务做完了、藏身处升级了，同一件物品的结论就不同。所以在任务栏勾掉完成的任务、在设置里填藏身处等级，识物结果才准。
+结果会**跟着你的进度变**——任务做完了、藏身处升级了，同一件物品的结论就不同。所以在任务栏勾掉完成的任务、在设置里填藏身处等级，识物结果才准
 
 ### 日志识别任务（自动）
 
@@ -61,7 +66,7 @@
 
 ## 下载
 
-到 [Releases](https://github.com/haipengw18/Aquamap/releases/latest) 下载
+到 [发行版](https://github.com/haipengw18/Aquamap/releases/latest) 下载
 `tarkov-offline-map-<版本>-win-x64.zip`。
 
 **免安装，解压即用**，约 380MB。地图、物品价格、任务说明与攻略截图全部离线内置，不联网也能用。
