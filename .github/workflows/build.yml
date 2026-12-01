@@ -3,6 +3,8 @@ name: Build & Release (Windows)
 # 触发方式
 #   1) push 到 main            -> 跑测试 + 构建，产物作为 Actions artifact 上传（不发布 Release）
 #   2) push tag v*             -> 跑测试 + 构建 + 自动创建/更新 GitHub Release 并上传 zip
+#                                 仅当 tag 名与 package.json 版本一致才发布；
+#                                 补发历史版本 tag（v2.6.2…）时只构建，免得把当前版本塞进旧 Release
 #   3) 手动 workflow_dispatch  -> 可选填版本号（会写入 package.json），构建并发布 Release
 #
 # 产物形态（2026-12-01 起）：**免安装目录版 zip**，不再发 portable 单文件。
@@ -69,6 +71,16 @@ jobs:
           VERSION=$(node -p "require('./package.json').version")
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "tag=v$VERSION"       >> "$GITHUB_OUTPUT"
+          # 只有「tag 名 == package.json 版本」才允许发 Release。
+          # 为什么：创建/发布 Release 会自动建 tag，tag 又会触发这个工作流，
+          # 于是补发历史版本（v2.6.2…）时会把**当前版本**的 zip 塞进那个旧 Release。
+          # 补历史版本时这里会是 false，只构建、不发布。
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "${GITHUB_REF_NAME}" = "v$VERSION" ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "tag ${GITHUB_REF_NAME} != v$VERSION，只构建不发布"
+          fi
           echo "构建版本: $VERSION"
 
       # 更新器：单文件自包含 exe。必须**先**编好，因为 electron-builder 打包时
@@ -168,7 +180,7 @@ jobs:
       # **SHA256 必须出现在正文里**：自动更新靠它做完整性校验，缺了就退化成"只比大小"，
       # 那种校验拦不住被篡改。放在 release/ 之外：那个目录会被整体当资产上传。
       - name: Compose release body (说明 + CHANGELOG)
-        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        if: steps.ver.outputs.publish == 'true'
         shell: bash
         run: |
           set -e
@@ -214,7 +226,7 @@ jobs:
           head -n 30 body.md
 
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        if: steps.ver.outputs.publish == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || steps.ver.outputs.tag }}
