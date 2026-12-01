@@ -513,8 +513,10 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
    所以单独给一套窄而紧凑的样式，别把设置面板撑变形。 */
 .hint-inline { font-size: 11px; color: var(--muted); font-weight: 400; }
 /* 更新卡片（用户 2026-12-01）：从右侧网格里挪出来，独占一行放在「游戏模式」下面。
-   它不在 .settings-grid 里，所以间距要自己给（网格用 gap，这里用 margin）。 */
+   它不在 .settings-grid 里，所以间距要自己给（网格用 gap，这里用 margin）。
+   卡片现在占满整行，版本号再 auto 右推会把按钮甩到最右边，所以改成三个挤在一起。 */
 .settings-update { margin-bottom: 12px; }
+.settings-update .upd-current { margin-right: 4px; }
 .upd-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0 4px; }
 .upd-current { font-size: 11px; color: var(--muted); margin-right: auto; }
 .upd-row button { font-size: 11px; padding: 4px 10px; }
