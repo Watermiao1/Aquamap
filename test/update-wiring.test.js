@@ -43,19 +43,32 @@ test('preload：每个 IPC 都有对应桥接，且渲染层用的名字一致',
   assert.ok(RENDERER.includes('api.onUpdateState('), '渲染层没订阅更新状态');
 });
 
-test('map.html：设置页的更新卡片元素齐全', () => {
-  for (const id of ['set-auto-update', 'set-auto-update-pre', 'upd-current', 'upd-check', 'upd-download', 'upd-page', 'upd-status', 'upd-notes']) {
+test('map.html：设置页的更新卡片只剩「版本号 / 检查更新 / 打开发布页」', () => {
+  // 用户 2026-12-01 二次简化：只要这三样。多一个常驻控件都算回退。
+  for (const id of ['upd-current', 'upd-check', 'upd-page']) {
     assert.ok(HTML.includes(`id="${id}"`), `map.html 缺少 #${id}`);
     assert.ok(RENDERER.includes(`#${id}`), `渲染层从没用到 #${id}`);
   }
+  // 「下载并安装」是状态相关按钮（默认 hidden，发现新版本才出现），允许存在但必须默认藏着
+  assert.match(HTML, /id="upd-download"[^>]*\bhidden/, '「下载并安装」不该常驻显示');
+  // 两个自动更新开关已从界面移除（配置项保留在 settings.json 里，主进程照读）
+  for (const gone of ['set-auto-update', 'set-auto-update-pre']) {
+    assert.ok(!HTML.includes(`id="${gone}"`), `#${gone} 应该已经从设置页删掉`);
+    assert.ok(!read('renderer/common/settings-live.js').includes(`#${gone}`), `#${gone} 还留在 LIVE_FIELDS 里`);
+  }
 });
 
-test('两个开关走 settings-live 的声明式绑定（不要另开一条写配置的路）', () => {
-  const LIVE = read('renderer/common/settings-live.js');
-  assert.ok(/sel: '#set-auto-update',\s*path: 'autoUpdateCheck'/.test(LIVE),
-    'autoUpdateCheck 没接上声明式绑定');
-  assert.ok(/sel: '#set-auto-update-pre',\s*path: 'autoUpdatePrerelease'/.test(LIVE),
-    'autoUpdatePrerelease 没接上声明式绑定');
+test('map.html：更新卡片放在「游戏模式」下方（不是右边，也不是塞在房间/目录中间）', () => {
+  const iMode = HTML.indexOf('id="set-mode-bar"');
+  const iUpd = HTML.indexOf('data-sec="update"');
+  const iGrid = HTML.indexOf('<div class="settings-grid">');
+  assert.ok(iMode > 0 && iUpd > 0 && iGrid > 0, '找不到游戏模式 / 更新 / 设置网格');
+  assert.ok(iUpd > iMode, '更新卡片必须在游戏模式之后');
+  assert.ok(iUpd < iGrid, '更新卡片必须排在设置网格（房间/目录…）之前，也就是紧跟在游戏模式下面');
+  // 不能还在两列布局里（那会变成「游戏模式的右边」）
+  const row2Start = HTML.lastIndexOf('<div class="settings-row2">', iUpd);
+  const row2End = HTML.indexOf('</div>', HTML.indexOf('id="set-features"'));
+  assert.ok(!(row2Start > 0 && iUpd < row2End), '更新卡片不该还留在两列布局里');
 });
 
 test('主进程：设置默认值与"关掉就真不联网"', () => {

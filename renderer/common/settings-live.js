@@ -38,8 +38,8 @@ export const LIVE_FIELDS = [
   { sel: '#set-game-mode', path: 'gameMode', kind: 'str' },
   { sel: '#set-sound', path: 'sound', kind: 'bool' },
   // 自动更新（用户 2026-12-01）：这是本项目唯一会联网的开关，关掉后主进程连检查都不发起。
-  { sel: '#set-auto-update', path: 'autoUpdateCheck', kind: 'bool' },
-  { sel: '#set-auto-update-pre', path: 'autoUpdatePrerelease', kind: 'bool' },
+  // 2026-12-01 二次简化：设置页只留「版本号 / 检查更新 / 打开发布页」，
+  // 这两个开关的界面已删；配置项还在，手改 settings.json 仍然生效（所以不登记成控件）。
   { sel: '#set-minimize-to-tray', path: 'minimizeToTray', kind: 'bool' },
   { sel: '#set-alert-lead', path: 'alertLeadSec', kind: 'int', min: 1, max: 10, fallback: 3 },
   { sel: '#set-auto-show-map', path: 'autoShowMap', kind: 'bool' },

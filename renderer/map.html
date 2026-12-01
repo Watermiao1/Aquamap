@@ -265,6 +265,24 @@
         <div class="hint">关掉省约 <b>300 MB 内存</b>（不再加载 OCR 模型）</div>
       </section>
       </div>
+
+      <!-- 更新（用户 2026-12-01 二次简化）：**只留三样** —— 版本号 / 检查更新 / 打开发布页，
+           位置挪到「游戏模式」下方。
+           「启动时自动检查」「接收预发布」两个开关已从界面移除；配置项还在
+           （settings.json 的 autoUpdateCheck / autoUpdatePrerelease，默认 开 / 关），
+           主进程照旧读它们，手改配置文件仍然生效。
+           「下载并安装」平时 hidden，只有真发现新版本时才出现 —— 它不是常驻控件。 -->
+      <section class="settings-card settings-update" data-sec="update">
+        <h3>更新</h3>
+        <div class="upd-row">
+          <span id="upd-current" class="upd-current">当前版本 -</span>
+          <button type="button" id="upd-check" title="立刻检查一次（会联网）">检查更新</button>
+          <button type="button" id="upd-download" hidden>下载并安装</button>
+          <button type="button" id="upd-page" title="在浏览器里打开发布页，自己下载">打开发布页</button>
+        </div>
+        <div id="upd-status" class="hint" role="status"></div>
+        <div id="upd-notes" class="upd-notes" hidden></div>
+      </section>
       <div class="settings-grid">
         <section class="settings-card room-card">
           <h3>房间（联机）<span id="room-state" class="room-state off">未联机</span></h3>
@@ -308,24 +326,6 @@
               <b>你自己这台机器填 127.0.0.1</b> 即可。</div>
           </div>
         </section>
-        <section class="settings-card" data-sec="update">
-          <h3>更新</h3>
-          <!-- 自动更新（用户 2026-12-01）：本项目**唯一**会联网的地方，所以开关必须显眼、
-               而且关掉就是真的不发请求（不是"发了忽略结果"）。 -->
-          <label class="row"><input type="checkbox" id="set-auto-update" /> 启动时自动检查新版本
-            <span class="hint-inline">（唯一会联网的功能，关掉后完全离线）</span></label>
-          <label class="row"><input type="checkbox" id="set-auto-update-pre" /> 接收预发布版本
-            <span class="hint-inline">（版本号带 beta/测试版 后缀的那种，普通用户不用开）</span></label>
-          <div class="upd-row">
-            <span id="upd-current" class="upd-current">当前版本 -</span>
-            <button type="button" id="upd-check" title="立刻检查一次（会联网）">检查更新</button>
-            <button type="button" id="upd-download" hidden>下载并安装</button>
-            <button type="button" id="upd-page" title="在浏览器里打开发布页，自己下载">打开发布页</button>
-          </div>
-          <div id="upd-status" class="hint" role="status"></div>
-          <div id="upd-notes" class="upd-notes" hidden></div>
-        </section>
-
         <section class="settings-card">
           <h3>目录</h3>
           <label>游戏日志目录 <input id="set-logs" type="text" /></label>

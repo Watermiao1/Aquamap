@@ -769,10 +769,8 @@ function openSettings() {
   renderGameModeNow();
   syncModeButtons();
   $('#set-sound').checked = c.sound !== false;
-  // 更新（用户 2026-12-01）：两个开关由 settings-live.js 负责"改了就存"，
-  // 这里只回填；下面的 refreshUpdateState 再去主进程拉一次"有没有新版"。
-  if ($('#set-auto-update')) $('#set-auto-update').checked = c.autoUpdateCheck !== false;
-  if ($('#set-auto-update-pre')) $('#set-auto-update-pre').checked = !!c.autoUpdatePrerelease;
+  // 更新（用户 2026-12-01）：设置页现在只有版本号 + 两个按钮，没有开关要回填；
+  // refreshUpdateState 去主进程拉一次"有没有新版"。
   refreshUpdateState();
   if ($('#set-minimize-to-tray')) $('#set-minimize-to-tray').checked = c.minimizeToTray === true;
   $('#set-alert-lead').value = c.alertLeadSec ?? 3;
@@ -1636,11 +1634,6 @@ function renderUpdateState(u) {
   state.update = u;
   const cur = $('#upd-current');
   if (cur) cur.textContent = u.current ? `当前版本 v${u.current}` : '当前版本 -';
-  // 两个复选框：主进程推来的值才是真的（可能被另一处改过）
-  const cbAuto = $('#set-auto-update');
-  if (cbAuto) cbAuto.checked = u.enabled !== false;
-  const cbPre = $('#set-auto-update-pre');
-  if (cbPre) cbPre.checked = !!u.prerelease;
 
   const btnCheck = $('#upd-check');
   const btnDl = $('#upd-download');
