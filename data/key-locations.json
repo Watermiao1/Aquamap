@@ -1,0 +1,6428 @@
+{
+  "_note": "钥匙「开锁地点 / 刷点」索引。locations = 开锁地点（地图/楼层/几处）；spawns = 钥匙本身的刷新点。src=map 来自 eftarkov 地图页标记，src=item 来自物品页卡片（保险箱/容器锁只在这里），src=lock 只有上游锁点的地图，src=list 只从钥匙列表页知道所属地图（approx: true，处数未确认）。上游 maps-dump 的 locks 只有游戏世界坐标、没有楼层；eftarkov 的 marker 坐标是 SVG 像素，不能当游戏坐标用，所以只取地图/楼层/数量。",
+  "_source": "https://www.eftarkov.com/key",
+  "keys": {
+    "5448ba0b4bdc2d02308b456c": {
+      "name": "工厂紧急出口钥匙",
+      "locations": [
+        {
+          "mapId": "55f2d3fd4bdc2d5f408b4567",
+          "map": "工厂",
+          "floors": [
+            "地下1层",
+            "1层",
+            "3层"
+          ],
+          "count": 3
+        }
+      ],
+      "points": [
+        {
+          "mapId": "55f2d3fd4bdc2d5f408b4567",
+          "map": "factory",
+          "floor": "-1",
+          "x": 60.08,
+          "z": -22.51,
+          "title": "工厂紧急出口钥匙"
+        },
+        {
+          "mapId": "55f2d3fd4bdc2d5f408b4567",
+          "map": "factory",
+          "floor": "1",
+          "x": -15.82,
+          "z": -38.62,
+          "title": "工厂紧急出口钥匙"
+        },
+        {
+          "mapId": "55f2d3fd4bdc2d5f408b4567",
+          "map": "factory",
+          "floor": "3",
+          "x": 28.47,
+          "z": 31.6,
+          "title": "工厂紧急出口钥匙"
+        }
+      ]
+    },
+    "5672c92d4bdc2d180f8b4567": {
+      "name": "宿舍118房间钥匙",
+      "locations": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "海关",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "customs",
+          "floor": "1",
+          "x": 157.5,
+          "z": 122.94,
+          "title": "宿舍118房间钥匙"
+        }
+      ]
+    },
+    "5780cda02459777b272ede61": {
+      "name": "宿舍306房间钥匙",
+      "locations": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "海关",
+          "floors": [
+            "3层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "customs",
+          "floor": "3",
+          "x": 139.6,
+          "z": 106.68,
+          "title": "宿舍306房间钥匙"
+        }
+      ]
+    },
+    "5780cf692459777de4559321": {
+      "name": "宿舍315房间钥匙",
+      "locations": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "海关",
+          "floors": [
+            "3层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "customs",
+          "floor": "3",
+          "x": 144.93,
+          "z": 123.29,
+          "title": "宿舍315房间钥匙"
+        }
+      ]
+    },
+    "5780cf722459777a5108b9a1": {
+      "name": "宿舍308房间钥匙",
+      "locations": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "海关",
+          "floors": [
+            "3层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "customs",
+          "floor": "3",
+          "x": 142.61,
+          "z": 126.53,
+          "title": "宿舍308房间钥匙"
+        }
+      ]
+    },
+    "5780cf7f2459777de4559322": {
+      "name": "宿舍楼 314 房间符号钥匙",
+      "locations": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "海关",
+          "floors": [
+            "3层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "customs",
+          "floor": "3",
+          "x": 146.28,
+          "z": 131.69,
+          "title": "宿舍楼 314 房间符号钥匙"
+        }
+      ]
+    },
+    "5780cf942459777df90dcb72": {
+      "name": "宿舍214房间钥匙",
+      "locations": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "海关",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "customs",
+          "floor": "2",
+          "x": 143.28,
+          "z": 132.24,
+          "title": "宿舍214房间钥匙"
+        }
+      ]
+    },
+    "5780cf9e2459777df90dcb73": {
+      "name": "宿舍218房间钥匙",
+      "locations": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "海关",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "customs",
+          "floor": "2",
+          "x": 154.77,
+          "z": 123.27,
+          "title": "宿舍218房间钥匙"
+        }
+      ]
+    },
+    "5780cfa52459777dfb276eb1": {
+      "name": "宿舍220房间钥匙",
+      "locations": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "海关",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "customs",
+          "floor": "2",
+          "x": 157.63,
+          "z": 122.87,
+          "title": "宿舍220房间钥匙"
+        }
+      ]
+    },
+    "5780d0532459777a5108b9a2": {
+      "name": "海关 Tarcone 主管办公室钥匙",
+      "locations": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "海关",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "spawns": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "海关",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "customs",
+          "floor": "2",
+          "x": -199.17,
+          "z": -135.2,
+          "title": "海关 Tarcone 主管办公室钥匙"
+        },
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "customs",
+          "floor": "1",
+          "x": -173.02,
+          "z": -75.51,
+          "title": "海关 Tarcone 主管办公室钥匙刷点"
+        }
+      ]
+    },
+    "5780d0652459777df90dcb74": {
+      "name": "隔间钥匙",
+      "locations": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "海关",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "customs",
+          "floor": "1",
+          "x": 355.05,
+          "z": 3.21,
+          "title": "隔间钥匙"
+        }
+      ]
+    },
+    "5780d07a2459777de4559324": {
+      "name": "集装箱宿舍钥匙",
+      "locations": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "海关",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "customs",
+          "floor": "1",
+          "x": -243.32,
+          "z": -232.23,
+          "title": "集装箱宿舍钥匙"
+        }
+      ]
+    },
+    "5913611c86f77479e0084092": {
+      "name": "拖车停车场工棚钥匙",
+      "locations": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "海关",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "customs",
+          "floor": "1",
+          "x": -189.79,
+          "z": -223.01,
+          "title": "拖车停车场工棚钥匙"
+        }
+      ]
+    },
+    "59136a4486f774447a1ed172": {
+      "name": "宿舍门卫室钥匙",
+      "locations": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "海关",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "customs",
+          "floor": "1",
+          "x": 186.6,
+          "z": 90.08,
+          "title": "宿舍门卫室钥匙"
+        }
+      ]
+    },
+    "59136e1e86f774432f15d133": {
+      "name": "宿舍110房间钥匙",
+      "locations": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "海关",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "spawns": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "海关",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "customs",
+          "floor": "1",
+          "x": 190.65,
+          "z": 110.71,
+          "title": "宿舍110房间钥匙"
+        },
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "customs",
+          "floor": "1",
+          "x": 42.6,
+          "z": -93.57,
+          "title": "宿舍110房间钥匙刷点"
+        }
+      ]
+    },
+    "591382d986f774465a6413a7": {
+      "name": "宿舍105房间钥匙",
+      "locations": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "海关",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "customs",
+          "floor": "1",
+          "x": 187.5,
+          "z": 87.65,
+          "title": "宿舍105房间钥匙"
+        }
+      ]
+    },
+    "591383f186f7744a4c5edcf3": {
+      "name": "宿舍104房间钥匙",
+      "locations": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "海关",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "customs",
+          "floor": "1",
+          "x": 190.4,
+          "z": 87.5,
+          "title": "宿舍104房间钥匙"
+        }
+      ]
+    },
+    "5913877a86f774432f15d444": {
+      "name": "加油站储藏室钥匙",
+      "locations": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "海关",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "customs",
+          "floor": "1",
+          "x": 354.57,
+          "z": 0.21,
+          "title": "加油站储藏室钥匙"
+        }
+      ]
+    },
+    "5913915886f774123603c392": {
+      "name": "军事基地检查站钥匙",
+      "locations": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "海关",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "customs",
+          "floor": "1",
+          "x": 499.72,
+          "z": -30.53,
+          "title": "军事基地检查站钥匙"
+        }
+      ]
+    },
+    "5914578086f774123569ffa4": {
+      "name": "宿舍108房间钥匙",
+      "locations": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "海关",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "customs",
+          "floor": "1",
+          "x": 142.5,
+          "z": 126.63,
+          "title": "宿舍108房间钥匙"
+        }
+      ]
+    },
+    "59148c8a86f774197930e983": {
+      "name": "宿舍204房间钥匙",
+      "locations": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "海关",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "customs",
+          "floor": "2",
+          "x": 138.78,
+          "z": 101.05,
+          "title": "宿舍204房间钥匙"
+        }
+      ]
+    },
+    "591afe0186f77431bd616a11": {
+      "name": "ZB-014钥匙",
+      "locations": [
+        {
+          "mapId": "5704e3c2d2720bac5b8b4567",
+          "map": "森林",
+          "floors": [
+            "地下1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e3c2d2720bac5b8b4567",
+          "map": "woods",
+          "floor": "-1",
+          "x": 494.15,
+          "z": 37.76,
+          "title": "ZB-014钥匙"
+        }
+      ]
+    },
+    "5937ee6486f77408994ba448": {
+      "name": "机械钥匙",
+      "locations": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "海关",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "spawns": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "海关",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "customs",
+          "floor": "1",
+          "x": 75.2,
+          "z": -41.22,
+          "title": "机械钥匙"
+        },
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "customs",
+          "floor": "2",
+          "x": 145.21,
+          "z": 103.1,
+          "title": "机械钥匙刷点"
+        }
+      ]
+    },
+    "5938144586f77473c2087145": {
+      "name": "简易工棚钥匙",
+      "locations": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "海关",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "customs",
+          "floor": "2",
+          "x": 164.83,
+          "z": -23.94,
+          "title": "简易工棚钥匙"
+        }
+      ]
+    },
+    "5938504186f7740991483f30": {
+      "name": "宿舍203房间钥匙",
+      "locations": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "海关",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "customs",
+          "floor": "2",
+          "x": 141.56,
+          "z": 100.59,
+          "title": "宿舍203房间钥匙"
+        }
+      ]
+    },
+    "5938603e86f77435642354f4": {
+      "name": "宿舍206房间钥匙",
+      "locations": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "海关",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "customs",
+          "floor": "2",
+          "x": 190.71,
+          "z": 90.34,
+          "title": "宿舍206房间钥匙"
+        }
+      ]
+    },
+    "59387a4986f77401cc236e62": {
+      "name": "宿舍114房间钥匙",
+      "locations": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "海关",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "customs",
+          "floor": "1",
+          "x": 193.32,
+          "z": 110.4,
+          "title": "宿舍114房间钥匙"
+        }
+      ]
+    },
+    "5938994586f774523a425196": {
+      "name": "宿舍103房间钥匙",
+      "locations": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "海关",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "customs",
+          "floor": "1",
+          "x": 141.44,
+          "z": 100.57,
+          "title": "宿舍103房间钥匙"
+        }
+      ]
+    },
+    "593962ca86f774068014d9af": {
+      "name": "未知钥匙",
+      "locations": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "海关",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "spawns": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "海关",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "customs",
+          "floor": "1",
+          "x": 314.63,
+          "z": -80.94,
+          "title": "未知钥匙"
+        },
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "customs",
+          "floor": "1",
+          "x": 8.94,
+          "z": -134.37,
+          "title": "未知钥匙刷点"
+        }
+      ]
+    },
+    "593aa4be86f77457f56379f8": {
+      "name": "宿舍303房间钥匙",
+      "locations": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "海关",
+          "floors": [
+            "3层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "customs",
+          "floor": "3",
+          "x": 141.59,
+          "z": 100.7,
+          "title": "宿舍303房间钥匙"
+        }
+      ]
+    },
+    "5a0dc45586f7742f6b0b73e3": {
+      "name": "疗养院西楼 104 办公室钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "1",
+          "x": -162.9,
+          "z": -72.39,
+          "title": "疗养院西楼 104 办公室钥匙"
+        }
+      ]
+    },
+    "5a0dc95c86f77452440fc675": {
+      "name": "疗养院西楼 112 办公室钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "1",
+          "x": -192.51,
+          "z": -72.32,
+          "title": "疗养院西楼 112 办公室钥匙"
+        }
+      ]
+    },
+    "5a0ea64786f7741707720468": {
+      "name": "疗养院东楼 107 办公室钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "1",
+          "x": -325.07,
+          "z": -67.18,
+          "title": "疗养院东楼 107 办公室钥匙"
+        }
+      ]
+    },
+    "5a0ea79b86f7741d4a35298e": {
+      "name": "疗养院杂物间钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [
+            "2层",
+            "3层"
+          ],
+          "count": 2
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "2",
+          "x": -149.88,
+          "z": -67.69,
+          "title": "疗养院杂物间钥匙"
+        },
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "3",
+          "x": -149.2,
+          "z": -67.64,
+          "title": "疗养院杂物间钥匙"
+        }
+      ]
+    },
+    "5a0eb38b86f774153b320eb0": {
+      "name": "SMW车钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "1",
+          "x": 124.69,
+          "z": 134.32,
+          "title": "SMW车钥匙"
+        }
+      ]
+    },
+    "5a0eb6ac86f7743124037a28": {
+      "name": "别墅后门钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "1",
+          "x": 76.52,
+          "z": 105.71,
+          "title": "别墅后门钥匙"
+        }
+      ]
+    },
+    "5a0ec6d286f7742c0b518fb5": {
+      "name": "疗养院西楼 205 房间钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "2",
+          "x": -222.47,
+          "z": -80.07,
+          "title": "疗养院西楼 205 房间钥匙"
+        }
+      ]
+    },
+    "5a0ee30786f774023b6ee08f": {
+      "name": "疗养院西楼 216 房间钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "2",
+          "x": -183.91,
+          "z": -68.47,
+          "title": "疗养院西楼 216 房间钥匙"
+        }
+      ]
+    },
+    "5a0ee34586f774023b6ee092": {
+      "name": "疗养院西楼 220 房间钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "2",
+          "x": -171.96,
+          "z": -68.47,
+          "title": "疗养院西楼 220 房间钥匙"
+        }
+      ]
+    },
+    "5a0ee37f86f774023657a86f": {
+      "name": "疗养院西楼 221 房间钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "2",
+          "x": -170.5,
+          "z": -71.6,
+          "title": "疗养院西楼 221 房间钥匙"
+        }
+      ]
+    },
+    "5a0ee4b586f7743698200d22": {
+      "name": "疗养院东楼 206 房间钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "2",
+          "x": -281.93,
+          "z": -79.91,
+          "title": "疗养院东楼 206 房间钥匙"
+        }
+      ]
+    },
+    "5a0eec9686f77402ac5c39f2": {
+      "name": "疗养院东楼 310 房间钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [
+            "3层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "3",
+          "x": -297.84,
+          "z": -69.5,
+          "title": "疗养院东楼 310 房间钥匙"
+        }
+      ]
+    },
+    "5a0eecf686f7740350630097": {
+      "name": "疗养院东楼 313 房间钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [
+            "3层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "3",
+          "x": -306.23,
+          "z": -72.05,
+          "title": "疗养院东楼 313 房间钥匙"
+        }
+      ]
+    },
+    "5a0eed4386f77405112912aa": {
+      "name": "疗养院东楼 314 房间钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [
+            "3层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "3",
+          "x": -310.02,
+          "z": -71.8,
+          "title": "疗养院东楼 314 房间钥匙"
+        }
+      ]
+    },
+    "5a0eee1486f77402aa773226": {
+      "name": "疗养院东楼 328 房间钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [
+            "3层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "3",
+          "x": -347.74,
+          "z": -67.62,
+          "title": "疗养院东楼 328 房间钥匙"
+        }
+      ]
+    },
+    "5a0eff2986f7741fd654e684": {
+      "name": "疗养院西楼 321 房间保险箱钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [
+            "3层"
+          ],
+          "count": 1,
+          "world": {
+            "x": -165.9,
+            "z": -89.4
+          }
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "3",
+          "x": -171.14,
+          "z": -76.64,
+          "title": "疗养院西楼 321 房间保险箱钥匙"
+        }
+      ]
+    },
+    "5a0f068686f7745b0d4ea242": {
+      "name": "别墅保险箱钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [
+            "2层"
+          ],
+          "count": 1,
+          "world": {
+            "x": 92.8,
+            "z": 110.6
+          }
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "2",
+          "x": 66.76,
+          "z": 112.95,
+          "title": "别墅保险箱钥匙"
+        }
+      ]
+    },
+    "5a0f08bc86f77478f33b84c2": {
+      "name": "疗养院经理办公室保险箱钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [
+            "2层"
+          ],
+          "count": 1,
+          "world": {
+            "x": -266.1,
+            "z": -146.9
+          }
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "2",
+          "x": -263.22,
+          "z": -131.1,
+          "title": "疗养院经理办公室保险箱钥匙"
+        }
+      ]
+    },
+    "5a0f0f5886f7741c4e32a472": {
+      "name": "疗养院仓库保险箱钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [
+            "2层"
+          ],
+          "count": 1,
+          "world": {
+            "x": -241.4,
+            "z": -153.1
+          }
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "2",
+          "x": -240.62,
+          "z": -137,
+          "title": "疗养院仓库保险箱钥匙"
+        }
+      ]
+    },
+    "5a13eebd86f7746fd639aa93": {
+      "name": "疗养院西楼 218 房间钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "2",
+          "x": -178.35,
+          "z": -71.57,
+          "title": "疗养院西楼 218 房间钥匙"
+        }
+      ]
+    },
+    "5a13ef0686f7746e5a411744": {
+      "name": "疗养院西楼 219 房间钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "2",
+          "x": -176.31,
+          "z": -68.73,
+          "title": "疗养院西楼 219 房间钥匙"
+        }
+      ]
+    },
+    "5a13ef7e86f7741290491063": {
+      "name": "疗养院西楼 301 房间钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [
+            "3层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "3",
+          "x": -228.98,
+          "z": -86.95,
+          "title": "疗养院西楼 301 房间钥匙"
+        }
+      ]
+    },
+    "5a13f24186f77410e57c5626": {
+      "name": "疗养院东楼 222 房间钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "2",
+          "x": -333.89,
+          "z": -71.78,
+          "title": "疗养院东楼 222 房间钥匙"
+        }
+      ]
+    },
+    "5a13f35286f77413ef1436b0": {
+      "name": "疗养院东楼 226 房间钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "2",
+          "x": -341.2,
+          "z": -71.55,
+          "title": "疗养院东楼 226 房间钥匙"
+        }
+      ]
+    },
+    "5a13f46386f7741dd7384b04": {
+      "name": "疗养院西楼 306 房间钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [
+            "3层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "3",
+          "x": -218.47,
+          "z": -80.22,
+          "title": "疗养院西楼 306 房间钥匙"
+        }
+      ]
+    },
+    "5a144bdb86f7741d374bbde0": {
+      "name": "疗养院东楼 205 房间钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "2",
+          "x": -277.67,
+          "z": -80,
+          "title": "疗养院东楼 205 房间钥匙"
+        }
+      ]
+    },
+    "5a144dfd86f77445cb5a0982": {
+      "name": "疗养院西楼 203 房间钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "2",
+          "x": -230.38,
+          "z": -80.05,
+          "title": "疗养院西楼 203 房间钥匙"
+        }
+      ]
+    },
+    "5a1452ee86f7746f33111763": {
+      "name": "疗养院西楼 222 房间钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "2",
+          "x": -166.56,
+          "z": -71.79,
+          "title": "疗养院西楼 222 房间钥匙"
+        }
+      ]
+    },
+    "5a145d4786f7744cbb6f4a12": {
+      "name": "疗养院东楼 306 房间钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [
+            "3层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "3",
+          "x": -281.03,
+          "z": -80.43,
+          "title": "疗养院东楼 306 房间钥匙"
+        }
+      ]
+    },
+    "5a145d7b86f7744cbb6f4a13": {
+      "name": "疗养院东楼 308 房间钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [
+            "3层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "3",
+          "x": -289.21,
+          "z": -80.57,
+          "title": "疗养院东楼 308 房间钥匙"
+        }
+      ]
+    },
+    "5a145ebb86f77458f1796f05": {
+      "name": "疗养院东楼 316 房间钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [
+            "3层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "3",
+          "x": -316.07,
+          "z": -68.96,
+          "title": "疗养院东楼 316 房间钥匙"
+        }
+      ]
+    },
+    "5ad5ccd186f774446d5706e9": {
+      "name": "OLI管理员办公室钥匙",
+      "locations": [
+        {
+          "mapId": "5714dbc024597771384a510d",
+          "map": "立交桥",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dbc024597771384a510d",
+          "map": "interchange",
+          "floor": "2",
+          "x": 83.17,
+          "z": 98.74,
+          "title": "OLI管理员办公室钥匙"
+        }
+      ]
+    },
+    "5ad5cfbd86f7742c825d6104": {
+      "name": "OLI物流部钥匙",
+      "locations": [
+        {
+          "mapId": "5714dbc024597771384a510d",
+          "map": "立交桥",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dbc024597771384a510d",
+          "map": "interchange",
+          "floor": "2",
+          "x": 81.45,
+          "z": 108.69,
+          "title": "OLI物流部钥匙"
+        }
+      ]
+    },
+    "5ad5d20586f77449be26d877": {
+      "name": "OLI超市杂物间钥匙",
+      "locations": [
+        {
+          "mapId": "5714dbc024597771384a510d",
+          "map": "立交桥",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dbc024597771384a510d",
+          "map": "interchange",
+          "floor": "2",
+          "x": -108.64,
+          "z": 76.81,
+          "title": "OLI超市杂物间钥匙"
+        }
+      ]
+    },
+    "5ad5d49886f77455f9731921": {
+      "name": "变电站杂物间钥匙",
+      "locations": [
+        {
+          "mapId": "5714dbc024597771384a510d",
+          "map": "立交桥",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dbc024597771384a510d",
+          "map": "interchange",
+          "floor": "1",
+          "x": -229.23,
+          "z": -248.29,
+          "title": "变电站杂物间钥匙"
+        }
+      ]
+    },
+    "5ad5d64486f774079b080af8": {
+      "name": "药房钥匙",
+      "locations": [
+        {
+          "mapId": "5714dbc024597771384a510d",
+          "map": "立交桥",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dbc024597771384a510d",
+          "map": "interchange",
+          "floor": "1",
+          "x": 67.66,
+          "z": -228.58,
+          "title": "药房钥匙"
+        }
+      ]
+    },
+    "5ad5d7d286f77450166e0a89": {
+      "name": "Kiba 商店外门钥匙",
+      "locations": [
+        {
+          "mapId": "5714dbc024597771384a510d",
+          "map": "立交桥",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dbc024597771384a510d",
+          "map": "interchange",
+          "floor": "2",
+          "x": -12.62,
+          "z": -26.25,
+          "title": "Kiba 商店外门钥匙"
+        }
+      ]
+    },
+    "5ad5db3786f7743568421cce": {
+      "name": "EMERCOM医疗区钥匙",
+      "locations": [
+        {
+          "mapId": "5714dbc024597771384a510d",
+          "map": "立交桥",
+          "floors": [
+            "2层"
+          ],
+          "count": 3
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dbc024597771384a510d",
+          "map": "interchange",
+          "floor": "2",
+          "x": 32.6,
+          "z": -98.49,
+          "title": "EMERCOM医疗区钥匙"
+        },
+        {
+          "mapId": "5714dbc024597771384a510d",
+          "map": "interchange",
+          "floor": "2",
+          "x": 17.37,
+          "z": -100.36,
+          "title": "EMERCOM医疗区钥匙"
+        },
+        {
+          "mapId": "5714dbc024597771384a510d",
+          "map": "interchange",
+          "floor": "2",
+          "x": 3.45,
+          "z": -93.66,
+          "title": "EMERCOM医疗区钥匙"
+        }
+      ]
+    },
+    "5ad7217186f7746744498875": {
+      "name": "OLI收银机钥匙",
+      "locations": [
+        {
+          "mapId": "5714dbc024597771384a510d",
+          "map": "立交桥",
+          "floors": [
+            "2层"
+          ],
+          "count": 1,
+          "world": {
+            "x": -16.9,
+            "z": 101.5
+          }
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dbc024597771384a510d",
+          "map": "interchange",
+          "floor": "2",
+          "x": -20.25,
+          "z": 94.55,
+          "title": "OLI收银机钥匙"
+        }
+      ]
+    },
+    "5ad7242b86f7740a6a3abd43": {
+      "name": "IDEA收银机钥匙",
+      "locations": [
+        {
+          "mapId": "5714dbc024597771384a510d",
+          "map": "立交桥",
+          "floors": [
+            "2层"
+          ],
+          "count": 1,
+          "world": {
+            "x": 25.7,
+            "z": -242.1
+          }
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dbc024597771384a510d",
+          "map": "interchange",
+          "floor": "2",
+          "x": 26.38,
+          "z": -218.83,
+          "title": "IDEA收银机钥匙"
+        }
+      ]
+    },
+    "5ad7247386f7747487619dc3": {
+      "name": "Goshan收银机钥匙",
+      "locations": [
+        {
+          "mapId": "5714dbc024597771384a510d",
+          "map": "立交桥",
+          "floors": [
+            "2层"
+          ],
+          "count": 1,
+          "world": {
+            "x": -89.1,
+            "z": -65.4
+          }
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dbc024597771384a510d",
+          "map": "interchange",
+          "floor": "2",
+          "x": -93.07,
+          "z": -57.98,
+          "title": "Goshan收银机钥匙"
+        }
+      ]
+    },
+    "5addaffe86f77470b455f900": {
+      "name": "Kiba 商店内侧格栅门钥匙",
+      "locations": [
+        {
+          "mapId": "5714dbc024597771384a510d",
+          "map": "立交桥",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dbc024597771384a510d",
+          "map": "interchange",
+          "floor": "2",
+          "x": -13.82,
+          "z": -26.25,
+          "title": "Kiba 商店内侧格栅门钥匙"
+        }
+      ]
+    },
+    "5c1d0c5f86f7744bb2683cf0": {
+      "name": "实验室钥匙卡·蓝",
+      "locations": [
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "实验室",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "the-lab",
+          "floor": "1",
+          "x": -123.68,
+          "z": -413.74,
+          "title": "实验室钥匙卡·蓝"
+        }
+      ]
+    },
+    "5c1d0d6d86f7744bb2683e1f": {
+      "name": "实验室钥匙卡·黄",
+      "locations": [
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "实验室",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "the-lab",
+          "floor": "2",
+          "x": -212.54,
+          "z": -379.79,
+          "title": "实验室钥匙卡·黄"
+        }
+      ]
+    },
+    "5c1d0dc586f7744baf2e7b79": {
+      "name": "实验室钥匙卡·绿",
+      "locations": [
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "实验室",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "the-lab",
+          "floor": "2",
+          "x": -137.69,
+          "z": -345.46,
+          "title": "实验室钥匙卡·绿"
+        }
+      ]
+    },
+    "5c1d0efb86f7744baf2e7b7b": {
+      "name": "实验室钥匙卡·红",
+      "locations": [
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "实验室",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "the-lab",
+          "floor": "2",
+          "x": -256.61,
+          "z": -317.08,
+          "title": "实验室钥匙卡·红"
+        }
+      ]
+    },
+    "5c1d0f4986f7744bb01837fa": {
+      "name": "实验室钥匙卡·黑",
+      "locations": [
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "实验室",
+          "floors": [
+            "1层",
+            "2层"
+          ],
+          "count": 4
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "2",
+          "x": 104.8,
+          "z": -14.22,
+          "title": "实验室钥匙卡·黑"
+        },
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "the-lab",
+          "floor": "1",
+          "x": -132.93,
+          "z": -348.16,
+          "title": "实验室钥匙卡·黑"
+        },
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "the-lab",
+          "floor": "1",
+          "x": -128.64,
+          "z": -348.09,
+          "title": "实验室钥匙卡·黑"
+        },
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "the-lab",
+          "floor": "2",
+          "x": -261.16,
+          "z": -376.17,
+          "title": "实验室钥匙卡·黑"
+        },
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "the-lab",
+          "floor": "2",
+          "x": -268.87,
+          "z": -375.16,
+          "title": "实验室钥匙卡·黑"
+        }
+      ]
+    },
+    "5c1e2a1e86f77431ea0ea84c": {
+      "name": "TerraGroup 实验室经理办公室钥匙",
+      "locations": [
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "实验室",
+          "floors": [
+            "2层"
+          ],
+          "count": 2
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "the-lab",
+          "floor": "2",
+          "x": -165.48,
+          "z": -334.64,
+          "title": "TerraGroup 实验室经理办公室钥匙"
+        },
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "the-lab",
+          "floor": "2",
+          "x": -165.45,
+          "z": -347.35,
+          "title": "TerraGroup 实验室经理办公室钥匙"
+        }
+      ]
+    },
+    "5c1e2d1f86f77431e9280bee": {
+      "name": "TerraGroup 实验室武器测试区域钥匙",
+      "locations": [
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "实验室",
+          "floors": [
+            "1层"
+          ],
+          "count": 2
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "the-lab",
+          "floor": "1",
+          "x": -182.95,
+          "z": -312.43,
+          "title": "TerraGroup 实验室武器测试区域钥匙"
+        },
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "the-lab",
+          "floor": "1",
+          "x": -179.75,
+          "z": -304.48,
+          "title": "TerraGroup 实验室武器测试区域钥匙"
+        }
+      ]
+    },
+    "5c1e495a86f7743109743dfb": {
+      "name": "实验室钥匙卡·紫",
+      "locations": [
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "实验室",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "the-lab",
+          "floor": "2",
+          "x": -261.8,
+          "z": -311.78,
+          "title": "实验室钥匙卡·紫"
+        }
+      ]
+    },
+    "5c1f79a086f7746ed066fb8f": {
+      "name": "TerraGroup 实验室军械库钥匙",
+      "locations": [
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "实验室",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "the-lab",
+          "floor": "2",
+          "x": -251.6,
+          "z": -321.55,
+          "title": "TerraGroup 实验室军械库钥匙"
+        }
+      ]
+    },
+    "5d08d21286f774736e7c94c3": {
+      "name": "Shturman 的储物箱钥匙",
+      "locations": [
+        {
+          "mapId": "5704e3c2d2720bac5b8b4567",
+          "map": "森林",
+          "floors": [
+            "1层"
+          ],
+          "count": 1,
+          "world": {
+            "x": 20.3,
+            "z": -35.8
+          }
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e3c2d2720bac5b8b4567",
+          "map": "woods",
+          "floor": "1",
+          "x": 64.71,
+          "z": -58.43,
+          "title": "Shturman 的储物箱钥匙"
+        }
+      ]
+    },
+    "5d80c60f86f77440373c4ece": {
+      "name": "RB-BK 符号钥匙",
+      "locations": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "储备站",
+          "floors": [
+            "地下1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "reserve",
+          "floor": "-1",
+          "x": -176.12,
+          "z": 17.78,
+          "title": "RB-BK 符号钥匙"
+        }
+      ]
+    },
+    "5d80c62a86f7744036212b3f": {
+      "name": "RB-VO 符号钥匙",
+      "locations": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "储备站",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "reserve",
+          "floor": "1",
+          "x": 231.12,
+          "z": -194.29,
+          "title": "RB-VO 符号钥匙"
+        }
+      ]
+    },
+    "5d80c66d86f774405611c7d6": {
+      "name": "RB-AO钥匙",
+      "locations": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "储备站",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "reserve",
+          "floor": "1",
+          "x": 230.5,
+          "z": -172.08,
+          "title": "RB-AO钥匙"
+        }
+      ]
+    },
+    "5d80c6c586f77440351beef1": {
+      "name": "RB-OB钥匙",
+      "locations": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "储备站",
+          "floors": [
+            "3层"
+          ],
+          "count": 1
+        }
+      ],
+      "spawns": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "储备站",
+          "floors": [
+            "3层"
+          ],
+          "count": 3
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "reserve",
+          "floor": "3",
+          "x": -174.43,
+          "z": -24.4,
+          "title": "RB-OB钥匙"
+        },
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "reserve",
+          "floor": "3",
+          "x": -78.38,
+          "z": -27.23,
+          "title": "RB-OB钥匙刷新点#1"
+        },
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "reserve",
+          "floor": "3",
+          "x": -71.36,
+          "z": -26.22,
+          "title": "RB-OB钥匙刷新点#2"
+        },
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "reserve",
+          "floor": "3",
+          "x": -64.15,
+          "z": -29,
+          "title": "RB-OB钥匙刷新点#3"
+        }
+      ]
+    },
+    "5d80c6fc86f774403a401e3c": {
+      "name": "RB-TB钥匙",
+      "locations": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "储备站",
+          "floors": [
+            "地下1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "reserve",
+          "floor": "-1",
+          "x": -179.48,
+          "z": 9.54,
+          "title": "RB-TB钥匙"
+        }
+      ]
+    },
+    "5d80c78786f774403a401e3e": {
+      "name": "RB-AK钥匙",
+      "locations": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "储备站",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "reserve",
+          "floor": "2",
+          "x": -131.54,
+          "z": -64.2,
+          "title": "RB-AK钥匙"
+        }
+      ]
+    },
+    "5d80c88d86f77440556dbf07": {
+      "name": "RB-AM钥匙",
+      "locations": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "储备站",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "reserve",
+          "floor": "1",
+          "x": -130,
+          "z": -67.13,
+          "title": "RB-AM钥匙"
+        }
+      ]
+    },
+    "5d80c8f586f77440373c4ed0": {
+      "name": "RB-OP钥匙",
+      "locations": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "储备站",
+          "floors": [
+            "地下1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "reserve",
+          "floor": "-1",
+          "x": -77.94,
+          "z": -10.12,
+          "title": "RB-OP钥匙"
+        }
+      ]
+    },
+    "5d80c93086f7744036212b41": {
+      "name": "RB-MP11钥匙",
+      "locations": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "储备站",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "reserve",
+          "floor": "2",
+          "x": 6.65,
+          "z": -29.66,
+          "title": "RB-MP11钥匙"
+        }
+      ]
+    },
+    "5d80c95986f77440351beef3": {
+      "name": "RB-MP12钥匙",
+      "locations": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "储备站",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "reserve",
+          "floor": "1",
+          "x": 6.65,
+          "z": -29.66,
+          "title": "RB-MP12钥匙"
+        }
+      ]
+    },
+    "5d80ca9086f774403a401e40": {
+      "name": "RB-MP21钥匙",
+      "locations": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "储备站",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "reserve",
+          "floor": "2",
+          "x": 6.59,
+          "z": -18.5,
+          "title": "RB-MP21钥匙"
+        }
+      ]
+    },
+    "5d80cab086f77440535be201": {
+      "name": "RB-MP22钥匙",
+      "locations": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "储备站",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "reserve",
+          "floor": "2",
+          "x": 86.44,
+          "z": -29.26,
+          "title": "RB-MP22钥匙"
+        }
+      ]
+    },
+    "5d80cb3886f77440556dbf09": {
+      "name": "RB-PSP1钥匙",
+      "locations": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "储备站",
+          "floors": [
+            "地下1层"
+          ],
+          "count": 2
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "reserve",
+          "floor": "-1",
+          "x": 98.1,
+          "z": -149.09,
+          "title": "RB-PSP1钥匙"
+        },
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "reserve",
+          "floor": "-1",
+          "x": 99.87,
+          "z": -122.39,
+          "title": "RB-PSP1钥匙"
+        }
+      ]
+    },
+    "5d80cb5686f77440545d1286": {
+      "name": "RB-PSV1钥匙",
+      "locations": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "储备站",
+          "floors": [
+            "地下1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "reserve",
+          "floor": "-1",
+          "x": 63.75,
+          "z": -95.83,
+          "title": "RB-PSV1钥匙"
+        }
+      ]
+    },
+    "5d80cbd886f77470855c26c2": {
+      "name": "RB-MP13钥匙",
+      "locations": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "储备站",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "reserve",
+          "floor": "1",
+          "x": 86.42,
+          "z": -29.11,
+          "title": "RB-MP13钥匙"
+        }
+      ]
+    },
+    "5d80ccac86f77470841ff452": {
+      "name": "RB-ORB1钥匙",
+      "locations": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "储备站",
+          "floors": [
+            "4层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "reserve",
+          "floor": "4",
+          "x": -149.15,
+          "z": 53.75,
+          "title": "RB-ORB1钥匙"
+        }
+      ]
+    },
+    "5d80ccdd86f77474f7575e02": {
+      "name": "RB-ORB2钥匙",
+      "locations": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "储备站",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "reserve",
+          "floor": "2",
+          "x": -149.15,
+          "z": 53.75,
+          "title": "RB-ORB2钥匙"
+        }
+      ]
+    },
+    "5d80cd1a86f77402aa362f42": {
+      "name": "RB-ORB3钥匙",
+      "locations": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "储备站",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "reserve",
+          "floor": "2",
+          "x": -176.25,
+          "z": -26.08,
+          "title": "RB-ORB3钥匙"
+        }
+      ]
+    },
+    "5d8e0db586f7744450412a42": {
+      "name": "RB-KORL钥匙",
+      "locations": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "储备站",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "reserve",
+          "floor": "2",
+          "x": -53.98,
+          "z": 166.23,
+          "title": "RB-KORL钥匙"
+        }
+      ]
+    },
+    "5d8e0e0e86f774321140eb56": {
+      "name": "RB-KPRL钥匙",
+      "locations": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "储备站",
+          "floors": [
+            "1层"
+          ],
+          "count": 2
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "reserve",
+          "floor": "1",
+          "x": -87.23,
+          "z": 154.24,
+          "title": "RB-KPRL钥匙"
+        },
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "reserve",
+          "floor": "1",
+          "x": -92.69,
+          "z": 152.81,
+          "title": "RB-KPRL钥匙"
+        }
+      ]
+    },
+    "5d8e15b686f774445103b190": {
+      "name": "水电站仓库钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "2",
+          "x": -221.02,
+          "z": 190.38,
+          "title": "水电站仓库钥匙"
+        }
+      ]
+    },
+    "5d8e3ecc86f774414c78d05e": {
+      "name": "RB-GN钥匙",
+      "locations": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "储备站",
+          "floors": [
+            "地下1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "reserve",
+          "floor": "-1",
+          "x": -74.91,
+          "z": 1.06,
+          "title": "RB-GN钥匙"
+        }
+      ]
+    },
+    "5d947d3886f774447b415893": {
+      "name": "RB-SMP钥匙",
+      "locations": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "储备站",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "reserve",
+          "floor": "2",
+          "x": -74.35,
+          "z": -66.47,
+          "title": "RB-SMP钥匙"
+        }
+      ]
+    },
+    "5d947d4e86f774447b415895": {
+      "name": "RB-KSM钥匙",
+      "locations": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "储备站",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "reserve",
+          "floor": "2",
+          "x": -54.57,
+          "z": -66.51,
+          "title": "RB-KSM钥匙"
+        }
+      ]
+    },
+    "5d95d6be86f77424444eb3a7": {
+      "name": "RB-PSV2钥匙",
+      "locations": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "储备站",
+          "floors": [
+            "地下1层"
+          ],
+          "count": 2
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "reserve",
+          "floor": "-1",
+          "x": 63.94,
+          "z": -149.19,
+          "title": "RB-PSV2钥匙"
+        },
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "reserve",
+          "floor": "-1",
+          "x": 61.88,
+          "z": -122.34,
+          "title": "RB-PSV2钥匙"
+        }
+      ]
+    },
+    "5d95d6fa86f77424484aa5e9": {
+      "name": "RB-PSP2钥匙",
+      "locations": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "储备站",
+          "floors": [
+            "地下1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "reserve",
+          "floor": "-1",
+          "x": 98.82,
+          "z": -95.8,
+          "title": "RB-PSP2钥匙"
+        }
+      ]
+    },
+    "5d9f1fa686f774726974a992": {
+      "name": "RB-ST钥匙",
+      "locations": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "储备站",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "spawns": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "储备站",
+          "floors": [
+            "3层"
+          ],
+          "count": 3
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "reserve",
+          "floor": "1",
+          "x": 78.87,
+          "z": 58.19,
+          "title": "RB-ST钥匙"
+        },
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "reserve",
+          "floor": "3",
+          "x": 3.23,
+          "z": -36.43,
+          "title": "RB-ST钥匙刷新点#1"
+        },
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "reserve",
+          "floor": "3",
+          "x": 2.47,
+          "z": -40.65,
+          "title": "RB-ST钥匙刷新点#2"
+        },
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "reserve",
+          "floor": "3",
+          "x": 5.72,
+          "z": -39.5,
+          "title": "RB-ST钥匙刷新点#3"
+        }
+      ]
+    },
+    "5da46e3886f774653b7a83fe": {
+      "name": "RB-RS钥匙",
+      "locations": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "储备站",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "reserve",
+          "floor": "2",
+          "x": -53.97,
+          "z": 175.64,
+          "title": "RB-RS钥匙"
+        }
+      ]
+    },
+    "5da5cdcd86f774529238fb9b": {
+      "name": "RB-RH钥匙",
+      "locations": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "储备站",
+          "floors": [
+            "3层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "reserve",
+          "floor": "3",
+          "x": -60.66,
+          "z": -8.13,
+          "title": "RB-RH钥匙"
+        }
+      ]
+    },
+    "5da743f586f7744014504f72": {
+      "name": "USEC 仓库钥匙",
+      "locations": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "海关",
+          "floors": [
+            "1层"
+          ],
+          "count": 2
+        }
+      ],
+      "points": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "customs",
+          "floor": "1",
+          "x": 491.17,
+          "z": -81.54,
+          "title": "USEC 仓库钥匙"
+        },
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "customs",
+          "floor": "1",
+          "x": 485.72,
+          "z": -88.26,
+          "title": "USEC 仓库钥匙"
+        }
+      ]
+    },
+    "5e42c71586f7747f245e1343": {
+      "name": "ULTRA 医疗仓库钥匙",
+      "locations": [
+        {
+          "mapId": "5714dbc024597771384a510d",
+          "map": "立交桥",
+          "floors": [
+            "3层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dbc024597771384a510d",
+          "map": "interchange",
+          "floor": "3",
+          "x": 66.51,
+          "z": 39.16,
+          "title": "ULTRA 医疗仓库钥匙"
+        }
+      ]
+    },
+    "5e42c81886f7742a01529f57": {
+      "name": "Object #11SR 钥匙卡",
+      "locations": [
+        {
+          "mapId": "5714dbc024597771384a510d",
+          "map": "立交桥",
+          "floors": [
+            "3层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dbc024597771384a510d",
+          "map": "interchange",
+          "floor": "3",
+          "x": -56.91,
+          "z": -111.55,
+          "title": "Object #11SR 钥匙卡"
+        }
+      ]
+    },
+    "5e42c83786f7742a021fdf3c": {
+      "name": "Object #21WS 钥匙卡",
+      "locations": [
+        {
+          "mapId": "5714dbc024597771384a510d",
+          "map": "立交桥",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dbc024597771384a510d",
+          "map": "interchange",
+          "floor": "1",
+          "x": 141.33,
+          "z": 238.88,
+          "title": "Object #21WS 钥匙卡"
+        }
+      ]
+    },
+    "5ede7a8229445733cb4c18e2": {
+      "name": "RB-PKPM 符号钥匙",
+      "locations": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "储备站",
+          "floors": [
+            "地下1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "reserve",
+          "floor": "-1",
+          "x": -128.84,
+          "z": -18.64,
+          "title": "RB-PKPM 符号钥匙"
+        }
+      ]
+    },
+    "5ede7b0c6d23e5473e6e8c66": {
+      "name": "RB-RLSA 钥匙",
+      "locations": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "储备站",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "reserve",
+          "floor": "2",
+          "x": -63.24,
+          "z": 169.83,
+          "title": "RB-RLSA 钥匙"
+        }
+      ]
+    },
+    "5efde6b4f5448336730dbd61": {
+      "name": "蓝色记号钥匙卡",
+      "locations": [
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "实验室",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "the-lab",
+          "floor": "2",
+          "x": -131,
+          "z": -337.25,
+          "title": "蓝色记号钥匙卡"
+        }
+      ]
+    },
+    "5eff09cd30a7dc22fd1ddfed": {
+      "name": "粘有胶带的疗养院办公室钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "1",
+          "x": -315.5,
+          "z": -67.36,
+          "title": "粘有胶带的疗养院办公室钥匙"
+        }
+      ]
+    },
+    "61a64428a8c6aa1b795f0ba1": {
+      "name": "灯塔便利店储藏室",
+      "locations": [
+        {
+          "mapId": "5704e4dad2720bb55b8b4567",
+          "map": "灯塔",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e4dad2720bb55b8b4567",
+          "map": "lighthouse",
+          "floor": "1",
+          "x": -73.09,
+          "z": -232.16,
+          "title": "灯塔便利店储藏室"
+        }
+      ]
+    },
+    "61a6444b8c141d68246e2d2f": {
+      "name": "山边小屋钥匙",
+      "locations": [
+        {
+          "mapId": "5704e4dad2720bb55b8b4567",
+          "map": "灯塔",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e4dad2720bb55b8b4567",
+          "map": "lighthouse",
+          "floor": "1",
+          "x": -160.76,
+          "z": -180.03,
+          "title": "山边小屋钥匙"
+        }
+      ]
+    },
+    "61a64492ba05ef10d62adcc1": {
+      "name": "叛乱USEC仓库钥匙",
+      "locations": [
+        {
+          "mapId": "5704e4dad2720bb55b8b4567",
+          "map": "灯塔",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e4dad2720bb55b8b4567",
+          "map": "lighthouse",
+          "floor": "1",
+          "x": 28.76,
+          "z": -493.07,
+          "title": "叛乱USEC仓库钥匙"
+        }
+      ]
+    },
+    "61aa5aed32a4743c3453d319": {
+      "name": "灯塔警用卡车驾驶室钥匙",
+      "locations": [
+        {
+          "mapId": "5704e4dad2720bb55b8b4567",
+          "map": "灯塔",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e4dad2720bb55b8b4567",
+          "map": "lighthouse",
+          "floor": "1",
+          "x": 62.39,
+          "z": -496.95,
+          "title": "灯塔警用卡车驾驶室钥匙"
+        }
+      ]
+    },
+    "61aa5b518f5e7a39b41416e2": {
+      "name": "Merin小轿车后备箱钥匙",
+      "locations": [
+        {
+          "mapId": "5704e4dad2720bb55b8b4567",
+          "map": "灯塔",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e4dad2720bb55b8b4567",
+          "map": "lighthouse",
+          "floor": "1",
+          "x": 72.48,
+          "z": -65.34,
+          "title": "Merin小轿车后备箱钥匙"
+        }
+      ]
+    },
+    "61aa5b7db225ac1ead7957c1": {
+      "name": "USEC灯塔一号保险箱钥匙",
+      "locations": [
+        {
+          "mapId": "5704e4dad2720bb55b8b4567",
+          "map": "灯塔",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e4dad2720bb55b8b4567",
+          "map": "lighthouse",
+          "floor": "2",
+          "x": -94.52,
+          "z": -28.22,
+          "title": "USEC灯塔一号保险箱钥匙"
+        }
+      ]
+    },
+    "61aa5ba8018e9821b7368da9": {
+      "name": "USEC灯塔二号保险箱钥匙",
+      "locations": [
+        {
+          "mapId": "5704e4dad2720bb55b8b4567",
+          "map": "灯塔",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e4dad2720bb55b8b4567",
+          "map": "lighthouse",
+          "floor": "2",
+          "x": -94.58,
+          "z": 6.93,
+          "title": "USEC灯塔二号保险箱钥匙"
+        }
+      ]
+    },
+    "61aa81fcb225ac1ead7957c3": {
+      "name": "叛乱USEC工作间钥匙",
+      "locations": [
+        {
+          "mapId": "5704e4dad2720bb55b8b4567",
+          "map": "灯塔",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e4dad2720bb55b8b4567",
+          "map": "lighthouse",
+          "floor": "1",
+          "x": -176.36,
+          "z": -437.36,
+          "title": "叛乱USEC工作间钥匙"
+        }
+      ]
+    },
+    "62987c658081af308d7558c6": {
+      "name": "雷达站指挥室钥匙",
+      "locations": [
+        {
+          "mapId": "5704e4dad2720bb55b8b4567",
+          "map": "灯塔",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e4dad2720bb55b8b4567",
+          "map": "lighthouse",
+          "floor": "1",
+          "x": 316.9,
+          "z": 620.04,
+          "title": "雷达站指挥室钥匙"
+        }
+      ]
+    },
+    "62987cb98081af308d7558c8": {
+      "name": "会议室钥匙",
+      "locations": [
+        {
+          "mapId": "5704e4dad2720bb55b8b4567",
+          "map": "灯塔",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e4dad2720bb55b8b4567",
+          "map": "lighthouse",
+          "floor": "2",
+          "x": 303.29,
+          "z": 592.41,
+          "title": "会议室钥匙"
+        }
+      ]
+    },
+    "62987da96188c076bc0d8c51": {
+      "name": "手术室钥匙",
+      "locations": [
+        {
+          "mapId": "5704e4dad2720bb55b8b4567",
+          "map": "灯塔",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e4dad2720bb55b8b4567",
+          "map": "lighthouse",
+          "floor": "1",
+          "x": 16.44,
+          "z": -578.3,
+          "title": "手术室钥匙"
+        },
+        {
+          "mapId": "5704e4dad2720bb55b8b4567",
+          "map": "lighthouse",
+          "floor": "1",
+          "x": 35.31,
+          "z": -584.77,
+          "title": "手术室钥匙刷点#1"
+        },
+        {
+          "mapId": "5704e4dad2720bb55b8b4567",
+          "map": "lighthouse",
+          "floor": "1",
+          "x": 37.8,
+          "z": -592.87,
+          "title": "手术室钥匙刷点#2"
+        },
+        {
+          "mapId": "5704e4dad2720bb55b8b4567",
+          "map": "lighthouse",
+          "floor": "1",
+          "x": -77.28,
+          "z": -678.9,
+          "title": "手术室钥匙刷点#3"
+        },
+        {
+          "mapId": "5704e4dad2720bb55b8b4567",
+          "map": "lighthouse",
+          "floor": "2",
+          "x": -121.62,
+          "z": -693.54,
+          "title": "手术室钥匙刷点#4"
+        },
+        {
+          "mapId": "5704e4dad2720bb55b8b4567",
+          "map": "lighthouse",
+          "floor": "2",
+          "x": -186.25,
+          "z": -594.65,
+          "title": "手术室钥匙刷点#5"
+        }
+      ]
+    },
+    "62987dfc402c7f69bf010923": {
+      "name": "变电站符号钥匙",
+      "locations": [
+        {
+          "mapId": "5704e4dad2720bb55b8b4567",
+          "map": "灯塔",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e4dad2720bb55b8b4567",
+          "map": "lighthouse",
+          "floor": "1",
+          "x": -64.25,
+          "z": -585.83,
+          "title": "变电站符号钥匙"
+        }
+      ]
+    },
+    "62987e26a77ec735f90a2995": {
+      "name": "污水处理厂储藏室钥匙",
+      "locations": [
+        {
+          "mapId": "5704e4dad2720bb55b8b4567",
+          "map": "灯塔",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e4dad2720bb55b8b4567",
+          "map": "lighthouse",
+          "floor": "1",
+          "x": -132.87,
+          "z": -681.01,
+          "title": "污水处理厂储藏室钥匙"
+        }
+      ]
+    },
+    "62a9cb937377a65d7b070cef": {
+      "name": "叛乱USEC营房钥匙",
+      "locations": [
+        {
+          "mapId": "5704e4dad2720bb55b8b4567",
+          "map": "灯塔",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e4dad2720bb55b8b4567",
+          "map": "lighthouse",
+          "floor": "1",
+          "x": -186.18,
+          "z": -598.16,
+          "title": "叛乱USEC营房钥匙"
+        }
+      ]
+    },
+    "6398fd8ad3de3849057f5128": {
+      "name": "备用藏身处钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "spawns": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "1",
+          "x": -116.95,
+          "z": 388.77,
+          "title": "备用藏身处钥匙"
+        },
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "1",
+          "x": -24.41,
+          "z": 240.51,
+          "title": "备用藏身处钥匙刷点"
+        }
+      ]
+    },
+    "63a39667c9b3aa4b61683e98": {
+      "name": "金融办公室钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "2",
+          "x": -154.62,
+          "z": 230.55,
+          "title": "金融办公室钥匙"
+        }
+      ]
+    },
+    "63a397d3af870e651d58e65b": {
+      "name": "车行封闭区域钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "2",
+          "x": 68.97,
+          "z": 300.82,
+          "title": "车行封闭区域钥匙"
+        }
+      ]
+    },
+    "63a399193901f439517cafb6": {
+      "name": "车行负责人办公室钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "2",
+          "x": 73.35,
+          "z": 313.39,
+          "title": "车行负责人办公室钥匙"
+        }
+      ]
+    },
+    "63a39c69af870e651d58e6aa": {
+      "name": "商店经理钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "2",
+          "x": 122.08,
+          "z": 290.29,
+          "title": "商店经理钥匙"
+        }
+      ]
+    },
+    "63a39c7964283b5e9c56b280": {
+      "name": "Concordia 安保处钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "地下1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "-1",
+          "x": 209.21,
+          "z": 401.67,
+          "title": "Concordia 安保处钥匙"
+        }
+      ]
+    },
+    "63a39cb1c9b3aa4b61683ee2": {
+      "name": "建筑工地工棚钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "2",
+          "x": 182.08,
+          "z": 310.34,
+          "title": "建筑工地工棚钥匙"
+        }
+      ]
+    },
+    "63a39ce4cd6db0635c1975fa": {
+      "name": "供应部门主管办公室钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "2",
+          "x": 62.96,
+          "z": 332.8,
+          "title": "供应部门主管办公室钥匙"
+        }
+      ]
+    },
+    "63a39df18a56922e82001f25": {
+      "name": "Zmeevsky 5公寓20号钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "5层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "5",
+          "x": 126.44,
+          "z": 146.06,
+          "title": "Zmeevsky 5公寓20号钥匙"
+        }
+      ]
+    },
+    "63a39dfe3901f439517cafba": {
+      "name": "Zmeevsky 3公寓8号钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "2",
+          "x": 106.87,
+          "z": 131.5,
+          "title": "Zmeevsky 3公寓8号钥匙"
+        }
+      ]
+    },
+    "63a39e1d234195315d4020bd": {
+      "name": "Primorsky 46-48号天桥钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "4层"
+          ],
+          "count": 1
+        }
+      ],
+      "spawns": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "1",
+          "x": 117.32,
+          "z": 122.11,
+          "title": "46-48号天桥钥匙刷点"
+        },
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "4",
+          "x": 54.01,
+          "z": 149.39,
+          "title": "Primorsky 46-48号天桥钥匙"
+        }
+      ]
+    },
+    "63a39e49cd6db0635c1975fc": {
+      "name": "档案室钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "2",
+          "x": 83.36,
+          "z": 139.45,
+          "title": "档案室钥匙"
+        }
+      ]
+    },
+    "63a39f08cd6db0635c197600": {
+      "name": "酒店215房间钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "spawns": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "2",
+          "x": -56.72,
+          "z": 64.09,
+          "title": "酒店215房间钥匙"
+        },
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "2",
+          "x": -31.56,
+          "z": 47.09,
+          "title": "酒店215房间钥匙刷点"
+        }
+      ]
+    },
+    "63a39fc0af870e651d58e6ae": {
+      "name": "Chekannaya 15号公寓钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "2",
+          "x": 110.01,
+          "z": 227.17,
+          "title": "Chekannaya 15号公寓钥匙"
+        }
+      ]
+    },
+    "63a39fd1c9b3aa4b61683efb": {
+      "name": "楼梯间钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "2",
+          "x": 109.9,
+          "z": 224.25,
+          "title": "楼梯间钥匙"
+        }
+      ]
+    },
+    "63a39fdf1e21260da44a0256": {
+      "name": "货物网格门钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "1",
+          "x": 86.34,
+          "z": 295.77,
+          "title": "货物网格门钥匙"
+        }
+      ]
+    },
+    "63a3a93f8a56922e82001f5d": {
+      "name": "废弃工厂符号钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "3层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "3",
+          "x": -120.63,
+          "z": 270.73,
+          "title": "废弃工厂符号钥匙"
+        }
+      ]
+    },
+    "63a71e781031ac76fe773c7d": {
+      "name": "Concordia 8号公寓钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "3层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "3",
+          "x": 222.03,
+          "z": 394.93,
+          "title": "Concordia 8号公寓钥匙"
+        }
+      ]
+    },
+    "63a71e86b7f4570d3a293169": {
+      "name": "Concordia 64号公寓办公室钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "2",
+          "x": 268.6,
+          "z": 379.91,
+          "title": "Concordia 64号公寓办公室钥匙"
+        }
+      ]
+    },
+    "63a71e922b25f7513905ca20": {
+      "name": "Concordia 64号公寓钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "2",
+          "x": 267.37,
+          "z": 376.01,
+          "title": "Concordia 64号公寓钥匙"
+        }
+      ]
+    },
+    "63a71eb5b7f4570d3a29316b": {
+      "name": "Primorsky 48 公寓钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "4层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "2",
+          "x": 50.97,
+          "z": 152.14,
+          "title": "Primorsky 48 公寓钥匙"
+        }
+      ]
+    },
+    "63a71ed21031ac76fe773c7f": {
+      "name": "金融办公室小房间钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "1",
+          "x": -171.68,
+          "z": 229.31,
+          "title": "金融办公室小房间钥匙"
+        }
+      ]
+    },
+    "64ccc1d4a0f13c24561edf27": {
+      "name": "Concordia34号公寓房间钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "3层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "3",
+          "x": 224.55,
+          "z": 400.41,
+          "title": "Concordia34号公寓房间钥匙"
+        }
+      ]
+    },
+    "64ccc1ec1779ad6ba200a137": {
+      "name": "Concordia 8号公寓家庭影院钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "3层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "3",
+          "x": 216.34,
+          "z": 395.12,
+          "title": "Concordia 8号公寓家庭影院钥匙"
+        }
+      ]
+    },
+    "64ccc1f4ff54fb38131acf27": {
+      "name": "Concordia 63号公寓钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "2",
+          "x": 264.02,
+          "z": 383.1,
+          "title": "Concordia 63号公寓钥匙"
+        }
+      ]
+    },
+    "64ccc1fe088064307e14a6f7": {
+      "name": "“白鲸”餐厅经理办公室钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "3层"
+          ],
+          "count": 2
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "3",
+          "x": -19.02,
+          "z": -55.7,
+          "title": "“白鲸”餐厅经理办公室钥匙"
+        },
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "3",
+          "x": -11.56,
+          "z": -59.23,
+          "title": "“白鲸”餐厅经理办公室钥匙"
+        }
+      ]
+    },
+    "64ccc206793ca11c8f450a38": {
+      "name": "TerraGroup会议室钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "1",
+          "x": 51.91,
+          "z": -52.96,
+          "title": "TerraGroup会议室钥匙"
+        }
+      ]
+    },
+    "64ccc2111779ad6ba200a139": {
+      "name": "塔科夫银行现金区钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "1层"
+          ],
+          "count": 2
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "1",
+          "x": 71.68,
+          "z": 231.04,
+          "title": "塔科夫银行现金区钥匙"
+        },
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "1",
+          "x": 73.46,
+          "z": 231.08,
+          "title": "塔科夫银行现金区钥匙"
+        }
+      ]
+    },
+    "64ccc246ff54fb38131acf29": {
+      "name": "X光检查室钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "spawns": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "1层",
+            "2层"
+          ],
+          "count": 6
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "2",
+          "x": 183.89,
+          "z": 105.5,
+          "title": "X光检查室钥匙"
+        },
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "1",
+          "x": 212.09,
+          "z": 173.82,
+          "title": "X光检查室钥匙刷点#1"
+        },
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "1",
+          "x": 217.06,
+          "z": 173.24,
+          "title": "X光检查室钥匙刷点#2"
+        },
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "2",
+          "x": 228.89,
+          "z": 175.76,
+          "title": "X光检查室钥匙刷点#3"
+        },
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "1",
+          "x": 181.98,
+          "z": 119.67,
+          "title": "X光检查室钥匙刷点#4"
+        },
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "2",
+          "x": 182.13,
+          "z": 126.47,
+          "title": "X光检查室钥匙刷点#5"
+        },
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "2",
+          "x": 190.68,
+          "z": 104.61,
+          "title": "X光检查室钥匙刷点#6"
+        }
+      ]
+    },
+    "64ccc24de61ea448b507d34d": {
+      "name": "TerraGroup军械库钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "1",
+          "x": 65.28,
+          "z": -73.24,
+          "title": "TerraGroup军械库钥匙"
+        }
+      ]
+    },
+    "64ccc25f95763a1ae376e447": {
+      "name": "神秘房间符号钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "1",
+          "x": 185.16,
+          "z": 227.3,
+          "title": "神秘房间符号钥匙"
+        }
+      ]
+    },
+    "64ccc268c41e91416064ebc7": {
+      "name": "体育教师办公室钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "1",
+          "x": 206.65,
+          "z": 141.59,
+          "title": "体育教师办公室钥匙"
+        }
+      ]
+    },
+    "64ce572331dd890873175115": {
+      "name": "\"Aspect\"公司办公区钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "1",
+          "x": 60.8,
+          "z": 330.72,
+          "title": "\"Aspect\"公司办公区钥匙"
+        }
+      ]
+    },
+    "64d4b23dc1b37504b41ac2b6": {
+      "name": "生锈的带血钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "4层"
+          ],
+          "count": 1
+        }
+      ],
+      "spawns": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "4",
+          "x": 175.95,
+          "z": 82.42,
+          "title": "生锈的带血钥匙"
+        },
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "1",
+          "x": -134.39,
+          "z": -36.26,
+          "title": "生锈的带血钥匙刷点"
+        }
+      ]
+    },
+    "6581998038c79576a2569e11": {
+      "name": "Unity Credit银行现金收纳机钥匙",
+      "locations": [
+        {
+          "mapId": "653e6760052c01c1c805532f",
+          "map": "中心区",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "653e6760052c01c1c805532f",
+          "map": "ground-zero",
+          "floor": "1",
+          "x": 38.17,
+          "z": 160.49,
+          "title": "Unity Credit银行现金收纳机钥匙"
+        }
+      ]
+    },
+    "658199972dc4e60f6d556a2f": {
+      "name": "地下停车场杂物间钥匙",
+      "locations": [
+        {
+          "mapId": "653e6760052c01c1c805532f",
+          "map": "中心区",
+          "floors": [
+            "地下1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "653e6760052c01c1c805532f",
+          "map": "ground-zero",
+          "floor": "-1",
+          "x": 81.82,
+          "z": 53.49,
+          "title": "地下停车场杂物间钥匙"
+        }
+      ]
+    },
+    "658199aa38c79576a2569e13": {
+      "name": "TerraGroup科学家办公室钥匙",
+      "locations": [
+        {
+          "mapId": "653e6760052c01c1c805532f",
+          "map": "中心区",
+          "floors": [
+            "1层",
+            "2层"
+          ],
+          "count": 2
+        }
+      ],
+      "points": [
+        {
+          "mapId": "653e6760052c01c1c805532f",
+          "map": "ground-zero",
+          "floor": "1",
+          "x": -66.06,
+          "z": 31.63,
+          "title": "TerraGroup科学家办公室钥匙"
+        },
+        {
+          "mapId": "653e6760052c01c1c805532f",
+          "map": "ground-zero",
+          "floor": "2",
+          "x": -30.26,
+          "z": 60.6,
+          "title": "TerraGroup科学家办公室钥匙"
+        }
+      ]
+    },
+    "6582dbe43a2e5248357dbe9a": {
+      "name": "\"调解室\"钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "1",
+          "x": 164.58,
+          "z": 166.92,
+          "title": "\"调解室\"钥匙"
+        }
+      ]
+    },
+    "6582dbf0b8d7830efc45016f": {
+      "name": "休息室钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "spawns": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "1层"
+          ],
+          "count": 12
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "1",
+          "x": -193.16,
+          "z": 292.53,
+          "title": "休息室钥匙"
+        },
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "1",
+          "x": 167.89,
+          "z": 163.35,
+          "title": "休息室钥匙刷点#1"
+        },
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "1",
+          "x": 154.86,
+          "z": 139.37,
+          "title": "休息室钥匙刷点#10"
+        },
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "1",
+          "x": 152.85,
+          "z": 138.06,
+          "title": "休息室钥匙刷点#11"
+        },
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "1",
+          "x": 164.19,
+          "z": 168.81,
+          "title": "休息室钥匙刷点#12"
+        },
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "1",
+          "x": 169.09,
+          "z": 167.18,
+          "title": "休息室钥匙刷点#2"
+        },
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "1",
+          "x": 168.22,
+          "z": 165.86,
+          "title": "休息室钥匙刷点#3"
+        },
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "1",
+          "x": 166.1,
+          "z": 166.82,
+          "title": "休息室钥匙刷点#4"
+        },
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "1",
+          "x": 164.15,
+          "z": 159.77,
+          "title": "休息室钥匙刷点#5"
+        },
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "1",
+          "x": 167.63,
+          "z": 157.12,
+          "title": "休息室钥匙刷点#6"
+        },
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "1",
+          "x": 165.45,
+          "z": 149.02,
+          "title": "休息室钥匙刷点#7"
+        },
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "1",
+          "x": 165.18,
+          "z": 147,
+          "title": "休息室钥匙刷点#8"
+        },
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "1",
+          "x": 158.18,
+          "z": 141.69,
+          "title": "休息室钥匙刷点#9"
+        }
+      ]
+    },
+    "6582dc4b6ba9e979af6b79f4": {
+      "name": "内务部学院门厅警卫室钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "1",
+          "x": -232.94,
+          "z": 134.81,
+          "title": "内务部学院门厅警卫室钥匙"
+        }
+      ]
+    },
+    "6582dc5740562727a654ebb1": {
+      "name": "不动产管理处办公室钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "2",
+          "x": -45.98,
+          "z": 451.59,
+          "title": "不动产管理处办公室钥匙"
+        }
+      ]
+    },
+    "66265d7be65f224b2e17c6aa": {
+      "name": "USEC小屋房间钥匙",
+      "locations": [
+        {
+          "mapId": "5704e4dad2720bb55b8b4567",
+          "map": "灯塔",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e4dad2720bb55b8b4567",
+          "map": "lighthouse",
+          "floor": "2",
+          "x": -122.5,
+          "z": 49.89,
+          "title": "USEC小屋房间钥匙"
+        }
+      ]
+    },
+    "664d3db6db5dea2bad286955": {
+      "name": "Shatun的藏身处钥匙",
+      "locations": [
+        {
+          "mapId": "5704e3c2d2720bac5b8b4567",
+          "map": "森林",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e3c2d2720bac5b8b4567",
+          "map": "woods",
+          "floor": "1",
+          "x": -469.84,
+          "z": -397.7,
+          "title": "Shatun的藏身处钥匙"
+        }
+      ]
+    },
+    "664d3dd590294949fe2d81b7": {
+      "name": "Grumpy的藏身处钥匙",
+      "locations": [
+        {
+          "mapId": "5714dbc024597771384a510d",
+          "map": "立交桥",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dbc024597771384a510d",
+          "map": "interchange",
+          "floor": "1",
+          "x": -205.54,
+          "z": -313.99,
+          "title": "Grumpy的藏身处钥匙"
+        }
+      ]
+    },
+    "664d3ddfdda2e85aca370d75": {
+      "name": "Voron的藏身处钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "1",
+          "x": -237.09,
+          "z": 196.98,
+          "title": "Voron的藏身处钥匙"
+        }
+      ]
+    },
+    "664d3de85f2355673b09aed5": {
+      "name": "Leon的藏身处钥匙",
+      "locations": [
+        {
+          "mapId": "5704e4dad2720bb55b8b4567",
+          "map": "灯塔",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e4dad2720bb55b8b4567",
+          "map": "lighthouse",
+          "floor": "2",
+          "x": -90.21,
+          "z": -230.5,
+          "title": "Leon的藏身处钥匙"
+        }
+      ]
+    },
+    "664d4b0103ef2c61246afb56": {
+      "name": "公寓管理员钥匙",
+      "locations": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "海关",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "spawns": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [
+            "1层"
+          ],
+          "count": 4
+        }
+      ],
+      "points": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "customs",
+          "floor": "2",
+          "x": 143.72,
+          "z": 114.76,
+          "title": "公寓管理员钥匙"
+        },
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "1",
+          "x": -588.58,
+          "z": -215.55,
+          "title": "公寓管理员钥匙刷点#1"
+        },
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "1",
+          "x": -601.51,
+          "z": -203.13,
+          "title": "公寓管理员钥匙刷点#2"
+        },
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "1",
+          "x": -617.79,
+          "z": -213.92,
+          "title": "公寓管理员钥匙刷点#3"
+        },
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "1",
+          "x": -618.49,
+          "z": -218.66,
+          "title": "公寓管理员钥匙刷点#4"
+        }
+      ]
+    },
+    "66acd6702b17692df20144c0": {
+      "name": "TerraGroup 仓库钥匙卡",
+      "locations": [
+        {
+          "mapId": "55f2d3fd4bdc2d5f408b4567",
+          "map": "工厂",
+          "floors": [
+            "地下1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "55f2d3fd4bdc2d5f408b4567",
+          "map": "factory",
+          "floor": "-1",
+          "x": -16.55,
+          "z": 36.9,
+          "title": "TerraGroup 仓库钥匙卡"
+        }
+      ]
+    },
+    "6711039f9e648049e50b3307": {
+      "name": "TerraGroup 实验室生活区钥匙卡",
+      "locations": [
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "实验室",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "spawns": [
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "实验室",
+          "floors": [
+            "1层"
+          ],
+          "count": 12
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "the-lab",
+          "floor": "1",
+          "x": -118.26,
+          "z": -451.35,
+          "title": "TerraGroup 实验室生活区钥匙卡"
+        },
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "the-lab",
+          "floor": "1",
+          "x": -118.96,
+          "z": -436.36,
+          "title": "实验室生活区钥匙卡刷点#1"
+        },
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "the-lab",
+          "floor": "1",
+          "x": -91.98,
+          "z": -436.47,
+          "title": "实验室生活区钥匙卡刷点#10"
+        },
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "the-lab",
+          "floor": "1",
+          "x": -85.32,
+          "z": -439.33,
+          "title": "实验室生活区钥匙卡刷点#11"
+        },
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "the-lab",
+          "floor": "1",
+          "x": -83.79,
+          "z": -455.76,
+          "title": "实验室生活区钥匙卡刷点#12"
+        },
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "the-lab",
+          "floor": "1",
+          "x": -114.85,
+          "z": -447.85,
+          "title": "实验室生活区钥匙卡刷点#2"
+        },
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "the-lab",
+          "floor": "1",
+          "x": -119,
+          "z": -448.04,
+          "title": "实验室生活区钥匙卡刷点#3"
+        },
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "the-lab",
+          "floor": "1",
+          "x": -110.25,
+          "z": -438.31,
+          "title": "实验室生活区钥匙卡刷点#4"
+        },
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "the-lab",
+          "floor": "1",
+          "x": -110.12,
+          "z": -455.46,
+          "title": "实验室生活区钥匙卡刷点#5"
+        },
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "the-lab",
+          "floor": "1",
+          "x": -109.09,
+          "z": -450.05,
+          "title": "实验室生活区钥匙卡刷点#6"
+        },
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "the-lab",
+          "floor": "1",
+          "x": -101.93,
+          "z": -438.79,
+          "title": "实验室生活区钥匙卡刷点#7"
+        },
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "the-lab",
+          "floor": "1",
+          "x": -98.31,
+          "z": -438.84,
+          "title": "实验室生活区钥匙卡刷点#8"
+        },
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "the-lab",
+          "floor": "1",
+          "x": -95.07,
+          "z": -442.95,
+          "title": "实验室生活区钥匙卡刷点#9"
+        }
+      ]
+    },
+    "6761a6ccd9bbb27ad703c48a": {
+      "name": "旧屋钥匙",
+      "locations": [
+        {
+          "mapId": "5704e3c2d2720bac5b8b4567",
+          "map": "森林",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e3c2d2720bac5b8b4567",
+          "map": "woods",
+          "floor": "1",
+          "x": -613.39,
+          "z": 157.62,
+          "title": "旧屋钥匙"
+        }
+      ]
+    },
+    "6761a6f90575f25e020816a4": {
+      "name": "公司主管办公室钥匙",
+      "locations": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "海关",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "customs",
+          "floor": "2",
+          "x": 70.44,
+          "z": -87.45,
+          "title": "公司主管办公室钥匙"
+        }
+      ]
+    },
+    "679b9716597ba2ed120c3d3f": {
+      "name": "Knossos LLC 设施钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [
+            "地下1层"
+          ],
+          "count": 1
+        }
+      ],
+      "spawns": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [
+            "1层",
+            "2层",
+            "3层"
+          ],
+          "count": 5
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "-1",
+          "x": -197.13,
+          "z": -67.16,
+          "title": "Knossos LLC 设施钥匙"
+        },
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "1",
+          "x": -349.93,
+          "z": -86.1,
+          "title": "Knossos LLC 设施钥匙刷点#1"
+        },
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "2",
+          "x": -292.43,
+          "z": -83.49,
+          "title": "Knossos LLC 设施钥匙刷点#2"
+        },
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "3",
+          "x": -292.43,
+          "z": -83.49,
+          "title": "Knossos LLC 设施钥匙刷点#3"
+        },
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "2",
+          "x": -269.43,
+          "z": -123.81,
+          "title": "Knossos LLC 设施钥匙刷点#4"
+        },
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "shoreline",
+          "floor": "1",
+          "x": -204.44,
+          "z": -67.69,
+          "title": "Knossos LLC 设施钥匙刷点#5"
+        }
+      ]
+    },
+    "679baace4e9ca6b3d80586b2": {
+      "name": "观察室钥匙",
+      "locations": [
+        {
+          "mapId": "6733700029c367a3d40b02af",
+          "map": "迷宫",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "spawns": [
+        {
+          "mapId": "6733700029c367a3d40b02af",
+          "map": "迷宫",
+          "floors": [
+            "1层"
+          ],
+          "count": 6
+        }
+      ],
+      "points": [
+        {
+          "mapId": "6733700029c367a3d40b02af",
+          "map": "the-labyrinth",
+          "floor": "1",
+          "x": 8.71,
+          "z": 11.5,
+          "title": "观察室钥匙"
+        },
+        {
+          "mapId": "6733700029c367a3d40b02af",
+          "map": "the-labyrinth",
+          "floor": "1",
+          "x": -0.73,
+          "z": 3.75,
+          "title": "观察室钥匙刷点#1"
+        },
+        {
+          "mapId": "6733700029c367a3d40b02af",
+          "map": "the-labyrinth",
+          "floor": "1",
+          "x": -3.38,
+          "z": 14.34,
+          "title": "观察室钥匙刷点#2"
+        },
+        {
+          "mapId": "6733700029c367a3d40b02af",
+          "map": "the-labyrinth",
+          "floor": "1",
+          "x": 10.57,
+          "z": 32.88,
+          "title": "观察室钥匙刷点#3"
+        },
+        {
+          "mapId": "6733700029c367a3d40b02af",
+          "map": "the-labyrinth",
+          "floor": "1",
+          "x": -5.36,
+          "z": 31.86,
+          "title": "观察室钥匙刷点#4"
+        },
+        {
+          "mapId": "6733700029c367a3d40b02af",
+          "map": "the-labyrinth",
+          "floor": "1",
+          "x": -16.64,
+          "z": 27.44,
+          "title": "观察室钥匙刷点#5"
+        },
+        {
+          "mapId": "6733700029c367a3d40b02af",
+          "map": "the-labyrinth",
+          "floor": "1",
+          "x": -11.65,
+          "z": 48.63,
+          "title": "观察室钥匙刷点#6"
+        }
+      ]
+    },
+    "679bab714e9ca6b3d80586b4": {
+      "name": "停尸房钥匙",
+      "locations": [
+        {
+          "mapId": "6733700029c367a3d40b02af",
+          "map": "迷宫",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "spawns": [
+        {
+          "mapId": "6733700029c367a3d40b02af",
+          "map": "迷宫",
+          "floors": [
+            "1层"
+          ],
+          "count": 6
+        }
+      ],
+      "points": [
+        {
+          "mapId": "6733700029c367a3d40b02af",
+          "map": "the-labyrinth",
+          "floor": "1",
+          "x": 8.44,
+          "z": -4.57,
+          "title": "停尸房钥匙"
+        },
+        {
+          "mapId": "6733700029c367a3d40b02af",
+          "map": "the-labyrinth",
+          "floor": "1",
+          "x": -1.49,
+          "z": 9.18,
+          "title": "停尸房钥匙刷点#1"
+        },
+        {
+          "mapId": "6733700029c367a3d40b02af",
+          "map": "the-labyrinth",
+          "floor": "1",
+          "x": -5.32,
+          "z": 18.01,
+          "title": "停尸房钥匙刷点#2"
+        },
+        {
+          "mapId": "6733700029c367a3d40b02af",
+          "map": "the-labyrinth",
+          "floor": "1",
+          "x": 3.5,
+          "z": 30.77,
+          "title": "停尸房钥匙刷点#3"
+        },
+        {
+          "mapId": "6733700029c367a3d40b02af",
+          "map": "the-labyrinth",
+          "floor": "1",
+          "x": 5.41,
+          "z": 40.62,
+          "title": "停尸房钥匙刷点#4"
+        },
+        {
+          "mapId": "6733700029c367a3d40b02af",
+          "map": "the-labyrinth",
+          "floor": "1",
+          "x": 2.47,
+          "z": 52.09,
+          "title": "停尸房钥匙刷点#5"
+        },
+        {
+          "mapId": "6733700029c367a3d40b02af",
+          "map": "the-labyrinth",
+          "floor": "1",
+          "x": -14.27,
+          "z": 46.46,
+          "title": "停尸房钥匙刷点#6"
+        }
+      ]
+    },
+    "67ee7680562d5057e60ccc3a": {
+      "name": "TerraGroup 集团公寓钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "2",
+          "x": 133.44,
+          "z": -18.61,
+          "title": "TerraGroup 集团公寓钥匙"
+        }
+      ]
+    },
+    "6819f8df28294ec0730db6b4": {
+      "name": "SZ-1 炸药",
+      "locations": [
+        {
+          "mapId": "65cc8f81a9aac3e77d0cfd3e",
+          "map": "码头",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "spawns": [
+        {
+          "mapId": "65cc8f81a9aac3e77d0cfd3e",
+          "map": "码头",
+          "floors": [
+            "1层"
+          ],
+          "count": 7
+        }
+      ]
+    },
+    "6866ad3853330f9b83064cf9": {
+      "name": "黑色军团钥匙卡",
+      "locations": [
+        {
+          "mapId": "65cc8f81a9aac3e77d0cfd3e",
+          "map": "码头",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "spawns": [
+        {
+          "mapId": "65cc8f81a9aac3e77d0cfd3e",
+          "map": "码头",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ]
+    },
+    "6866adbe09b973bf45094339": {
+      "name": "码头大门钥匙",
+      "locations": [
+        {
+          "mapId": "65cc8f81a9aac3e77d0cfd3e",
+          "map": "码头",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "spawns": [
+        {
+          "mapId": "65cc8f81a9aac3e77d0cfd3e",
+          "map": "码头",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ]
+    },
+    "68a4b745b63e97cc5a056a07": {
+      "name": "港口区军械库钥匙",
+      "locations": [
+        {
+          "mapId": "65cc8f81a9aac3e77d0cfd3e",
+          "map": "码头",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "spawns": [
+        {
+          "mapId": "65cc8f81a9aac3e77d0cfd3e",
+          "map": "码头",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ]
+    },
+    "68c165f1903341d88b092b2a": {
+      "name": "Cardinal 公寓钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "2",
+          "x": 123.82,
+          "z": -30.39,
+          "title": "Cardinal 公寓钥匙"
+        },
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "2",
+          "x": 109.78,
+          "z": -18.68,
+          "title": "Cardinal 公寓钥匙"
+        }
+      ]
+    },
+    "68cc09872bdcc15c010c2668": {
+      "name": "14-4 KORD 站点 K.Arshavin 钥匙卡 (修复)",
+      "locations": [
+        {
+          "mapId": "5714dbc024597771384a510d",
+          "map": "立交桥",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dbc024597771384a510d",
+          "map": "interchange",
+          "floor": "1",
+          "x": -211.85,
+          "z": -321.85,
+          "title": "14-4 KORD 站点 K.Arshavin 钥匙卡 (修复)"
+        }
+      ]
+    },
+    "68e63b56ad8cba49190ea529": {
+      "name": "俄罗斯邮政快递车钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "1",
+          "x": 29.99,
+          "z": 108.88,
+          "title": "俄罗斯邮政快递车钥匙"
+        }
+      ]
+    },
+    "68e95d71a3d110355b03e529": {
+      "name": "Elektronik 的钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "1",
+          "x": 224.81,
+          "z": 72.5,
+          "title": "Elektronik 的钥匙"
+        }
+      ]
+    },
+    "68e95f4fa4a577e907015787": {
+      "name": "Reshala 窝棚钥匙",
+      "locations": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "海关",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "customs",
+          "floor": "1",
+          "x": 61.53,
+          "z": -132.42,
+          "title": "Reshala 窝棚钥匙"
+        }
+      ]
+    },
+    "68e960db934bf7b02d005dab": {
+      "name": "Zmeisky 巷 3 号公寓钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "1",
+          "x": 103.89,
+          "z": 132.14,
+          "title": "Zmeisky 巷 3 号公寓钥匙"
+        }
+      ]
+    },
+    "68e96180901b9b10270f1eed": {
+      "name": "邪教受害者公寓钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [
+            "3层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "3",
+          "x": -48.09,
+          "z": -135.91,
+          "title": "邪教受害者公寓钥匙"
+        }
+      ]
+    },
+    "68e9654d72488961110dbf69": {
+      "name": "RB-PKPTS 钥匙",
+      "locations": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "储备站",
+          "floors": [
+            "地下1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "reserve",
+          "floor": "-1",
+          "x": -106.2,
+          "z": -23.6,
+          "title": "RB-PKPTS 钥匙"
+        }
+      ]
+    },
+    "6939948dc2ceb9acd7082eb2": {
+      "name": "旧屋厕所钥匙",
+      "locations": [
+        {
+          "mapId": "5704e3c2d2720bac5b8b4567",
+          "map": "森林",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e3c2d2720bac5b8b4567",
+          "map": "woods",
+          "floor": "1",
+          "x": -616.02,
+          "z": 159.72,
+          "title": "旧屋厕所钥匙"
+        }
+      ]
+    },
+    "69a0174087a75d2cbd0842e8": {
+      "name": "SZ-1 炸药",
+      "locations": [
+        {
+          "mapId": "69af492a4819ea4ba10a69c5",
+          "map": "破冰船",
+          "floors": [
+            "3层"
+          ],
+          "count": 1,
+          "world": {
+            "x": -10.9,
+            "z": 20.2
+          }
+        }
+      ],
+      "points": [
+        {
+          "mapId": "69af492a4819ea4ba10a69c5",
+          "map": "icebreaker",
+          "floor": "3",
+          "x": -6.9,
+          "z": 13.23,
+          "title": "SZ-1 炸药"
+        }
+      ]
+    },
+    "69bb3e54d6c67f6265004ab9": {
+      "name": "Boreas 破冰船轮机舱钥匙卡",
+      "locations": [
+        {
+          "mapId": "69af492a4819ea4ba10a69c5",
+          "map": "破冰船",
+          "floors": [
+            "地下1层"
+          ],
+          "count": 1
+        }
+      ],
+      "spawns": [
+        {
+          "mapId": "69af492a4819ea4ba10a69c5",
+          "map": "破冰船",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "69af492a4819ea4ba10a69c5",
+          "map": "icebreaker",
+          "floor": "-1",
+          "x": 17.92,
+          "z": 17.48,
+          "title": "Boreas 破冰船轮机舱钥匙卡"
+        },
+        {
+          "mapId": "69af492a4819ea4ba10a69c5",
+          "map": "icebreaker",
+          "floor": "1",
+          "x": 5.48,
+          "z": 16.86,
+          "title": "破冰船轮机舱钥匙卡刷新点"
+        }
+      ]
+    },
+    "69bb3ec9f609db77390b0e1a": {
+      "name": "Boreas 破冰船载员舱钥匙卡",
+      "locations": [
+        {
+          "mapId": "69af492a4819ea4ba10a69c5",
+          "map": "破冰船",
+          "floors": [
+            "3层",
+            "4层",
+            "5层"
+          ],
+          "count": 8
+        }
+      ],
+      "spawns": [
+        {
+          "mapId": "69af492a4819ea4ba10a69c5",
+          "map": "破冰船",
+          "floors": [
+            "3层"
+          ],
+          "count": 5
+        }
+      ],
+      "points": [
+        {
+          "mapId": "69af492a4819ea4ba10a69c5",
+          "map": "icebreaker",
+          "floor": "3",
+          "x": -3.21,
+          "z": 21.52,
+          "title": "Boreas 破冰船载员舱钥匙卡"
+        },
+        {
+          "mapId": "69af492a4819ea4ba10a69c5",
+          "map": "icebreaker",
+          "floor": "3",
+          "x": 14.73,
+          "z": 21.51,
+          "title": "Boreas 破冰船载员舱钥匙卡"
+        },
+        {
+          "mapId": "69af492a4819ea4ba10a69c5",
+          "map": "icebreaker",
+          "floor": "3",
+          "x": 14.72,
+          "z": 16.48,
+          "title": "Boreas 破冰船载员舱钥匙卡"
+        },
+        {
+          "mapId": "69af492a4819ea4ba10a69c5",
+          "map": "icebreaker",
+          "floor": "4",
+          "x": 14.72,
+          "z": 16.48,
+          "title": "Boreas 破冰船载员舱钥匙卡"
+        },
+        {
+          "mapId": "69af492a4819ea4ba10a69c5",
+          "map": "icebreaker",
+          "floor": "4",
+          "x": -3.22,
+          "z": 21.39,
+          "title": "Boreas 破冰船载员舱钥匙卡"
+        },
+        {
+          "mapId": "69af492a4819ea4ba10a69c5",
+          "map": "icebreaker",
+          "floor": "4",
+          "x": -3.23,
+          "z": 27.3,
+          "title": "Boreas 破冰船载员舱钥匙卡"
+        },
+        {
+          "mapId": "69af492a4819ea4ba10a69c5",
+          "map": "icebreaker",
+          "floor": "5",
+          "x": -3.21,
+          "z": 17.29,
+          "title": "Boreas 破冰船载员舱钥匙卡"
+        },
+        {
+          "mapId": "69af492a4819ea4ba10a69c5",
+          "map": "icebreaker",
+          "floor": "5",
+          "x": 14.73,
+          "z": 24.95,
+          "title": "Boreas 破冰船载员舱钥匙卡"
+        },
+        {
+          "mapId": "69af492a4819ea4ba10a69c5",
+          "map": "icebreaker",
+          "floor": "3",
+          "x": 3.76,
+          "z": 18.6,
+          "title": "破冰船载员舱钥匙卡刷新点#1"
+        },
+        {
+          "mapId": "69af492a4819ea4ba10a69c5",
+          "map": "icebreaker",
+          "floor": "3",
+          "x": 9.78,
+          "z": 18.69,
+          "title": "破冰船载员舱钥匙卡刷新点#2"
+        },
+        {
+          "mapId": "69af492a4819ea4ba10a69c5",
+          "map": "icebreaker",
+          "floor": "3",
+          "x": 14.13,
+          "z": 29.79,
+          "title": "破冰船载员舱钥匙卡刷新点#3"
+        },
+        {
+          "mapId": "69af492a4819ea4ba10a69c5",
+          "map": "icebreaker",
+          "floor": "3",
+          "x": 8.2,
+          "z": 30.6,
+          "title": "破冰船载员舱钥匙卡刷新点#4"
+        },
+        {
+          "mapId": "69af492a4819ea4ba10a69c5",
+          "map": "icebreaker",
+          "floor": "3",
+          "x": 2.04,
+          "z": 31.04,
+          "title": "破冰船载员舱钥匙卡刷新点#5"
+        }
+      ]
+    },
+    "69bb3f278af9f360ee010a7a": {
+      "name": "C-1 舱室钥匙卡",
+      "locations": [
+        {
+          "mapId": "69af492a4819ea4ba10a69c5",
+          "map": "破冰船",
+          "floors": [
+            "7层"
+          ],
+          "count": 1
+        }
+      ],
+      "spawns": [
+        {
+          "mapId": "69af492a4819ea4ba10a69c5",
+          "map": "破冰船",
+          "floors": [
+            "9层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "69af492a4819ea4ba10a69c5",
+          "map": "icebreaker",
+          "floor": "7",
+          "x": -0.55,
+          "z": 19.15,
+          "title": "C-1 舱室钥匙卡"
+        },
+        {
+          "mapId": "69af492a4819ea4ba10a69c5",
+          "map": "icebreaker",
+          "floor": "9",
+          "x": 0.97,
+          "z": 25.34,
+          "title": "C-1 舱室钥匙卡刷新点"
+        }
+      ]
+    },
+    "69bb3f7df94327bc0f0230c9": {
+      "name": "C-3 舱室钥匙卡",
+      "locations": [
+        {
+          "mapId": "69af492a4819ea4ba10a69c5",
+          "map": "破冰船",
+          "floors": [
+            "1层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "69af492a4819ea4ba10a69c5",
+          "map": "icebreaker",
+          "floor": "1",
+          "x": 18.62,
+          "z": 26.95,
+          "title": "C-3 舱室钥匙卡"
+        }
+      ]
+    },
+    "6a8d581fe74010bf70069d83": {
+      "name": "灯塔岛藏匿点钥匙",
+      "locations": [
+        {
+          "mapId": "5704e4dad2720bb55b8b4567",
+          "map": "灯塔",
+          "floors": [
+            "2层"
+          ],
+          "count": 1
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5704e4dad2720bb55b8b4567",
+          "map": "lighthouse",
+          "floor": "2",
+          "x": 298.56,
+          "z": 560.13,
+          "title": "灯塔岛藏匿点钥匙"
+        }
+      ]
+    },
+    "6aa2f6565d82e97ee9076820": {
+      "name": "ZB-1013 钥匙",
+      "locations": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "海关",
+          "floors": [
+            "地下1层"
+          ],
+          "count": 1,
+          "world": {
+            "x": 199.7,
+            "z": -149.1
+          }
+        }
+      ],
+      "points": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "customs",
+          "floor": "-1",
+          "x": 162.37,
+          "z": -168.34,
+          "title": "ZB-1013 钥匙"
+        }
+      ]
+    },
+    "6aa2f73005eae7bedb0ad83e": {
+      "name": "检查哨站钥匙",
+      "locations": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "海关",
+          "floors": [
+            "1层"
+          ],
+          "count": 1,
+          "world": {
+            "x": 356.7,
+            "z": -16.9
+          }
+        }
+      ],
+      "points": [
+        {
+          "mapId": "56f40101d2720b2a4d8b45d6",
+          "map": "customs",
+          "floor": "1",
+          "x": 303.04,
+          "z": -48.76,
+          "title": "检查哨站钥匙"
+        }
+      ]
+    },
+    "679baa4f59b8961f370dd683": {
+      "name": "二号房钥匙",
+      "locations": [
+        {
+          "mapId": "6733700029c367a3d40b02af",
+          "map": "迷宫",
+          "floors": [],
+          "count": 1,
+          "src": "lock"
+        }
+      ]
+    },
+    "6a33c17933cff6b88c08902e": {
+      "name": "管理员钥匙",
+      "locations": [
+        {
+          "mapId": "halloween-laboratory",
+          "map": "实验室疫区",
+          "floors": [],
+          "count": 1,
+          "src": "lock"
+        },
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "实验室",
+          "floors": [],
+          "count": 1,
+          "src": "lock"
+        }
+      ]
+    },
+    "61a6446f4b5f8b70f451b166": {
+      "name": "冷库钥匙",
+      "locations": [
+        {
+          "mapId": "5704e4dad2720bb55b8b4567",
+          "map": "灯塔",
+          "floors": [],
+          "count": 1,
+          "src": "lock"
+        }
+      ]
+    },
+    "679bac1d61f588ae2b062a26": {
+      "name": "迷宫钥匙",
+      "locations": [
+        {
+          "mapId": "6733700029c367a3d40b02af",
+          "map": "迷宫",
+          "floors": [],
+          "count": 1,
+          "src": "lock"
+        }
+      ]
+    },
+    "679baa5a59b8961f370dd685": {
+      "name": "三号房钥匙",
+      "locations": [
+        {
+          "mapId": "6733700029c367a3d40b02af",
+          "map": "迷宫",
+          "floors": [],
+          "count": 1,
+          "src": "lock"
+        }
+      ]
+    },
+    "679baa9091966fe40408f149": {
+      "name": "四号房钥匙",
+      "locations": [
+        {
+          "mapId": "6733700029c367a3d40b02af",
+          "map": "迷宫",
+          "floors": [],
+          "count": 1,
+          "src": "lock"
+        }
+      ]
+    },
+    "63a39f6e64283b5e9c56b289": {
+      "name": "铁门钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [],
+          "count": 1,
+          "src": "lock"
+        }
+      ],
+      "points": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "3",
+          "x": 128.83,
+          "z": 227.15,
+          "title": "铁门钥匙"
+        },
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "3",
+          "x": 133.55,
+          "z": 227.09,
+          "title": "铁门钥匙"
+        },
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "streets-of-tarkov",
+          "floor": "3",
+          "x": 133.63,
+          "z": 224.22,
+          "title": "铁门钥匙"
+        }
+      ]
+    },
+    "679baae891966fe40408f14c": {
+      "name": "行刑室钥匙",
+      "locations": [
+        {
+          "mapId": "6733700029c367a3d40b02af",
+          "map": "迷宫",
+          "floors": [],
+          "count": 1,
+          "src": "lock"
+        }
+      ]
+    },
+    "679baa2c61f588ae2b062a24": {
+      "name": "一号房钥匙",
+      "locations": [
+        {
+          "mapId": "6733700029c367a3d40b02af",
+          "map": "迷宫",
+          "floors": [],
+          "count": 1,
+          "src": "lock"
+        }
+      ]
+    },
+    "68c14b734a7e0bada00f8fd4": {
+      "name": "重新编码后的 A.P. 公寓门锁钥匙卡 (绿)",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [],
+          "count": 1,
+          "src": "lock"
+        }
+      ]
+    },
+    "658199a0490414548c0fa83b": {
+      "name": "Horse饭店厕所钥匙",
+      "locations": [
+        {
+          "mapId": "653e6760052c01c1c805532f",
+          "map": "中心区",
+          "floors": [],
+          "count": 1,
+          "src": "lock"
+        }
+      ]
+    },
+    "67e183377c6c2011970f3149": {
+      "name": "阿里阿德涅之线钥匙",
+      "locations": [
+        {
+          "mapId": "6733700029c367a3d40b02af",
+          "map": "迷宫",
+          "floors": [],
+          "count": 1,
+          "src": "list",
+          "approx": true
+        }
+      ]
+    },
+    "593858c486f774253a24cb52": {
+      "name": "泵站后门钥匙",
+      "locations": [
+        {
+          "mapId": "55f2d3fd4bdc2d5f408b4567",
+          "map": "工厂",
+          "floors": [],
+          "count": 1,
+          "src": "list",
+          "approx": true
+        }
+      ]
+    },
+    "57a349b2245977762b199ec7": {
+      "name": "泵站前门钥匙",
+      "locations": [
+        {
+          "mapId": "55f2d3fd4bdc2d5f408b4567",
+          "map": "工厂",
+          "floors": [],
+          "count": 1,
+          "src": "list",
+          "approx": true
+        }
+      ]
+    },
+    "5a0f045e86f7745b0f0d0e42": {
+      "name": "加油站保险箱钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [],
+          "count": 1,
+          "src": "list",
+          "approx": true
+        }
+      ]
+    },
+    "63a39f18c2d53c2c6839c1d3": {
+      "name": "酒店206房间钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [],
+          "count": 1,
+          "src": "list",
+          "approx": true
+        }
+      ]
+    },
+    "5a0ea69f86f7741cd5406619": {
+      "name": "疗养院东楼 108 办公室钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [],
+          "count": 1,
+          "src": "list",
+          "approx": true
+        }
+      ]
+    },
+    "5a0ee62286f774369454a7ac": {
+      "name": "疗养院东楼 209 房间钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [],
+          "count": 1,
+          "src": "list",
+          "approx": true
+        }
+      ]
+    },
+    "5a0ee72c86f77436955d3435": {
+      "name": "疗养院东楼 213 房间钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [],
+          "count": 1,
+          "src": "list",
+          "approx": true
+        }
+      ]
+    },
+    "5a0ee76686f7743698200d5c": {
+      "name": "疗养院东楼 216 房间钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [],
+          "count": 1,
+          "src": "list",
+          "approx": true
+        }
+      ]
+    },
+    "5a0eedb386f77403506300be": {
+      "name": "疗养院东楼 322 房间钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [],
+          "count": 1,
+          "src": "list",
+          "approx": true
+        }
+      ]
+    },
+    "5a0ec70e86f7742c0b518fba": {
+      "name": "疗养院西楼 207 房间钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [],
+          "count": 1,
+          "src": "list",
+          "approx": true
+        }
+      ]
+    },
+    "5a0eeb1a86f774688b70aa5c": {
+      "name": "疗养院西楼 303 房间钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [],
+          "count": 1,
+          "src": "list",
+          "approx": true
+        }
+      ]
+    },
+    "5a0eeb8e86f77461257ed71a": {
+      "name": "疗养院西楼 309 房间钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [],
+          "count": 1,
+          "src": "list",
+          "approx": true
+        }
+      ]
+    },
+    "5a13ee1986f774794d4c14cd": {
+      "name": "疗养院西楼 323 房间钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [],
+          "count": 1,
+          "src": "list",
+          "approx": true
+        }
+      ]
+    },
+    "5a0eebed86f77461230ddb3d": {
+      "name": "疗养院西楼 325 房间钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [],
+          "count": 1,
+          "src": "list",
+          "approx": true
+        }
+      ]
+    },
+    "5a0f006986f7741ffd2fe484": {
+      "name": "气象站保险箱钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [],
+          "count": 1,
+          "src": "list",
+          "approx": true
+        }
+      ]
+    },
+    "5a0f075686f7745bcc42ee12": {
+      "name": "商店保险箱钥匙",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [],
+          "count": 1,
+          "src": "list",
+          "approx": true
+        }
+      ]
+    },
+    "679b9819a2f2dd4da9023512": {
+      "name": "Labrys 访问钥匙卡",
+      "locations": [
+        {
+          "mapId": "5704e554d2720bac5b8b456e",
+          "map": "海岸线",
+          "floors": [],
+          "count": 1,
+          "src": "list",
+          "approx": true
+        }
+      ]
+    },
+    "6391fcf5744e45201147080f": {
+      "name": "Primorsky大道公寓钥匙",
+      "locations": [
+        {
+          "mapId": "5714dc692459777137212e12",
+          "map": "塔科夫街区",
+          "floors": [],
+          "count": 1,
+          "src": "list",
+          "approx": true
+        }
+      ]
+    },
+    "5d80cb8786f774405611c7d9": {
+      "name": "RB-PP钥匙",
+      "locations": [
+        {
+          "mapId": "5704e5fad2720bc05b8b4567",
+          "map": "储备站",
+          "floors": [],
+          "count": 1,
+          "src": "list",
+          "approx": true
+        }
+      ]
+    },
+    "5c94bbff86f7747ee735c08f": {
+      "name": "TerraGroup实验室访问钥匙卡",
+      "locations": [
+        {
+          "mapId": "5b0fc42d86f7744a585f9105",
+          "map": "实验室",
+          "floors": [],
+          "count": 1,
+          "src": "list",
+          "approx": true
+        }
+      ]
+    },
+    "591ae8f986f77406f854be45": {
+      "name": "Yotota车钥匙",
+      "locations": [
+        {
+          "mapId": "5704e3c2d2720bac5b8b4567",
+          "map": "森林",
+          "floors": [],
+          "count": 1,
+          "src": "list",
+          "approx": true
+        }
+      ]
+    }
+  },
+  "_fetchedAt": "2026-11-20T05:19:09.149Z",
+  "_missing": [
+    {
+      "id": "678fa929819ddc4c350c0317",
+      "name": "阀门手轮"
+    },
+    {
+      "id": "63a39e5b234195315d4020bf",
+      "name": "房屋管理处二楼保险箱钥匙"
+    },
+    {
+      "id": "63a39e6acd6db0635c1975fe",
+      "name": "房屋管理处一楼保险箱钥匙"
+    },
+    {
+      "id": "63a39ddda3a2b32b5f6e007a",
+      "name": "公寓上锁房间保险箱钥匙"
+    },
+    {
+      "id": "67bdf0e67c1ef7a648043531",
+      "name": "克鲁格洛夫保险箱里找到的钥匙卡"
+    },
+    {
+      "id": "67bdea8667098e658f064695",
+      "name": "克鲁格洛夫的钥匙卡"
+    },
+    {
+      "id": "67c031b79320f644db06f456",
+      "name": "空白 RFID 钥匙卡"
+    },
+    {
+      "id": "67c04dac9320f644db06f45c",
+      "name": "未知名称钥匙卡"
+    },
+    {
+      "id": "59148f8286f7741b951ea113",
+      "name": "武器保险柜钥匙"
+    },
+    {
+      "id": "67bdf04d66ca1d79a2024637",
+      "name": "已激活的克鲁格洛夫钥匙卡"
+    },
+    {
+      "id": "67c033fd0610e91bea056998",
+      "name": "以 Kerman 提供的哈希代码重新编码的钥匙卡"
+    },
+    {
+      "id": "67c04a6f9152fbdfa306cc66",
+      "name": "以 Prapor 提供的哈希代码重新编码的钥匙卡"
+    },
+    {
+      "id": "590de4a286f77423d9312a32",
+      "name": "折叠车钥匙"
+    },
+    {
+      "id": "59136f6f86f774447a1ed173",
+      "name": "折叠车钥匙"
+    },
+    {
+      "id": "68e7d904aded99fd1a0624f2",
+      "name": "重新编码后的 A.P. 公寓门锁钥匙卡 (红)"
+    },
+    {
+      "id": "68e7d984308332889e0b5e71",
+      "name": "重新编码后的 A.P. 公寓门锁钥匙卡 (蓝)"
+    },
+    {
+      "id": "67ab3d4b83869afd170fdd3f",
+      "name": "BBQ-S43 喷枪"
+    },
+    {
+      "id": "62a09ec84f842e1bd12da3f2",
+      "name": "Missam叉车钥匙"
+    },
+    {
+      "id": "6582dc63cafcd9485374dbc5",
+      "name": "Unity Credit银行档案室钥匙"
+    },
+    {
+      "id": "5913651986f774432f15d132",
+      "name": "VAZ 车钥匙"
+    }
+  ],
+  "_worldNote": "locations[].world 是 wiki 标记点换算出来的游戏坐标（tools/build-coords.js）；上游 locks 里有的钥匙不需要它。",
+  "_pointsSource": "eftarkov.com（2026-11-29 抓取，坐标已按本地 transform 换算成游戏坐标）",
+  "_pointsFetchedAt": "2026-11-29T07:18:07.643Z"
+}

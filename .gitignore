@@ -1,0 +1,101 @@
+node_modules/
+*.log
+.workbuddy-ai/
+output/
+
+# Chromium 子进程日志（文件名就是进程 PID）。历史版本会把它写在当前工作目录，
+# 现在已挪到 %ProgramData%\AquaMap\chromium-child（见 src/child-log-dir.js）。
+/[0-9][0-9][0-9]*
+
+# .NET 更新器（updater/）与启动器（launcher/）的构建输出。
+# 源码只有 Program.cs + .csproj + nuget.config，bin/obj/out 加起来一百多 MB，
+# 且每次 CI 都会重新 dotnet publish，绝不能进仓库。
+updater/bin/
+updater/obj/
+updater/out/
+launcher/bin/
+launcher/obj/
+launcher/out/
+
+# ---------------------------------------------------------------------------
+# 以下为 2026-12-01 首次上传到自己的 GitHub 仓库时补的规则。
+# 之前一直只在本机用，没有远程仓库，所以漏了很多；一旦推错就是几十 G 和隐私数据。
+# ---------------------------------------------------------------------------
+
+# 构建产物目录（各种变体都覆盖到，历史上叫过好多名字）
+dist*/
+out/
+release/
+
+# build/ 是 electron-builder 的 buildResources 目录：里面**只有** icon.png / splash.bmp
+# 是真正要提交的，其它全是历次折腾留下的临时脚本、日志和中间产物（1.1G）。
+# 所以按白名单收：先整体忽略，再把这两个捞回来。
+# （不能只写 `build/*.exe` —— 那等于什么都没挡住。）
+build/*
+!build/icon.png
+!build/splash.bmp
+
+# 用户的运行时数据：配置、标注、任务进度、日志、诊断归档。
+# 这里面的东西只属于本机，绝不能公开。
+Aquamap_data/
+tarkov-offline-map-temp/
+
+# OCR（paddle_ocr / ocr-helper）。
+#
+# 这里必须按**白名单**收，不能整个目录忽略：
+#   - 源码（paddle_ocr.py / .spec / Program.cs / .csproj / nuget.config）和
+#     models/（21MB）是要进仓库的 —— 否则别人 clone 下来根本没法构建 OCR；
+#   - build/ dist/ bin/ obj/ out/ __pycache__/ 是 PyInstaller 与 dotnet 的产物，
+#     加起来 1.2G，其中还有单文件 128MB 的 libpaddle.pyd，超过 GitHub 单文件 100MB 上限。
+#
+# 2026-12-01 教训：一开始整个 `ocr-helper/` 忽略，结果 CI 打包时
+# extraResources 找不到 paddle_ocr，Release 直接生不出来。
+ocr-helper/*
+!ocr-helper/paddle_ocr.py
+!ocr-helper/paddle_ocr.spec
+!ocr-helper/requirements-build.txt
+!ocr-helper/Program.cs
+!ocr-helper/ocr-helper.csproj
+!ocr-helper/nuget.config
+!ocr-helper/models/
+
+# 顶层遗留的 PyInstaller 产物目录。这两个不在 ocr-helper/ 里，是历次折腾
+# 留在仓库根目录的：paddle_ocr/ 950MB、build-paddle2/ 122MB。
+# 用 `/` 开头锚定根目录，避免误伤 ocr-helper 下的同名目录。
+/paddle_ocr/
+/build-*/
+
+# data/ **不忽略**（上游也是提交进仓库的）。它是程序的运行数据，不是构建产物：
+# 地图 JSON、物品图标、任务攻略截图、瓦片底图全在里面，`build.files` 里有 `data/**/*`，
+# 打包和单测都直接读它。2026-12-01 一开始把 `data/` 忽略了，
+# 结果 CI 单测因为缺 maps-dump.json / economy-dump.json 全线失败。
+# 只排除备份文件（编辑 storyline 时留下的 .bak）。
+data/**/*.bak*
+
+# 编译进程序目录的二进制（electron-builder / dotnet 会重新产出）。
+# 不用 `*.dll` / `*.exe` 全杀：万一以后确实需要提交某个二进制，
+# 全杀规则会让人以为"提交了"其实没有，那种坑更难查。这里只点名已知的这几个。
+/Microsoft.Windows.SDK.NET.dll
+/WinRT.Runtime.dll
+/ocr-helper.*
+/塔科夫地图.*
+/*.deps.json
+/*.runtimeconfig.json
+*.pdb
+*.tmp
+
+# 本地调试/对比用的临时目录
+tmp*/
+_wtest.txt
+
+# samples/ **不忽略**：它是 tools/simulate.js 的输入（真实日志 + 一张截图，共 22KB），
+# CI 里 `npm run simulate` 就是靠它跑端到端管线的。之前被忽略，导致 CI 那一步必失败：
+#   [shot-status] ENOENT: no such file or directory, watch '...\samples\screenshots'
+#
+# 下面这条负向规则是必须的：样本日志本身是 .log 文件，会被上面的 `*.log` 拦掉。
+# 顺序很重要 —— gitignore 后面的规则覆盖前面的，所以例外要写在这里。
+!samples/**/*.log
+
+# 测试过程中落盘的快照（体积不大，但每次跑测试都会变，提交只会产生噪声）
+test-artifacts/
+

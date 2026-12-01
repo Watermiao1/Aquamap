@@ -1,0 +1,133 @@
+{
+  "name": "tarkov-offline-map",
+  "productName": "淼图-Aqua Map",
+  "version": "2.6.7",
+  "description": "淼图-Aqua Map - 日志自动识别地图 + 截图定位 + 悬浮小地图，默认完全本地运行；房间联机（和队友互看位置与标注）为可选功能",
+  "main": "main.js",
+  "private": true,
+  "author": "NepPure",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/haipengw18/Aquamap.git"
+  },
+  "homepage": "https://github.com/haipengw18/Aquamap",
+  "bugs": {
+    "url": "https://github.com/haipengw18/Aquamap/issues"
+  },
+  "scripts": {
+    "start": "electron .",
+    "smoke": "electron . --smoke-test",
+    "visual-test": "electron . --visual-test",
+    "test": "node --test \"test/*.test.js\"",
+    "test:server": "npm --prefix server run test",
+    "test:all": "npm test && npm run test:server",
+    "verify": "node tools/verify-all.js",
+    "bench:ocr": "node tools/ocr-bench.js",
+    "verify:list": "node tools/verify-all.js --list",
+    "verify:dev": "node tools/verify-all.js --group=dev",
+    "verify:ui": "node tools/verify-all.js --group=ui",
+    "verify:all": "npm run test:all && npm run verify",
+    "simulate": "node tools/simulate.js",
+    "room": "node server/server.js",
+    "room:peer": "node tools/fake-peer.js",
+    "fetch:data": "node tools/fetch-all.js",
+    "fetch:tiles": "node tools/fetch-tiles.js",
+    "fetch:quests": "node tools/fetch-quests.js",
+    "fetch:quests-overlay": "node tools/fetch-quests-overlay.js",
+    "fetch:icons": "node tools/fetch-icons.js",
+    "fetch:season": "node tools/fetch-season.js",
+    "fetch:season:images": "node tools/fetch-season-images.js",
+    "check:upstream": "node tools/check-upstream.js",
+    "changelog": "node tools/make-changelog.js",
+    "make:icon": "node tools/make-icon.js",
+    "dist": "electron-builder --win dir --publish never",
+    "dist:dir": "electron-builder --win dir --publish never",
+    "dist:ci": "electron-builder --win dir --publish never",
+    "dist:zip": "node tools/make-release-zip.js",
+    "dist:server": "node tools/make-server-exe.js",
+    "dist:server:ci": "node tools/make-server-exe.js",
+    "fetch:upstream": "node tools/fetch-upstream.js",
+    "fetch:economy": "node tools/fetch-economy.js",
+    "fetch:market": "node tools/fetch-market.js",
+    "fetch:bosses": "node tools/fetch-bosses.js",
+    "fetch:keys": "node tools/fetch-key-locations.js",
+    "build:coords": "node tools/build-coords.js",
+    "update:bosses": "node tools/update-bosses.js",
+    "fetch:storylines": "node tools/fetch-storylines.js",
+    "fetch:guides": "node tools/fetch-task-guides.js",
+    "fetch:shots": "node tools/fetch-task-shots.js",
+    "fetch:item-icons": "node tools/fetch-item-icons.js",
+    "fetch:requirements": "node tools/fetch-requirements.js",
+    "fetch:btr": "node tools/fetch-btr.js",
+    "fetch:traits": "node tools/fetch-traits.js",
+    "make:splash": "electron tools/make-splash.js && electron tools/make-splash.js --app"
+  },
+  "devDependencies": {
+    "electron": "^33.4.11",
+    "electron-builder": "^25.1.8",
+    "esbuild": "^0.28.2",
+    "postject": "^1.0.0-alpha.6"
+  },
+  "build": {
+    "appId": "com.neppure.tarkov-offline-map",
+    "productName": "淼图-Aqua Map",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "src/**/*",
+      "renderer/**/*",
+      "data/**/*",
+      "package.json",
+      "server/protocol.js",
+      "server/server.js",
+      "server/package.json",
+      "tools/fetch-economy.js",
+      "tools/fetch-market.js",
+      "tools/fetch-quests.js",
+      "tools/fetch-bosses.js",
+      "tools/update-bosses.js"
+    ],
+    "asarUnpack": [
+      "data/**",
+      "tools/**",
+      "src/**"
+    ],
+    "extraResources": [
+      {
+        "from": "ocr-helper/dist/paddle_ocr",
+        "to": "paddle_ocr"
+      },
+      {
+        "from": "ocr-helper/models",
+        "to": "paddle_ocr_models"
+      },
+      {
+        "from": "updater/out/aquamap-updater.exe",
+        "to": "updater/aquamap-updater.exe"
+      }
+    ],
+    "npmRebuild": false,
+    "win": {
+      "target": [
+        {
+          "target": "dir",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "artifactName": "tarkov-offline-map-${version}-win-x64.${ext}"
+    }
+  },
+  "dependencies": {
+    "socket.io-client": "^4.8.4",
+    "uiohook-napi": "^1.5.5",
+    "ws": "^8.21.3"
+  }
+}

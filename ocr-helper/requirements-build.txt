@@ -1,0 +1,51 @@
+# 构建 OCR 运行时（paddle_ocr.exe + 依赖目录）所需的 Python 依赖。
+#
+# 用途：GitHub Actions 里用 PyInstaller 重新打出 ocr-helper/dist/paddle_ocr/，
+# 因为构建产物有 950MB（其中 libpaddle.pyd 单文件 128MB），超过 GitHub 单文件 100MB 上限，
+# 不能进 git；只能提交源码 + 模型，在 CI 里重建。
+#
+# **版本尽量锁死，但 numpy 那组必须留给 pip 解。** 这些版本是从实际验证过的那套环境
+# （Python 3.12.10）导出的：paddleocr / paddlex 的 API 在 3.x 内部小版本之间都会变，
+# 升级后 spec 里那些 collect_all 的包名和隐藏导入很可能失效，而失效的表现是
+# "打包成功但一运行就崩"，比构建失败更难查。
+#
+# 例外是 numpy / scipy / scikit-image：paddlex 声明了 `numpy<2.4`，写死本机的 2.5.4
+# 会让 CI 直接 ResolutionImpossible，所以这一组给范围、让 pip 自己解。
+#
+# 升级流程：本地用新版本重打一次 → 实测 OCR 能正常识别 → 把这里和 CI 的 Python 版本一起改。
+
+paddlepaddle==3.3.1
+paddleocr==3.7.0
+paddlex==3.7.2
+
+# 图像处理
+opencv-python==4.11.0.86
+opencv-contrib-python==4.10.0.84
+Pillow==12.3.0
+
+# numpy 不能写死。paddlex 3.7.2 自己声明 `numpy<2.4`，而本机装的是 2.5.4
+# （当初是 --no-deps 塞进去的，等于违反了自己的声明）。写死 2.5.4 会让 CI
+# 直接 ResolutionImpossible：
+#   paddlex 3.7.2 depends on numpy<2.4 and >=1.24
+# 所以这里给范围让 pip 自己解，实际装到哪个版本看 CI 日志里的 pip freeze。
+numpy>=2.0,<2.4
+
+# scipy / scikit-image 同理：跟着 numpy 的解析结果走，别把 numpy 顶上去
+scipy>=1.13,<2
+scikit-image>=0.24,<1
+
+# spec 里显式 collect_all 的
+Cython==3.2.8
+
+# paddlex 里 official_models.py 的无条件 import，不能排除
+huggingface-hub==1.23.0
+aistudio-sdk==0.3.9
+requests==2.34.2
+
+# paddlex 的间接依赖（OCR 后处理会用到）
+pyclipper==1.4.0
+shapely==2.1.2
+
+# 打包工具
+pyinstaller==6.22.3
+setuptools==78.1.0

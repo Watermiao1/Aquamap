@@ -1,0 +1,226 @@
+name: Build & Release (Windows)
+
+# 触发方式
+#   1) push 到 main            -> 跑测试 + 构建，产物作为 Actions artifact 上传（不发布 Release）
+#   2) push tag v*             -> 跑测试 + 构建 + 自动创建/更新 GitHub Release 并上传 zip
+#   3) 手动 workflow_dispatch  -> 可选填版本号（会写入 package.json），构建并发布 Release
+#
+# 产物形态（2026-12-01 起）：**免安装目录版 zip**，不再发 portable 单文件。
+# 自动更新做的正是"把目录里的文件换掉"，portable 单文件是个自解压壳，
+# 无法就地替换，所以两者不共存（见 src/update-apply.js 的说明）。
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '发布版本号（留空则用 package.json 里的版本）'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-windows:
+    name: Windows x64 (zip)
+    runs-on: windows-latest
+    # 60 分钟不够：OCR 运行时用 PyInstaller 重建，paddle 那套依赖装完再打包
+    # 首次要 20-30 分钟（命中缓存时跳过，只要几分钟）。
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup .NET (更新器需要)
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Offline pipeline simulation
+        run: npm run simulate
+
+      # 手动发布时可临时覆盖版本号（不改动已提交的文件，只作用于本次构建）
+      - name: Resolve version
+        id: ver
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.version }}" ]; then
+            npm version "${{ inputs.version }}" --no-git-tag-version --allow-same-version
+          fi
+          VERSION=$(node -p "require('./package.json').version")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION"       >> "$GITHUB_OUTPUT"
+          echo "构建版本: $VERSION"
+
+      # 更新器：单文件自包含 exe。必须**先**编好，因为 electron-builder 打包时
+      # 要把它作为 extraResources 拷进 resources/updater/（package.json 里配的路径）。
+      - name: Build updater (aquamap-updater.exe)
+        shell: bash
+        run: |
+          set -e
+          dotnet publish updater/updater.csproj -c Release -o updater/out
+          ls -lh updater/out/
+          test -f updater/out/aquamap-updater.exe
+
+      # ── OCR 运行时 ────────────────────────────────────────────────────────
+      # 为什么要在这里重建：ocr-helper/dist/paddle_ocr 是 950MB 的 PyInstaller 产物，
+      # 其中 libpaddle.pyd 单文件 128MB，超过 GitHub 单文件 100MB 上限，进不了 git。
+      # 仓库里只有源码（paddle_ocr.py/.spec）和模型（21MB）。
+      #
+      # **不能省掉这一步。** electron-builder 对不存在的 extraResources 源目录是
+      # 静默跳过（appFileCopier 里只有一行 log.debug 'skipped copying'），
+      # 少了它构建照样"成功"，但产出的是个没有 OCR 的 zip —— 用户自动更新上来
+      # 就悄悄丢了这个功能，比构建失败难查得多。所以下面还有一道显式校验。
+      - name: Setup Python (OCR 运行时需要)
+        uses: actions/setup-python@v5
+        with:
+          # 必须和 requirements-build.txt 的出处一致：那套版本是在 Python 3.12.10 上验证的
+          python-version: '3.12'
+
+      - name: Restore cached OCR runtime
+        id: ocr-cache
+        uses: actions/cache@v4
+        with:
+          path: ocr-helper/dist/paddle_ocr
+          # 任一输入变了就重打：脚本 / 打包配置 / 依赖清单
+          key: ocr-runtime-${{ runner.os }}-${{ hashFiles('ocr-helper/paddle_ocr.py', 'ocr-helper/paddle_ocr.spec', 'ocr-helper/requirements-build.txt') }}
+
+      - name: Build OCR runtime (PyInstaller)
+        if: steps.ocr-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -e
+          python -m pip install --upgrade pip
+          python -m pip install -r ocr-helper/requirements-build.txt
+          # 打出来看看实际解析到什么版本 —— requirements 里 numpy 那组是范围，
+          # 出问题时靠这份 freeze 才能复现
+          python -m pip freeze | grep -iE "^(paddle|numpy|scipy|scikit-image|opencv|pillow|cython|pyinstaller)" || true
+          python -c "import paddle, paddleocr; print('paddle', paddle.__version__, '| paddleocr', paddleocr.__version__)"
+          pyinstaller ocr-helper/paddle_ocr.spec --noconfirm \
+            --distpath ocr-helper/dist --workpath ocr-helper/build
+          du -sh ocr-helper/dist/paddle_ocr
+
+      # 命中缓存也要跑这条：确认目录真的在、入口 exe 真的存在。
+      - name: Verify OCR runtime
+        shell: bash
+        run: |
+          set -e
+          EXE=ocr-helper/dist/paddle_ocr/paddle_ocr.exe
+          if [ ! -f "$EXE" ]; then
+            echo "::error::OCR 运行时缺失：$EXE"
+            echo "没有它打出来的 zip 不含 OCR，用户更新后会丢掉识图功能。"
+            exit 1
+          fi
+          du -sh ocr-helper/dist/paddle_ocr
+
+      - name: Build app (electron-builder, dir target)
+        run: npm run dist
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          # 让打进去的 update-check 指向本仓库（fork / 改名后不用改源码）
+          AQUAMAP_UPDATE_REPO: ${{ github.repository }}
+
+      # zip 是自动更新下载的对象。latest.json 是补充资产（给"不想调 API"的场景），
+      # 但权威校验值在正文里的 SHA256 —— 自动更新从正文抓（见 src/update-check.js#findSha256）。
+      - name: Pack release zip
+        id: zip
+        shell: bash
+        run: |
+          set -e
+          BASE="https://github.com/${{ github.repository }}/releases/download/${{ steps.ver.outputs.tag }}"
+          node tools/make-release-zip.js --version "${{ steps.ver.outputs.version }}" --base-url "$BASE"
+          mkdir -p release
+          cp "dist/tarkov-offline-map-${{ steps.ver.outputs.version }}-win-x64.zip" release/
+          cp dist/latest.json release/
+          cd release
+          sha256sum *.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          ls -lh
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarkov-offline-map-${{ steps.ver.outputs.version }}-win-x64
+          path: release/*
+          if-no-files-found: error
+          retention-days: 30
+
+      # 正文 = 固定说明 + CHANGELOG 里这一版的内容（tools/release-notes.js 抽出来，幂等）。
+      # **SHA256 必须出现在正文里**：自动更新靠它做完整性校验，缺了就退化成"只比大小"，
+      # 那种校验拦不住被篡改。放在 release/ 之外：那个目录会被整体当资产上传。
+      - name: Compose release body (说明 + CHANGELOG)
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          set -e
+          ZIP="tarkov-offline-map-${{ steps.ver.outputs.version }}-win-x64.zip"
+          SHA=$(sha256sum "release/$ZIP" | cut -d' ' -f1)
+          MB=$(( $(stat -c%s "release/$ZIP") / 1048576 ))
+          # ghcr 不接受大写属主名，先转小写（fork 到自己账号后这里要跟着变）
+          OWNER_LC=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')
+          REPO_URL="https://github.com/${{ github.repository }}"
+          {
+            echo "**淼图-Aqua Map ${{ steps.ver.outputs.version }}** — Windows x64 免安装目录版（zip 解压即用）。"
+            echo
+            echo "下载：\`$ZIP\`（约 ${MB}MB）"
+            echo "校验：\`SHA256SUMS.txt\`（同目录），或直接比对下面的值"
+            echo
+            echo '```'
+            echo "$SHA  $ZIP"
+            echo '```'
+            echo
+            echo "**怎么用**：解压到一个固定目录（例如 \`D:\\AquaMap\`），双击里面的 \`淼图-Aqua Map.exe\`。"
+            echo "以后有新版本时，在设置里点「检查更新 → 下载并安装」即可，**不要换目录**——"
+            echo "自动更新是按「解压出来的那个文件夹」就地替换的。"
+            echo "你的配置、标注、任务进度都在 \`Aquamap_data\` 子目录里，更新不会动它。"
+            echo
+            echo "- 默认不联网：监听游戏日志自动识图 + 监听截图目录定位。**自动更新是唯一会联网的功能**，"
+            echo "  在设置里关掉后程序完全不发网络请求（手动点「检查更新」除外，那是你明确要求联网）"
+            echo "- 房间联机（v2.0 新增）为可选功能：需要你自己部署 \`server/\` 里的服务端并填写地址后才会连接"
+            echo "  服务端两条路都行：Docker 镜像 \`docker run -d -p 8787:8787 ghcr.io/${OWNER_LC}/tarkov-offline-map-server:latest\`"
+            echo "  或者同一个 Release 里的 **Windows 单文件服务端** \`tarkov-offline-map-server-*-win-x64.exe\`（服务端有独立的版本号）"
+            echo "  （双击即启动，窗口里会打印该填的服务器地址与端口；用法见 [server/README.md](${REPO_URL}/blob/main/server/README.md)）"
+            echo "- 全部离线内置：15 张地图中文数据、赛季文件刷点与位置参考截图、**5442 件物品与跳蚤价格（PVP / PVE 分开）**、"
+            echo "  弹药 / 防具 / 钥匙、藏身处与制作 / 交换 / 倒卖、BOSS 与 BTR 路线、赛季特质，"
+            echo "  以及 **546 个任务的中文说明、攻略与 1472 张攻略截图**"
+            echo "- 未做代码签名，SmartScreen 提示\"未知发布者\"时选择\"仍要运行\"（zip 也可能带 Mark-of-the-Web，右键属性里可解除）"
+            echo "- 游戏需使用**无边框/窗口化**模式，悬浮小地图与图钉化地图才能显示在游戏画面之上"
+            echo "- 使用说明与原理见 [README](${REPO_URL}#readme)"
+            echo
+            echo "更新内容见下方。"
+          } > body.md
+          # CHANGELOG 里没有这一版就报错退出（宁可不发，也不要发一个没有更新内容的 Release）
+          node tools/release-notes.js --version "${{ steps.ver.outputs.version }}" --body body.md --out body.md
+          echo "----- 正文预览 -----"
+          head -n 30 body.md
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || steps.ver.outputs.tag }}
+          name: 淼图-Aqua Map ${{ steps.ver.outputs.version }}
+          files: release/*
+          body_path: body.md
+          # GitHub 会把 body_path 的内容拼在自动生成条目前面：模板 -> CHANGELOG -> 自动条目
+          generate_release_notes: true
+          fail_on_unmatched_files: true

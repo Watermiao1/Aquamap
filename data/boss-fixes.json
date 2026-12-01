@@ -1,0 +1,60 @@
+{
+  "_comment": "上游 BOSS 归属错误的人工纠正层。maps-dump.json 会被 fetch:data 整体覆盖、bosses-live.json 每天被 update-bosses 覆盖，所以纠正只能放这里。加载顺序：applyBossOverlay（每日覆盖层）之后 applyBossFixes（本文件），src/maps-data.js 的 load() 与 main.js 的 mergedDump() 两处都必须应用。",
+  "_schema": {
+    "maps.<mapKey|mapId>": {
+      "removeBosses": "按 normalizedName / id 匹配，删掉上游错误挂在这张图上的 boss",
+      "addBosses": "补回上游漏掉的 boss，条目结构与 maps-dump 的 detail.bosses 完全一致",
+      "spawnChance": "null = 概率未知（界面上不显示百分比），核对到真实数值后填 0~1"
+    }
+  },
+  "updatedAt": "2026-11-29",
+  "maps": {
+    "lighthouse": {
+      "_note": "上游（kaedeori / tarkov.dev 同源）把 Glukhar 挂在灯塔 Zone_Hellicopter，概率 100%。实测 tarkov.dev/map/lighthouse 的 Boss 列表里没有他，游戏内 Glukhar 在储备站。",
+      "removeBosses": [
+        "glukhar"
+      ]
+    },
+    "reserve": {
+      "_note": "储备站底图里有 18 个 categories:[boss] 的刷新点，上游 detail.bosses 只让掠夺者认领了 ZoneRailStrorage(2) + ZoneSubCommand(10)，剩下 ZoneBarrack(3) / ZonePTOR1(2) / ZoneSubStorage(1) 共 6 个点无人认领 —— 正是 Glukhar 的常驻区域（兵营、PTOR 楼、地下仓库）。",
+      "addBosses": [
+        {
+          "boss": {
+            "id": "bossGluhar",
+            "name": "Glukhar",
+            "normalizedName": "glukhar"
+          },
+          "spawnChance": null,
+          "spawnLocations": [
+            {
+              "spawnKey": "ZoneBarrack",
+              "name": "ZoneBarrack",
+              "chance": null
+            },
+            {
+              "spawnKey": "ZonePTOR1",
+              "name": "ZonePTOR1",
+              "chance": null
+            },
+            {
+              "spawnKey": "ZoneSubStorage",
+              "name": "ZoneSubStorage",
+              "chance": null
+            }
+          ],
+          "spawnTime": -1
+        }
+      ]
+    },
+    "icebreaker": {
+      "_note": "上游把别的图的 boss 全挂到破冰船上（2026-11-29 对照 eftarkov.com 核对）：Glukhar 在储备站、Killa 在立交桥、Reshala 在海关、Sanitar 在海岸线、Tagilla 在工厂，破冰船上一个都没有。保留 Knight(骑士)、黑色军团、守军 —— 这三个破冰船确实有。",
+      "removeBosses": [
+        "glukhar",
+        "bossKilla",
+        "bossBully",
+        "bossSanitar",
+        "bossTagilla"
+      ]
+    }
+  }
+}

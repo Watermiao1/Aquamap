@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- 控制台程序而不是 WinExe：更新过程要等主进程退出、铺几百个文件，
+         期间必须有 stdout 让主进程/日志能看到进度；平时由 CreateNoWindow 隐藏窗口。 -->
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>aquamap-updater</AssemblyName>
+    <!-- 打成单文件：更新器要能独立于安装目录存在（它得在主程序退出后干活） -->
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>true</SelfContained>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <!-- 裁剪会误删反射用到的类型；更新器体积不大，不裁剪更稳 -->
+    <PublishTrimmed>false</PublishTrimmed>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+</Project>
