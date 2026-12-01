@@ -25,9 +25,10 @@
 
 关于如何寻找这两个正确地址，见https://www.bilibili.com/video/BV1g7sA6REkU?t=58.2
 
+主要功能
 ---
 
-## 主要功能
+
 
 ### 截图获取位置（F2）
 
