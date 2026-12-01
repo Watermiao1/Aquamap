@@ -1,5 +1,3 @@
-<img width="1126" height="722" alt="image" src="https://github.com/user-attachments/assets/73de89a5-0c95-458a-8111-f2d8ae723419" /># 淼图 · Aqua Map
-
 《逃离塔科夫》的离线地图助手：**局内小地图 + 一键识物 + 日志识别任务**。
 
 [![Build & Release (Windows)](https://github.com/haipengw18/Aquamap/actions/workflows/build.yml/badge.svg)](https://github.com/haipengw18/Aquamap/actions/workflows/build.yml)
