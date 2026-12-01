@@ -562,6 +562,8 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 .settings-form .hint.ok { color: #34d399; }
 .settings-form .hint.bad { color: #f87171; }
 .settings-form .hint.warn { color: #fbbf24; }
+/* 健身宏描述里的「不准确」（用户 2026-12-01）：默认延迟只是猜的，必须让人一眼看见 */
+.settings-form .hint .fit-warn { color: var(--red); font-weight: 600; }
 /* 目录选择：「选择文件夹…」/「打开文件夹」两个小按钮紧跟对应的输入框（设置页里的次要按钮） */
 .settings-form .dir-row { display: flex; gap: 6px; margin: -4px 0 8px; }
 .settings-form .dir-row button { padding: 2px 8px; font-size: 11px; }

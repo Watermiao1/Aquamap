@@ -44,8 +44,11 @@ test('主进程：按住 0.5 秒才触发、关闭时停、退出时收助手', 
   assert.match(main, /setTimeout\(\(\) => \{[\s\S]{0,120}triggerFitnessMacro/, '没有按住 500ms 触发');
   assert.match(main, /FITNESS_MOVE_CANCEL_PX\s*=\s*20/, '没有鼠标移动取消阈值');
   assert.match(main, /getCursorScreenPoint\(\)/, '没有检查光标位置');
-  assert.match(html, /移动鼠标超过 20px 会自动取消/, '设置页没写移动取消');
-  assert.match(html, /按住这个快捷键 <b>0\.5 秒<\/b>/, '设置页没写按住 0.5 秒');
+  // 设置页那句描述（用户 2026-12-01 指定）：场景 + 默认延迟不可靠的提醒。
+  // 「按住 0.5 秒 / 移动鼠标取消」这些细节交给上面那行动态热键提示，描述里不再重复。
+  assert.match(html, /面对健身器材，按住/, '设置页没写使用场景（面对健身器材）');
+  assert.match(html, /fit-warn">不准确</, '默认延迟「不准确」必须标红提醒，别让人以为能直接用');
+  assert.match(html, /id="fit-desc-key"/, '描述里的按键名要留 id，用户改键后跟着变');
   assert.match(main, /runFitnessMacro\(\{/, '没有调用宏流程');
   assert.match(main, /helper\.press\('KeyF'\)/, '没有按 F');
   assert.match(main, /helper\.leftClick\(\)/, '没有左键');

@@ -972,6 +972,10 @@ function renderMiniHotkey() {
 function renderFitnessHotkey() {
   const el = $('#set-fitness-hotkey-hint');
   if (!el) return;
+  // 下面那句描述里写着按键名（用户 2026-12-01：「面对健身器材，按住 F9」），
+  // 用户改过快捷键之后要跟着变，否则描述和实际用的键对不上。
+  const kw = $('#fit-desc-key');
+  if (kw) kw.textContent = (state.fitnessMacroHotkey && state.fitnessMacroHotkey.accel) || 'F9';
   if (!state.cfg || !state.cfg.fitnessMacroEnabled) {
     el.textContent = '健身宏已关闭：启用后才会注册这个双击快捷键。';
     el.className = 'hint';
