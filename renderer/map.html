@@ -261,12 +261,121 @@
         <div class="hint">关掉省 <b>150–250 MB 内存</b>、<b>3–8% CPU</b></div>
         <div class="hint" id="set-mini-radar-off" hidden>雷达已停用：小地图窗口、F6 开关、定位自动居中、匹配自动打开都不会生效。</div>
 
-        <label class="row"><input type="checkbox" id="set-ocr-enabled" /> 识物（含资料库刷新）</label>
-        <div class="hint">关掉省约 <b>300 MB 内存</b>（不再加载 OCR 模型）</div>
+        <input type="checkbox" id="set-ocr-enabled" hidden />
+        <label class="row"><input type="checkbox" id="set-ocr-local" /> 本地 OCR 识物（离线）</label>
+        <div class="hint">内置 PaddleOCR，无需联网；常驻约 <b>300 MB 内存</b>（含资料库刷新）</div>
+
+        <label class="row"><input type="checkbox" id="set-ocr-ai" /> AI 视觉接口识物（OpenAI 兼容）</label>
+        <div class="hint">调用下方视觉大模型 API，仅占约 <b>30 MB 内存</b>（含资料库刷新）</div>
       </section>
       </div>
 
       <div class="settings-grid">
+        <section class="settings-card" id="set-ocr-api-card">
+          <h3>AI 识物接口（OpenAI 兼容）<span id="ocr-api-state" class="room-state off">未配置</span></h3>
+          <div class="ocr-api-presets" aria-label="快捷预设">
+            <button type="button" data-ocr-preset="openai">OpenAI</button>
+            <button type="button" data-ocr-preset="dashscope">阿里云百炼</button>
+            <button type="button" data-ocr-preset="ark">火山方舟</button>
+            <button type="button" data-ocr-preset="siliconflow">硅基流动</button>
+            <button type="button" data-ocr-preset="gemini">Gemini 兼容</button>
+          </div>
+          <label>接口地址（Base URL）
+            <input id="set-ocr-api-url" type="text" placeholder="例如 https://api.openai.com/v1" />
+          </label>
+          <label>API Key
+            <div class="ocr-api-key-wrap">
+              <input id="set-ocr-api-key" type="password" placeholder="sk-..." autocomplete="off" />
+              <button type="button" id="ocr-api-key-toggle">显示</button>
+            </div>
+          </label>
+          <div class="room-row">
+            <label>视觉模型（Model）
+              <input id="set-ocr-api-model" type="text" placeholder="例如 gpt-4o-mini / qwen-vl-flash" />
+            </label>
+            <label>超时（毫秒）
+              <input id="set-ocr-api-timeout" type="number" min="1500" max="15000" step="500" value="5500" />
+            </label>
+          </div>
+          <div class="room-row">
+            <label>HTTP 代理（可选）
+              <input id="set-ocr-api-proxy" type="text" placeholder="留空直连，如 http://127.0.0.1:7890" />
+            </label>
+            <label>额外参数 extra_body（JSON，可选）
+              <input id="set-ocr-api-extra" type="text" placeholder='如 {"enable_thinking":false}' />
+            </label>
+          </div>
+          <div class="room-actions">
+            <button type="button" id="ocr-api-save">保存配置</button>
+            <button type="button" id="ocr-api-test">测试连接</button>
+            <span id="ocr-api-hint" class="room-hint"></span>
+          </div>
+          <div class="hint">按快捷键截鼠标右上角物品名发给视觉模型识别，价格与任务需求仍查本地缓存。<b>保存后自动热生效，无需重启</b>；建议选低延迟视觉模型（响应 &lt; 5 秒）。</div>
+        </section>
+
+        <section class="settings-card" id="set-gamma-card">
+          <h3>画面滤镜（Gamma Panel）<span id="gamma-state" class="room-state off">未开启</span></h3>
+          <div class="room-row" style="align-items:center">
+            <label class="row" style="margin:0"><input type="checkbox" id="set-gamma-enabled" /> 启用画面滤镜</label>
+            <label style="margin:0">显示器
+              <select id="set-gamma-monitor" style="width:100%;margin-top:4px">
+                <option value="primary">仅主显示器（推荐）</option>
+                <option value="all">全部显示器</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="gamma-presets" id="gamma-presets" aria-label="滤镜预设"></div>
+          <div class="room-actions" style="margin-bottom:6px">
+            <button type="button" id="gamma-save-preset">保存到当前预设</button>
+            <button type="button" id="gamma-reset">重置默认</button>
+          </div>
+
+          <label class="row"><input type="checkbox" id="set-gamma-sync-rgb" checked /> 同步全部颜色（R/G/B 联动）</label>
+          <div class="gamma-ch-tabs" id="gamma-ch-tabs" hidden>
+            <button type="button" data-gamma-ch="r" class="active">红 (R)</button>
+            <button type="button" data-gamma-ch="g">绿 (G)</button>
+            <button type="button" data-gamma-ch="b">蓝 (B)</button>
+          </div>
+
+          <label class="gamma-slider-row"><span>伽马 Gamma</span>
+            <input type="range" id="set-gamma-val" min="0.40" max="3.00" step="0.05" value="1.55" />
+            <b class="range-val" id="val-gamma-val">1.55</b>
+          </label>
+          <label class="gamma-slider-row"><span>亮度 Bright</span>
+            <input type="range" id="set-gamma-bright" min="-50" max="50" step="1" value="6" />
+            <b class="range-val" id="val-gamma-bright">+6</b>
+          </label>
+          <label class="gamma-slider-row"><span>对比度 Contr</span>
+            <input type="range" id="set-gamma-contrast" min="-50" max="50" step="1" value="8" />
+            <b class="range-val" id="val-gamma-contrast">+8</b>
+          </label>
+
+          <hr class="sec-split" />
+          <label>开/关滤镜快捷键
+            <div class="gamma-hk-row">
+              <input id="set-gamma-toggle-hk" type="text" placeholder="留空不绑定，如 F8" />
+              <button type="button" id="set-gamma-toggle-cap">按键捕获</button>
+              <button type="button" id="set-gamma-toggle-clr">清空</button>
+            </div>
+          </label>
+          <label>切换下一预设快捷键
+            <div class="gamma-hk-row">
+              <input id="set-gamma-cycle-hk" type="text" placeholder="留空不绑定，如 Alt+F8" />
+              <button type="button" id="set-gamma-cycle-cap">按键捕获</button>
+              <button type="button" id="set-gamma-cycle-clr">清空</button>
+            </div>
+          </label>
+          <label>当前预设直达快捷键（<span id="gamma-cur-preset-name">室内提亮</span>）
+            <div class="gamma-hk-row">
+              <input id="set-gamma-preset-hk" type="text" placeholder="可选，如 Alt+1 / Ctrl+F1" />
+              <button type="button" id="set-gamma-preset-cap">按键捕获</button>
+              <button type="button" id="set-gamma-preset-clr">清空</button>
+            </div>
+          </label>
+          <div id="gamma-hint" class="room-hint" style="margin-top:4px"></div>
+          <div class="hint">走系统级热键，塔科夫局内随时秒切；软件退出自动还原原始屏幕色彩。若无效请确认关闭了 Windows HDR / 自动颜色管理（ACM）。</div>
+        </section>
         <section class="settings-card room-card">
           <h3>房间（联机）<span id="room-state" class="room-state off">未联机</span></h3>
           <label class="row"><input type="checkbox" id="set-room-enabled" /> 启用房间：和队友互相看到位置与标注（<b>默认关</b>）</label>

@@ -20,6 +20,18 @@ npm run changelog -- --from v2.1.0 --to HEAD       # 指定区间
 
 > 下一个版本的工作批次记在这里。
 
+### 新增：双引擎识物（可选 OpenAI 兼容视觉接口）与画面滤镜（Gamma Panel）
+
+- **动机**：部分 16GB 内存用户反馈本地 PaddleOCR 常驻 200~500 MB 内存偏高，希望可选接入低延迟视觉大模型 API 实现极低内存查价；同时塔科夫室内/暗图偏黑，常见需求是用 Gamma Panel 调节硬件伽马/亮度/对比度并局内快捷键秒切。
+- **双引擎识物（独立可选，默认保持离线本地 OCR）**：
+  - 设置页「功能开关」将识物拆为两个独立互斥开关：**「本地 OCR 识物（离线）」**与**「AI 视觉接口识物（OpenAI 兼容）」**，可随时热切换（切引擎时自动停止旧进程释放内存）或全部关闭。
+  - 新增 `ocr-helper/openai_ocr.cs`（由 `csc.exe` 编译为轻量 ~22 KB `openai_ocr.exe`，复用原有 `stdin/stdout` 协议，常驻仅约 30 MB，同时兼容 F3 查价与截图添加任务）及纯逻辑模块 `src/ocr-api-config.js`。
+  - 设置页新增「AI 识物接口（OpenAI 兼容）」配置卡片，支持常用平台快捷预设、API Key 显隐、自定义超时/代理/`extra_body`、异步写入用户数据目录 `Aquamap_data/openai-ocr.json`（不污染安装目录）与一键测试连接。
+- **画面滤镜（Gamma Panel）**：
+  - 新增 `tools/gamma_helper.cs`（~13 KB，调用 Windows 原生 `GetDeviceGammaRamp` / `SetDeviceGammaRamp`，仅按需启动，退出自动还原所有修改过的显示器原始色表）与纯逻辑模块 `src/gamma-config.js`。
+  - 设置页新增「画面滤镜（Gamma Panel）」卡片：支持指定主屏/全屏/单屏、Gamma/亮度/对比度滑块实时调节、R/G/B 联动或独立三通道、4 组可保存预设，以及完全自定义的系统级全局快捷键（开关、循环切换预设、预设直达，均支持按键捕获与清空）。
+- **构建与验证**：在 `package.json` 的 `extraResources` 与 `.github/workflows/build.yml` 中接入两个轻量 C# 辅助程序构建；新增 `test/ocr-api-config.test.js`、`test/gamma-config.test.js`，并通过相关回归测试套件验证。
+
 ### 2026-12-01 README 重写：只讲主要功能
 
 - 用户反馈"仓库乱糟糟的，readme 写的也很烂很啰嗦，讲主要功能就行"。

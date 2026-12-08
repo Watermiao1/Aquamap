@@ -758,9 +758,8 @@ function openSettings() {
   }
   $('#set-shots').value = c.screenshotsPath || '';
   $('#set-auto-zoom').checked = c.autoZoom !== false;
-  // 功能开关（用户 2026-11-26）：不回填的话 checkbox 永远停在 HTML 默认（未勾选），
-  // 用户看到的就是"每次打开设置识物都是取消状态"—— 配置其实没变，只是界面没同步。
-  $('#set-ocr-enabled').checked = c.ocrEnabled !== false;
+  // 功能开关（本地 OCR 与 AI 视觉接口两个独立互斥选项，可同时关闭）
+  syncOcrModeCheckboxes(c);
   const offFloorStyle = offFloorOf(c);
   $('#set-offfloor').value = offFloorStyle;
   $('#set-auto-floor').checked = c.autoFloor !== false;
@@ -846,6 +845,10 @@ function openSettings() {
   $('#set-server-auto').checked = !!c.serverAutoStart;
   $('#set-server-port').value = c.serverPort || 8787;
   refreshServerStatus();
+  // AI 识物接口（OpenAI 兼容）：打开设置时回填配置
+  loadOcrApiSettings();
+  // 画面滤镜（Gamma Panel）：打开设置时回填参数、显示器列表与快捷键状态
+  loadGammaSettings();
   // 滑块右边的数值徽标跟着当前配置刷新一次
   syncRangeVals();
   $('#settings-dialog').showModal();
@@ -1841,6 +1844,12 @@ async function applyMainState(s) {
     state.server = s.server;
     const dlg = $('#settings-dialog');
     if (dlg && dlg.open) renderServerState(s.server);
+  }
+  // 画面滤镜状态同步（局内按快捷键开/关或切预设时实时更新设置页）
+  if (s.gamma !== undefined) {
+    state.gamma = s.gamma;
+    const dlg = $('#settings-dialog');
+    if (dlg && dlg.open) renderGammaSnapshot(s.gamma);
   }
   // 0c) OCR 查价快捷键的注册结果（改了键、或者键被别人占用都靠它反映到设置页）
   if (s.ocrHotkey !== undefined) state.ocrHotkey = s.ocrHotkey;
@@ -3003,6 +3012,533 @@ $('#btn-bigmap')?.addEventListener('click', () => { try { api.bigmapToggle(); } 
 
 // 设置面板：改动即时生效（见文件末尾的 bindLiveSettings）
 bindLiveSettings();
+
+// ---------------------------------------------------------------------------
+// AI 识物接口（OpenAI 兼容）与双引擎独立切换
+// ---------------------------------------------------------------------------
+const OCR_API_PRESETS = {
+  openai: {
+    base_url: 'https://api.openai.com/v1',
+    model: 'gpt-4o-mini',
+    extra_body: '',
+  },
+  dashscope: {
+    base_url: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    model: 'qwen-vl-flash',
+    extra_body: '{"enable_thinking":false}',
+  },
+  ark: {
+    base_url: 'https://ark.cn-beijing.volces.com/api/v3',
+    model: 'doubao-1-5-vision-lite-250315',
+    extra_body: '{"thinking":{"type":"disabled"}}',
+  },
+  siliconflow: {
+    base_url: 'https://api.siliconflow.cn/v1',
+    model: 'Qwen/Qwen2.5-VL-7B-Instruct',
+    extra_body: '',
+  },
+  gemini: {
+    base_url: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    model: 'gemini-2.5-flash',
+    extra_body: '',
+  },
+};
+
+function setOcrApiStateBadge(configured) {
+  const el = $('#ocr-api-state');
+  if (!el) return;
+  el.textContent = configured ? '已配置' : '未配置';
+  el.className = 'room-state ' + (configured ? 'online' : 'off');
+}
+
+function setOcrApiHint(text, cls = 'room-hint') {
+  const el = $('#ocr-api-hint');
+  if (!el) return;
+  el.textContent = text || '';
+  el.className = cls;
+}
+
+async function loadOcrApiSettings() {
+  if (!api || !api.getOcrApiConfig || !$('#set-ocr-api-url')) return;
+  try {
+    const res = await api.getOcrApiConfig();
+    if (!res || !res.ok || !res.config) return;
+    const c = res.config;
+    $('#set-ocr-api-url').value = c.base_url || 'https://api.openai.com/v1';
+    const rawKey = String(c.api_key || '');
+    $('#set-ocr-api-key').value = rawKey.includes('请替换') ? '' : rawKey;
+    $('#set-ocr-api-model').value = c.model || 'gpt-4o-mini';
+    $('#set-ocr-api-timeout').value = c.timeout_ms || 5500;
+    $('#set-ocr-api-proxy').value = c.proxy || '';
+    const extra = c.extra_body && typeof c.extra_body === 'object' && Object.keys(c.extra_body).length
+      ? JSON.stringify(c.extra_body)
+      : '';
+    $('#set-ocr-api-extra').value = extra;
+    setOcrApiStateBadge(!!res.configured);
+    setOcrApiHint('');
+  } catch (e) {
+    setOcrApiHint('读取配置失败：' + ((e && e.message) || e), 'room-hint bad');
+  }
+}
+
+function collectOcrApiForm() {
+  const base_url = ($('#set-ocr-api-url').value || '').trim();
+  const api_key = ($('#set-ocr-api-key').value || '').trim();
+  const model = ($('#set-ocr-api-model').value || '').trim();
+  const timeout_ms = Number($('#set-ocr-api-timeout').value) || 5500;
+  const proxy = ($('#set-ocr-api-proxy').value || '').trim();
+  const extraRaw = ($('#set-ocr-api-extra').value || '').trim();
+  let extra_body = {};
+  if (extraRaw) {
+    let parsed;
+    try { parsed = JSON.parse(extraRaw); }
+    catch { return { error: '额外参数不是合法 JSON，例如 {"enable_thinking":false}' }; }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { error: '额外参数必须是 JSON 对象（以 { 开头）' };
+    }
+    extra_body = parsed;
+  }
+  if (!base_url) return { error: '请填写接口地址（Base URL）' };
+  if (!model) return { error: '请填写视觉模型名称（Model）' };
+  return { patch: { base_url, api_key, model, timeout_ms, proxy, extra_body } };
+}
+
+function syncOcrModeCheckboxes(cfg) {
+  const c = cfg || state.cfg || {};
+  const enabled = c.ocrEnabled !== false;
+  const engine = c.ocrEngine === 'openai' ? 'openai' : 'local';
+  if ($('#set-ocr-enabled')) $('#set-ocr-enabled').checked = enabled;
+  if ($('#set-ocr-local')) $('#set-ocr-local').checked = enabled && engine === 'local';
+  if ($('#set-ocr-ai')) $('#set-ocr-ai').checked = enabled && engine === 'openai';
+}
+
+async function applyOcrModeSwitch(mode) {
+  const patch = mode === 'off'
+    ? { ocrEnabled: false }
+    : { ocrEnabled: true, ocrEngine: mode };
+  state.cfg = { ...(state.cfg || {}), ...patch };
+  syncOcrModeCheckboxes(state.cfg);
+  try { await api.setConfig(patch); } catch {}
+}
+
+if ($('#set-ocr-local') && $('#set-ocr-ai')) {
+  $('#set-ocr-local').addEventListener('change', () => {
+    const on = $('#set-ocr-local').checked;
+    applyOcrModeSwitch(on ? 'local' : ($('#set-ocr-ai').checked ? 'openai' : 'off'));
+  });
+  $('#set-ocr-ai').addEventListener('change', () => {
+    const on = $('#set-ocr-ai').checked;
+    applyOcrModeSwitch(on ? 'openai' : ($('#set-ocr-local').checked ? 'local' : 'off'));
+  });
+}
+
+async function saveOcrApiForm() {
+  const { patch, error } = collectOcrApiForm();
+  if (error) { setOcrApiHint(error, 'room-hint bad'); return null; }
+  const res = await api.saveOcrApiConfig(patch);
+  if (res && res.ok) {
+    setOcrApiStateBadge(!!res.configured);
+    if (res.configured && $('#set-ocr-local') && $('#set-ocr-ai')) {
+      const localOn = $('#set-ocr-local').checked;
+      const aiOn = $('#set-ocr-ai').checked;
+      if (!localOn && !aiOn) {
+        await applyOcrModeSwitch('openai');
+        setOcrApiHint('已保存并自动启用「AI 视觉接口识物」（无需重启）', 'room-hint ok');
+      } else if (localOn && !aiOn) {
+        setOcrApiHint('已保存（当前启用的是本地 OCR，可在上方勾选「AI 视觉接口识物」切换）', 'room-hint ok');
+      } else {
+        setOcrApiHint('已保存（热生效，无需重启）', 'room-hint ok');
+      }
+    } else {
+      setOcrApiHint(res.configured ? '已保存（热生效，无需重启）' : '已保存（尚未填写 API Key）', res.configured ? 'room-hint ok' : 'room-hint');
+    }
+    return res;
+  }
+  setOcrApiHint('保存失败：' + ((res && res.error) || '未知错误'), 'room-hint bad');
+  return null;
+}
+
+if ($('#set-ocr-api-card')) {
+  for (const btn of document.querySelectorAll('#set-ocr-api-card [data-ocr-preset]')) {
+    btn.addEventListener('click', () => {
+      const p = OCR_API_PRESETS[btn.dataset.ocrPreset];
+      if (!p) return;
+      $('#set-ocr-api-url').value = p.base_url;
+      $('#set-ocr-api-model').value = p.model;
+      $('#set-ocr-api-extra').value = p.extra_body;
+      setOcrApiHint('已填入预设，请填好 API Key 后点「保存配置」或「测试连接」', 'room-hint');
+    });
+  }
+  $('#ocr-api-key-toggle').addEventListener('click', () => {
+    const inp = $('#set-ocr-api-key');
+    const show = inp.type === 'password';
+    inp.type = show ? 'text' : 'password';
+    $('#ocr-api-key-toggle').textContent = show ? '隐藏' : '显示';
+  });
+  $('#ocr-api-save').addEventListener('click', () => { saveOcrApiForm(); });
+  $('#ocr-api-test').addEventListener('click', async () => {
+    const { patch, error } = collectOcrApiForm();
+    if (error) { setOcrApiHint(error, 'room-hint bad'); return; }
+    if (!patch.api_key) { setOcrApiHint('请先填写 API Key 再测试', 'room-hint bad'); return; }
+    const btn = $('#ocr-api-test');
+    btn.disabled = true;
+    setOcrApiHint('正在发送测试截图识别…', 'room-hint');
+    try {
+      const res = await api.testOcrApiConfig(patch);
+      setOcrApiStateBadge(true);
+      if (res && res.ok) {
+        const lines = String(res.output || '').split(/\r?\n/).filter(Boolean);
+        const okLine = lines.find((l) => l.includes('测试成功')) || '测试成功';
+        const recLine = lines.find((l) => l.includes('识别结果')) || '';
+        setOcrApiHint(recLine ? `${okLine}｜${recLine}` : okLine, 'room-hint ok');
+      } else {
+        setOcrApiHint((res && res.error) || '测试失败', 'room-hint bad');
+      }
+    } catch (e) {
+      setOcrApiHint('测试异常：' + ((e && e.message) || e), 'room-hint bad');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  for (const inp of document.querySelectorAll('#set-ocr-api-card input')) {
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); saveOcrApiForm(); }
+    });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 画面滤镜（Gamma Panel）
+// ---------------------------------------------------------------------------
+let gammaSnap = null;
+let gammaEditCh = 'r';
+let gammaThrottleTimer = null;
+let gammaPendingPatch = null;
+
+function fmtSigned(n) {
+  const v = Math.round(Number(n) || 0);
+  return v > 0 ? '+' + v : String(v);
+}
+
+function setGammaHint(text, cls = 'room-hint') {
+  const el = $('#gamma-hint');
+  if (!el) return;
+  el.textContent = text || '';
+  el.className = cls;
+}
+
+function renderGammaSlidersFromConfig(c) {
+  if (!c) return;
+  const sync = c.syncRgb !== false;
+  const src = sync ? c : ((c[gammaEditCh]) || c);
+  const gVal = Number(src.gamma ?? 1.0);
+  const bVal = Math.round(Number(src.brightness ?? 0));
+  const kVal = Math.round(Number(src.contrast ?? 0));
+  if ($('#set-gamma-val')) $('#set-gamma-val').value = gVal.toFixed(2);
+  if ($('#val-gamma-val')) $('#val-gamma-val').textContent = gVal.toFixed(2);
+  if ($('#set-gamma-bright')) $('#set-gamma-bright').value = String(bVal);
+  if ($('#val-gamma-bright')) $('#val-gamma-bright').textContent = fmtSigned(bVal);
+  if ($('#set-gamma-contrast')) $('#set-gamma-contrast').value = String(kVal);
+  if ($('#val-gamma-contrast')) $('#val-gamma-contrast').textContent = fmtSigned(kVal);
+}
+
+function renderGammaSnapshot(snap) {
+  if (!snap || !snap.config || !$('#set-gamma-card')) return;
+  gammaSnap = snap;
+  const c = snap.config;
+
+  const badge = $('#gamma-state');
+  if (badge) {
+    const curP = (c.presets && c.presets[c.activePreset]) || null;
+    badge.textContent = c.enabled ? (`已开启 · ${(curP && curP.name) || '自定义'}`) : '未开启';
+    badge.className = 'room-state ' + (c.enabled ? 'online' : 'off');
+  }
+  if ($('#set-gamma-enabled')) $('#set-gamma-enabled').checked = !!c.enabled;
+
+  const monSel = $('#set-gamma-monitor');
+  if (monSel) {
+    const curVal = c.monitor || 'primary';
+    const mons = Array.isArray(snap.monitors) ? snap.monitors : [];
+    const opts = [
+      { value: 'primary', label: '仅主显示器（推荐）' },
+      { value: 'all', label: '全部显示器' },
+      ...mons.map((m) => ({ value: m.name, label: m.label || m.name })),
+    ];
+    const sig = opts.map((o) => o.value + '|' + o.label).join('\n');
+    if (monSel.dataset.sig !== sig) {
+      monSel.innerHTML = '';
+      for (const o of opts) {
+        const opt = document.createElement('option');
+        opt.value = o.value;
+        opt.textContent = o.label;
+        monSel.appendChild(opt);
+      }
+      monSel.dataset.sig = sig;
+    }
+    monSel.value = curVal;
+    if (!monSel.value) monSel.value = 'primary';
+  }
+
+  const pBox = $('#gamma-presets');
+  if (pBox && Array.isArray(c.presets)) {
+    pBox.innerHTML = '';
+    for (const p of c.presets) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = p.id === c.activePreset ? 'active' : '';
+      btn.textContent = p.hotkey ? `${p.name} (${p.hotkey})` : p.name;
+      btn.addEventListener('click', () => selectGammaPreset(p.id));
+      pBox.appendChild(btn);
+    }
+  }
+
+  if ($('#set-gamma-sync-rgb')) $('#set-gamma-sync-rgb').checked = c.syncRgb !== false;
+  if ($('#gamma-ch-tabs')) $('#gamma-ch-tabs').hidden = c.syncRgb !== false;
+  for (const b of document.querySelectorAll('#gamma-ch-tabs [data-gamma-ch]')) {
+    b.classList.toggle('active', b.dataset.gammaCh === gammaEditCh);
+  }
+
+  renderGammaSlidersFromConfig(c);
+
+  const activeEl = document.activeElement;
+  if ($('#set-gamma-toggle-hk') && activeEl !== $('#set-gamma-toggle-hk')) {
+    $('#set-gamma-toggle-hk').value = c.toggleHotkey || '';
+  }
+  if ($('#set-gamma-cycle-hk') && activeEl !== $('#set-gamma-cycle-hk')) {
+    $('#set-gamma-cycle-hk').value = c.cycleHotkey || '';
+  }
+  const curPreset = (c.presets && c.presets[c.activePreset]) || null;
+  if ($('#gamma-cur-preset-name')) $('#gamma-cur-preset-name').textContent = (curPreset && curPreset.name) || '当前预设';
+  if ($('#set-gamma-preset-hk') && activeEl !== $('#set-gamma-preset-hk')) {
+    $('#set-gamma-preset-hk').value = (curPreset && curPreset.hotkey) || '';
+  }
+
+  const hkErrs = [];
+  const hk = snap.hotkeys || {};
+  if (hk.toggle && !hk.toggle.ok && hk.toggle.error) hkErrs.push(`开关热键(${hk.toggle.accel})：${hk.toggle.error}`);
+  if (hk.cycle && !hk.cycle.ok && hk.cycle.error) hkErrs.push(`切换热键(${hk.cycle.accel})：${hk.cycle.error}`);
+  if (hk.presets) {
+    for (const [pid, st] of Object.entries(hk.presets)) {
+      if (st && !st.ok && st.error) hkErrs.push(`预设#${Number(pid) + 1}(${st.accel})：${st.error}`);
+    }
+  }
+  if (snap.error) {
+    setGammaHint(snap.error, 'room-hint bad');
+  } else if (hkErrs.length) {
+    setGammaHint(hkErrs.join('；'), 'room-hint bad');
+  }
+}
+
+async function loadGammaSettings() {
+  if (!api || !api.gammaGet || !$('#set-gamma-card')) return;
+  try {
+    const res = await api.gammaGet();
+    if (res && res.ok) renderGammaSnapshot(res);
+  } catch (e) {
+    setGammaHint('读取画面滤镜失败：' + ((e && e.message) || e), 'room-hint bad');
+  }
+}
+
+function buildGammaSliderPatch(persist) {
+  const cur = (gammaSnap && gammaSnap.config) || { syncRgb: true, r: {}, g: {}, b: {} };
+  const sync = $('#set-gamma-sync-rgb') ? $('#set-gamma-sync-rgb').checked : true;
+  const gVal = Number($('#set-gamma-val').value) || 1.0;
+  const bVal = Math.round(Number($('#set-gamma-bright').value) || 0);
+  const kVal = Math.round(Number($('#set-gamma-contrast').value) || 0);
+  const ch = { gamma: gVal, brightness: bVal, contrast: kVal };
+  const patch = {
+    enabled: true,
+    monitor: ($('#set-gamma-monitor') && $('#set-gamma-monitor').value) || 'primary',
+    syncRgb: sync,
+    persist: !!persist,
+  };
+  if (sync) {
+    patch.gamma = ch.gamma;
+    patch.brightness = ch.brightness;
+    patch.contrast = ch.contrast;
+    patch.r = { ...ch };
+    patch.g = { ...ch };
+    patch.b = { ...ch };
+  } else {
+    patch.r = { ...(cur.r || ch) };
+    patch.g = { ...(cur.g || ch) };
+    patch.b = { ...(cur.b || ch) };
+    patch[gammaEditCh] = { ...ch };
+  }
+  return patch;
+}
+
+function scheduleGammaApply(patch) {
+  gammaPendingPatch = patch;
+  if (patch.persist) {
+    if (gammaThrottleTimer) { clearTimeout(gammaThrottleTimer); gammaThrottleTimer = null; }
+    const p = gammaPendingPatch;
+    gammaPendingPatch = null;
+    api.gammaApply(p).then((res) => { if (res) renderGammaSnapshot(res); }).catch(() => {});
+    return;
+  }
+  if (gammaThrottleTimer) return;
+  gammaThrottleTimer = setTimeout(() => {
+    gammaThrottleTimer = null;
+    const p = gammaPendingPatch;
+    gammaPendingPatch = null;
+    if (p) api.gammaApply(p).then((res) => { if (res) renderGammaSnapshot(res); }).catch(() => {});
+  }, 30);
+}
+
+async function selectGammaPreset(id) {
+  if (!gammaSnap || !gammaSnap.config) return;
+  const p = (gammaSnap.config.presets || [])[id];
+  if (!p) return;
+  const isNeutral = p.syncRgb !== false && Math.abs(p.gamma - 1.0) < 0.005 && p.brightness === 0 && p.contrast === 0;
+  const res = await api.gammaApply({
+    enabled: !isNeutral,
+    activePreset: id,
+    syncRgb: p.syncRgb !== false,
+    gamma: p.gamma,
+    brightness: p.brightness,
+    contrast: p.contrast,
+    r: { ...(p.r || p) },
+    g: { ...(p.g || p) },
+    b: { ...(p.b || p) },
+    persist: true,
+  });
+  if (res) {
+    renderGammaSnapshot(res);
+    if (res.ok) setGammaHint(isNeutral ? '已还原默认画面' : `已应用预设「${p.name}」`, 'room-hint ok');
+  }
+}
+
+async function commitGammaHotkeys(patch) {
+  if (!api || !api.gammaSetHotkeys) return;
+  const res = await api.gammaSetHotkeys(patch);
+  if (res) {
+    renderGammaSnapshot(res);
+    const hk = res.hotkeys || {};
+    const anyErr = (hk.toggle && !hk.toggle.ok) || (hk.cycle && !hk.cycle.ok)
+      || Object.values(hk.presets || {}).some((st) => st && !st.ok);
+    if (!anyErr && !res.error) setGammaHint('滤镜快捷键已生效', 'room-hint ok');
+  }
+}
+
+if ($('#set-gamma-card')) {
+  $('#set-gamma-enabled').addEventListener('change', async () => {
+    const on = $('#set-gamma-enabled').checked;
+    const res = await api.gammaApply({ enabled: on, persist: true });
+    if (res) {
+      renderGammaSnapshot(res);
+      if (res.ok) setGammaHint(on ? '画面滤镜已开启' : '已还原原始画面', 'room-hint ok');
+    }
+  });
+
+  $('#set-gamma-monitor').addEventListener('change', async () => {
+    const res = await api.gammaApply({ monitor: $('#set-gamma-monitor').value, persist: true });
+    if (res) renderGammaSnapshot(res);
+  });
+
+  $('#set-gamma-sync-rgb').addEventListener('change', async () => {
+    const sync = $('#set-gamma-sync-rgb').checked;
+    $('#gamma-ch-tabs').hidden = sync;
+    const cur = (gammaSnap && gammaSnap.config) || {};
+    if (!sync && cur) {
+      renderGammaSlidersFromConfig({ ...cur, syncRgb: false });
+    }
+    const res = await api.gammaApply(buildGammaSliderPatch(true));
+    if (res) renderGammaSnapshot(res);
+  });
+
+  for (const btn of document.querySelectorAll('#gamma-ch-tabs [data-gamma-ch]')) {
+    btn.addEventListener('click', () => {
+      gammaEditCh = btn.dataset.gammaCh;
+      for (const b of document.querySelectorAll('#gamma-ch-tabs [data-gamma-ch]')) {
+        b.classList.toggle('active', b === btn);
+      }
+      if (gammaSnap && gammaSnap.config) renderGammaSlidersFromConfig(gammaSnap.config);
+    });
+  }
+
+  for (const id of ['#set-gamma-val', '#set-gamma-bright', '#set-gamma-contrast']) {
+    const el = $(id);
+    el.addEventListener('input', () => {
+      if (id === '#set-gamma-val') $('#val-gamma-val').textContent = (Number(el.value) || 1).toFixed(2);
+      if (id === '#set-gamma-bright') $('#val-gamma-bright').textContent = fmtSigned(el.value);
+      if (id === '#set-gamma-contrast') $('#val-gamma-contrast').textContent = fmtSigned(el.value);
+      if ($('#set-gamma-enabled')) $('#set-gamma-enabled').checked = true;
+      scheduleGammaApply(buildGammaSliderPatch(false));
+    });
+    el.addEventListener('change', () => {
+      scheduleGammaApply(buildGammaSliderPatch(true));
+    });
+  }
+
+  $('#gamma-save-preset').addEventListener('click', async () => {
+    if (!gammaSnap || !gammaSnap.config) return;
+    const c = gammaSnap.config;
+    const idx = c.activePreset || 0;
+    const p = buildGammaSliderPatch(true);
+    const nextPresets = c.presets.map((pr) => {
+      if (pr.id !== idx) return pr;
+      return {
+        ...pr,
+        syncRgb: p.syncRgb,
+        gamma: p.syncRgb ? p.gamma : p.r.gamma,
+        brightness: p.syncRgb ? p.brightness : p.r.brightness,
+        contrast: p.syncRgb ? p.contrast : p.r.contrast,
+        r: { ...p.r },
+        g: { ...p.g },
+        b: { ...p.b },
+      };
+    });
+    const res = await api.gammaApply({ ...p, presets: nextPresets, persist: true });
+    if (res) {
+      renderGammaSnapshot(res);
+      const name = (nextPresets[idx] && nextPresets[idx].name) || '当前预设';
+      if (res.ok) setGammaHint(`已保存参数到「${name}」`, 'room-hint ok');
+    }
+  });
+
+  $('#gamma-reset').addEventListener('click', async () => {
+    const res = await api.gammaReset();
+    if (res) {
+      renderGammaSnapshot(res);
+      if (res.ok) setGammaHint('已重置并还原原始屏幕色彩', 'room-hint ok');
+    }
+  });
+
+  wireAccelCapture('#set-gamma-toggle-cap', '#set-gamma-toggle-hk', (accel) => commitGammaHotkeys({ toggleHotkey: accel }));
+  wireAccelCapture('#set-gamma-cycle-cap', '#set-gamma-cycle-hk', (accel) => commitGammaHotkeys({ cycleHotkey: accel }));
+  wireAccelCapture('#set-gamma-preset-cap', '#set-gamma-preset-hk', (accel) => {
+    const id = (gammaSnap && gammaSnap.config) ? gammaSnap.config.activePreset : 0;
+    commitGammaHotkeys({ presetHotkeys: { [id]: accel } });
+  });
+
+  $('#set-gamma-toggle-hk').addEventListener('change', () => commitGammaHotkeys({ toggleHotkey: $('#set-gamma-toggle-hk').value }));
+  $('#set-gamma-cycle-hk').addEventListener('change', () => commitGammaHotkeys({ cycleHotkey: $('#set-gamma-cycle-hk').value }));
+  $('#set-gamma-preset-hk').addEventListener('change', () => {
+    const id = (gammaSnap && gammaSnap.config) ? gammaSnap.config.activePreset : 0;
+    commitGammaHotkeys({ presetHotkeys: { [id]: $('#set-gamma-preset-hk').value } });
+  });
+
+  $('#set-gamma-toggle-clr').addEventListener('click', () => {
+    $('#set-gamma-toggle-hk').value = '';
+    commitGammaHotkeys({ toggleHotkey: '' });
+  });
+  $('#set-gamma-cycle-clr').addEventListener('click', () => {
+    $('#set-gamma-cycle-hk').value = '';
+    commitGammaHotkeys({ cycleHotkey: '' });
+  });
+  $('#set-gamma-preset-clr').addEventListener('click', () => {
+    $('#set-gamma-preset-hk').value = '';
+    const id = (gammaSnap && gammaSnap.config) ? gammaSnap.config.activePreset : 0;
+    commitGammaHotkeys({ presetHotkeys: { [id]: '' } });
+  });
+
+  for (const inp of document.querySelectorAll('#set-gamma-card input[type=text]')) {
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); inp.blur(); }
+    });
+  }
+}
 
 // ---------------------------------------------------------------------------
 // 房间（联机）

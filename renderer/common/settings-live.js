@@ -112,6 +112,17 @@ export const LIVE_ACTIONS = [
   // 开关本身写的是 quest.ui.logSync（任务栏那份的同一份状态），不是 settings 里的字段，
   // 所以只能登记成 action，不能进 LIVE_FIELDS。
   '#set-log-sync', '#set-log-refresh', '#set-log-prestige',
+  // 双引擎识物独立开关 + AI 识物接口（OpenAI 兼容）卡片控件（在 map.js 中由专用 IPC 接线）
+  '#set-ocr-local', '#set-ocr-ai',
+  '#set-ocr-api-url', '#set-ocr-api-key', '#ocr-api-key-toggle',
+  '#set-ocr-api-model', '#set-ocr-api-timeout', '#set-ocr-api-proxy', '#set-ocr-api-extra',
+  '#ocr-api-save', '#ocr-api-test',
+  // 画面滤镜（Gamma Panel）卡片控件（在 map.js 中由 gamma:* IPC 实时接线）
+  '#set-gamma-enabled', '#set-gamma-monitor', '#gamma-save-preset', '#gamma-reset',
+  '#set-gamma-sync-rgb', '#set-gamma-val', '#set-gamma-bright', '#set-gamma-contrast',
+  '#set-gamma-toggle-hk', '#set-gamma-toggle-cap', '#set-gamma-toggle-clr',
+  '#set-gamma-cycle-hk', '#set-gamma-cycle-cap', '#set-gamma-cycle-clr',
+  '#set-gamma-preset-hk', '#set-gamma-preset-cap', '#set-gamma-preset-clr',
 ];
 
 /** 一个控件该在哪个事件上即时生效 */

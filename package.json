@@ -103,8 +103,16 @@
         "to": "paddle_ocr"
       },
       {
+        "from": "ocr-helper/out/openai_ocr.exe",
+        "to": "paddle_ocr/openai_ocr.exe"
+      },
+      {
         "from": "ocr-helper/models",
         "to": "paddle_ocr_models"
+      },
+      {
+        "from": "tools/out/gamma_helper.exe",
+        "to": "gamma_helper.exe"
       },
       {
         "from": "updater/out/aquamap-updater.exe",

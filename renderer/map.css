@@ -69,12 +69,12 @@ body {
 
 .controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex: 1 1 auto; justify-content: flex-end; min-width: 0; }
 .controls label { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 12px; }
-select, input[type=text] {
+select, input[type=text], input[type=password], input[type=number] {
   background: var(--panel2); color: var(--text);
   border: 1px solid var(--line); border-radius: 6px;
   padding: 4px 7px; font-size: 12px; outline: none;
 }
-select:focus, input[type=text]:focus { border-color: var(--accent); }
+select:focus, input[type=text]:focus, input[type=password]:focus, input[type=number]:focus { border-color: var(--accent); }
 button {
   background: var(--panel2); color: var(--text);
   border: 1px solid var(--line); border-radius: 6px;
@@ -505,7 +505,20 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
   flex: 0 0 auto; min-width: 34px; text-align: right;
   color: var(--accent); font: 600 11px/1 ui-monospace, Consolas, monospace;
 }
-.settings-form input[type=text] { width: 100%; margin-top: 4px; }
+.settings-form input[type=text], .settings-form input[type=password], .settings-form input[type=number] { width: 100%; margin-top: 4px; }
+.ocr-api-key-wrap { display: flex; gap: 6px; align-items: center; margin-top: 4px; }
+.ocr-api-key-wrap input { margin-top: 0 !important; flex: 1 1 auto; min-width: 0; }
+.ocr-api-presets { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 8px; }
+.ocr-api-presets button { font-size: 11px; padding: 2px 8px; }
+.gamma-presets, .gamma-ch-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 8px; }
+.gamma-presets button, .gamma-ch-tabs button { font-size: 11px; padding: 3px 9px; }
+.gamma-presets button.active, .gamma-ch-tabs button.active { background: #0e2a30; border-color: var(--accent); color: var(--accent); }
+.gamma-slider-row { display: flex; align-items: center; gap: 8px; margin: 5px 0; font-size: 12px; color: var(--muted); }
+.gamma-slider-row > span { flex: 0 0 76px; }
+.gamma-slider-row input[type=range] { flex: 1 1 auto; }
+.gamma-hk-row { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+.gamma-hk-row input[type=text] { flex: 1 1 auto; width: auto !important; margin-top: 0 !important; min-width: 90px; }
+.gamma-hk-row button { font-size: 11px; padding: 3px 8px; }
 .settings-form input[type=checkbox] { accent-color: var(--accent); }
 .settings-form .hint { font-size: 11px; color: var(--muted); line-height: 1.5; margin: -2px 0 8px; }
 /* ---- 更新（用户 2026-12-01）----

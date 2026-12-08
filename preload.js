@@ -168,4 +168,13 @@ contextBridge.exposeInMainWorld('api', {
   serverStatus: () => ipcRenderer.invoke('server:status'),
   serverStart: (opts) => ipcRenderer.invoke('server:start', opts),
   serverStop: () => ipcRenderer.invoke('server:stop'),
+  // AI 识物接口（OpenAI 兼容配置读写与测试）
+  getOcrApiConfig: () => ipcRenderer.invoke('ocr-api:get'),
+  saveOcrApiConfig: (patch) => ipcRenderer.invoke('ocr-api:save', patch),
+  testOcrApiConfig: (patch) => ipcRenderer.invoke('ocr-api:test', patch),
+  // 画面滤镜（Gamma Panel）
+  gammaGet: () => ipcRenderer.invoke('gamma:get'),
+  gammaApply: (patch) => ipcRenderer.invoke('gamma:apply', patch),
+  gammaReset: () => ipcRenderer.invoke('gamma:reset'),
+  gammaSetHotkeys: (patch) => ipcRenderer.invoke('gamma:hotkeys', patch),
 });
