@@ -102,6 +102,23 @@ jobs:
           ls -lh updater/out/
           test -f updater/out/aquamap-updater.exe
 
+      # 轻量原生辅助程序：OpenAI 兼容视觉 OCR（openai_ocr.exe）与 Gamma Panel 滤镜（gamma_helper.exe）
+      # 直接用 Windows 自带 .NET Framework csc.exe 编译，零外部依赖，体积各 ~15-25KB。
+      - name: Build lightweight helpers (openai_ocr.exe & gamma_helper.exe)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          New-Item -ItemType Directory -Force -Path 'ocr-helper\out', 'tools\out' | Out-Null
+          & $csc /nologo /utf8output /optimize+ /target:exe /out:'ocr-helper\out\openai_ocr.exe' `
+            /r:System.Drawing.dll /r:System.Net.Http.dll /r:System.Web.Extensions.dll `
+            'ocr-helper\openai_ocr.cs'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $csc /nologo /utf8output /optimize+ /target:exe /out:'tools\out\gamma_helper.exe' `
+            /r:System.Web.Extensions.dll 'tools\gamma_helper.cs'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-Item 'ocr-helper\out\openai_ocr.exe', 'tools\out\gamma_helper.exe' | Format-Table Name, Length
+
       # ── OCR 运行时 ────────────────────────────────────────────────────────
       # 为什么要在这里重建：ocr-helper/dist/paddle_ocr 是 950MB 的 PyInstaller 产物，
       # 其中 libpaddle.pyd 单文件 128MB，超过 GitHub 单文件 100MB 上限，进不了 git。

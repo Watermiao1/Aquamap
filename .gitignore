@@ -54,10 +54,12 @@ ocr-helper/*
 !ocr-helper/paddle_ocr.py
 !ocr-helper/paddle_ocr.spec
 !ocr-helper/requirements-build.txt
+!ocr-helper/openai_ocr.cs
 !ocr-helper/Program.cs
 !ocr-helper/ocr-helper.csproj
 !ocr-helper/nuget.config
 !ocr-helper/models/
+tools/out/
 
 # 顶层遗留的 PyInstaller 产物目录。这两个不在 ocr-helper/ 里，是历次折腾
 # 留在仓库根目录的：paddle_ocr/ 950MB、build-paddle2/ 122MB。

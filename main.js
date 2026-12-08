@@ -1069,6 +1069,45 @@ function paddleOcrBin() {
   try { if (fs.existsSync(PADDLE_OCR_EXE)) return PADDLE_OCR_EXE; } catch {}
   return '';
 }
+const OPENAI_OCR_EXE = app.isPackaged
+  ? path.join(RES_DIR, 'paddle_ocr', 'openai_ocr.exe')
+  : path.join(REPO_ROOT, 'ocr-helper', 'out', 'openai_ocr.exe');
+const GAMMA_HELPER_EXE = app.isPackaged
+  ? path.join(RES_DIR, 'gamma_helper.exe')
+  : path.join(REPO_ROOT, 'tools', 'out', 'gamma_helper.exe');
+const {
+  defaultOcrApiConfig,
+  isOcrApiConfigured,
+  mergeOcrApiConfig,
+} = require('./src/ocr-api-config');
+const {
+  clampGammaChannel,
+  isNeutralGamma,
+  normalizeGammaConfig,
+} = require('./src/gamma-config');
+function currentOcrEngine() {
+  return (settings && settings.ocrEngine === 'openai') ? 'openai' : 'local';
+}
+function openaiOcrBin() {
+  const cands = [
+    OPENAI_OCR_EXE,
+    path.join(RES_DIR, 'paddle_ocr', 'openai_ocr.exe'),
+  ];
+  for (const p of cands) {
+    try { if (fs.existsSync(p)) return p; } catch {}
+  }
+  return '';
+}
+function gammaHelperBin() {
+  const cands = [
+    GAMMA_HELPER_EXE,
+    path.join(RES_DIR, 'gamma_helper.exe'),
+  ];
+  for (const p of cands) {
+    try { if (fs.existsSync(p)) return p; } catch {}
+  }
+  return '';
+}
 const PADDLE_OCR_SCRIPT = path.join(REPO_ROOT, 'ocr-helper', 'paddle_ocr.py');
 // 模型缓存不能落在用户目录：中文用户名会让 Paddle 的 C++ Config 打不开模型 JSON。
 // 这里统一改到 %ProgramData%\AquaMap\paddlex（纯 ASCII），详见 src/paddle-cache.js。
@@ -1093,8 +1132,10 @@ const PADDLE_OCR_MODELS = app.isPackaged
 // ---- PaddleOCR 常驻服务管理 ----
 // 策略：启动时探测 Python 解释器 + paddleocr，可用就 spawn 常驻进程（模型只加载一次），
 // 之后每次识别走 stdin/stdout，毫秒级出结果。不可用就**明确报错**，不再降级到别的引擎。
-let paddleProc = null;       // 常驻 Python 进程
-let paddleReady = false;     // 模型是否加载完（"ready" 已打印）
+let paddleProc = null;       // 常驻识物进程（本地 PaddleOCR 或 OpenAI 视觉接口）
+let paddleReady = false;     // 模型/服务是否加载完（"ready" 已打印）
+let paddleRunningEngine = null; // 当前正在运行的识物引擎：'local' | 'openai' | null
+let paddleSpawnSeq = 0;      // 快速切换引擎防竞态序号
 let paddleInitTried = false; // 是否已尝试初始化（避免每次都重复探测）
 let paddleInitPromise = null;
 let paddleQueue = [];        // 排队等模型加载完的识别请求 {resolve}
@@ -1216,16 +1257,23 @@ async function cleanOcrTmpLeftovers() {
  * 停掉常驻 PaddleOCR（用户 2026-11-26：识物开关必须**立即**生效，
  * 不能等下次重启 —— 关了还在后台占约 300MB 内存，那开关等于没用）。
  */
-function stopPaddleOcr() {
+function stopPaddleOcr(reason = '识物已关闭') {
   try {
-    if (paddleProc) { try { paddleProc.kill(); } catch {} paddleProc = null; }
+    paddleSpawnSeq += 1;
+    const old = paddleProc;
+    paddleProc = null;
     paddleReady = false;
-    paddleInitPromise = null;   // 清掉 promise，允许再次开启时重新启动
-    appLog('[ocr] 识物已关闭：常驻识别服务已停止');
+    paddleRunningEngine = null;
+    paddleInitPromise = null;   // 清掉 promise，允许再次开启或切换引擎时重新启动
+    if (old) {
+      try { old.stdin.write('quit\n'); } catch {}
+      try { old.kill(); } catch {}
+    }
+    appLog(`[ocr] ${reason}：常驻识别服务已停止`);
   } catch (e) { appLog('[ocr] 停止失败：' + ((e && e.message) || e)); }
 }
 
-/** 启动常驻 PaddleOCR 进程并等待模型加载完 */
+/** 启动常驻识物进程（本地 PaddleOCR 或 OpenAI 兼容视觉接口）并等待就绪 */
 function initPaddleOcr() {
   // 识物关掉了就不启动（用户 2026-11-26 功能开关）：
   // 省约 300MB 内存。
@@ -1233,67 +1281,87 @@ function initPaddleOcr() {
   if (settings && settings.ocrEnabled === false) {
     return Promise.reject(new Error('识物已关闭（设置 → 功能开关 → 识物）'));
   }
+  const engine = currentOcrEngine();
+  if (paddleProc && paddleReady && paddleRunningEngine === engine) {
+    return Promise.resolve(true);
+  }
+  if (paddleProc && paddleRunningEngine && paddleRunningEngine !== engine) {
+    stopPaddleOcr(`切换识物引擎 ${paddleRunningEngine} -> ${engine}`);
+  }
   if (paddleInitPromise) return paddleInitPromise;
+  const mySeq = ++paddleSpawnSeq;
   paddleInitPromise = (async () => {
     try {
       const { spawn } = require('child_process');
 
-      // 决定用哪个后端：打包 exe > 系统 Python + 源码脚本 > 无
+      // 决定用哪个后端：AI 视觉接口（openai_ocr.exe）或本地 PaddleOCR（打包 exe > 系统 Python）
       let cmd = null, args = null, label = '';
-      const bin = paddleOcrBin();
-      if (bin) {
-        cmd = bin; args = []; label = bin === PADDLE_OCR_ONEDIR ? '打包 exe（onedir）' : '打包 exe（onefile）';
+      if (engine === 'openai') {
+        const aiBin = openaiOcrBin();
+        if (!aiBin) {
+          appLog('OCR 不可用：缺少 OpenAI 视觉接口程序 openai_ocr.exe');
+          return false;
+        }
+        cmd = aiBin; args = []; label = 'OpenAI 视觉接口';
       } else {
-        const py = await findPython();
-        if (py && (await pythonHasPaddle(py))) {
-          cmd = py; args = [PADDLE_OCR_SCRIPT]; label = '系统 Python';
-        } else if (py) {
-          appLog('OCR 不可用：Python 环境缺 paddleocr（装一个，或用打包版）'); return false;
+        const bin = paddleOcrBin();
+        if (bin) {
+          cmd = bin; args = []; label = bin === PADDLE_OCR_ONEDIR ? '打包 exe（onedir）' : '打包 exe（onefile）';
         } else {
-          appLog('OCR 不可用：未找到 Python 3.8+（装一个，或用打包版）'); return false;
+          const py = await findPython();
+          if (py && (await pythonHasPaddle(py))) {
+            cmd = py; args = [PADDLE_OCR_SCRIPT]; label = '系统 Python';
+          } else if (py) {
+            appLog('OCR 不可用：Python 环境缺 paddleocr（装一个，或用打包版）'); return false;
+          } else {
+            appLog('OCR 不可用：未找到 Python 3.8+（装一个，或用打包版）'); return false;
+          }
         }
       }
 
-      // 模型缓存必须是纯 ASCII、且不能落在 C:\Users\<用户名> 下：
-      // Paddle Inference 的 C++ Config 打不开非 ASCII 路径，中文用户名会直接报
-      // `json.exception.parse_error.101 ... empty input`。
-      const paddleCacheDir = pickPaddleCacheDir();
-      if (!paddleCacheDir) {
-        appLog('OCR 不可用：无法创建 ASCII 模型缓存目录（%ProgramData%\\AquaMap\\paddlex）');
-        return false;
+      let childEnv = { ...process.env };
+      let cacheInfo = '';
+      if (engine === 'openai') {
+        childEnv.AQUAMAP_OCR_CONFIG = ocrApiConfigFile();
+      } else {
+        // 模型缓存必须是纯 ASCII、且不能落在 C:\Users\<用户名> 下：
+        // Paddle Inference 的 C++ Config 打不开非 ASCII 路径，中文用户名会直接报
+        // `json.exception.parse_error.101 ... empty input`。
+        const paddleCacheDir = pickPaddleCacheDir();
+        if (!paddleCacheDir) {
+          appLog('OCR 不可用：无法创建 ASCII 模型缓存目录（%ProgramData%\\AquaMap\\paddlex）');
+          return false;
+        }
+        // 给子进程单独指一个 TMP：PyInstaller onefile 会解到 TMP 下的 _MEIxxxxx，
+        // 这样解包残留全落在我们自己的目录里，清的时候绝不会碰到别人的临时文件。
+        try { fs.mkdirSync(OCR_TMP_DIR, { recursive: true }); } catch {}
+        // 先把内置模型铺进缓存，再启动 —— 否则没有缓存的机器会去下载模型（见 PADDLE_OCR_MODELS 注释）
+        seedPaddleModels(paddleCacheDir, PADDLE_OCR_MODELS, { log: appLog });
+        childEnv = {
+          ...process.env,
+          PADDLE_PDX_CACHE_HOME: paddleCacheDir,
+          // 关掉「先探测模型站点连通性」那一步：它本身是一次网络请求，
+          // 在没外网的机器上会卡住（就是用户报的「一直在加载」）。
+          // 模型已经内置，本来也不需要下载。
+          PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK: 'True',
+          TMP: OCR_TMP_DIR, TEMP: OCR_TMP_DIR, TMPDIR: OCR_TMP_DIR,
+        };
+        cacheInfo = '，缓存 ' + paddleCacheDir;
       }
-      // 给子进程单独指一个 TMP：PyInstaller onefile 会解到 TMP 下的 _MEIxxxxx，
-      // 这样解包残留全落在我们自己的目录里，清的时候绝不会碰到别人的临时文件。
-      try { fs.mkdirSync(OCR_TMP_DIR, { recursive: true }); } catch {}
-      // 先把内置模型铺进缓存，再启动 —— 否则没有缓存的机器会去下载模型（见 PADDLE_OCR_MODELS 注释）
-      seedPaddleModels(paddleCacheDir, PADDLE_OCR_MODELS, { log: appLog });
-      const childEnv = {
-        ...process.env,
-        PADDLE_PDX_CACHE_HOME: paddleCacheDir,
-        // 关掉「先探测模型站点连通性」那一步：它本身是一次网络请求，
-        // 在没外网的机器上会卡住（就是用户报的「一直在加载」）。
-        // 模型已经内置，本来也不需要下载。
-        PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK: 'True',
-        TMP: OCR_TMP_DIR, TEMP: OCR_TMP_DIR, TMPDIR: OCR_TMP_DIR,
-      };
       const proc = spawn(cmd, args, {
         windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: childEnv,
       });
-      proc.on('error', () => { paddleReady = false; });
-      // 进程退出（崩溃 / 用户 quit）：把初始化状态一起清掉，
-      // 否则 initPaddleOcr 会拿着已 resolve 的旧 promise 直接返回，永远拉不起来。
+      proc.on('error', () => { if (paddleProc === proc) paddleReady = false; });
+      // 进程退出（崩溃 / 用户 quit / 切换引擎）：只清自己，不误清已启动的新引擎进程。
       proc.on('exit', () => {
-        paddleProc = null;
-        paddleReady = false;
-        paddleInitPromise = null;
-        // 被 kill 掉的话 bootloader 来不及删自己解出来的目录（一次 880MB），
-        // 等它退干净再扫一遍我们的临时目录。
-        setTimeout(cleanOcrTmpLeftovers, 3000);
+        if (paddleProc === proc) {
+          paddleProc = null;
+          paddleReady = false;
+          paddleRunningEngine = null;
+          paddleInitPromise = null;
+        }
+        if (engine === 'local') setTimeout(cleanOcrTmpLeftovers, 3000);
       });
-      // 等 "ready"（模型加载完成）/ 模型加载失败 / 进程退出 / 超时 —— 四个出口都要有。
-      // 以前只等 ready：助手打印 `MODEL_LOAD_FAIL: ...` 后退出，这边照样白等满 60 秒，
-      // 用户看到的就是「OCR 一直在加载」；而且真正的原因（模型没下全、DLL 没起来、
-      // 解包不完整）被那句笼统的超时提示吞掉了，日志里一点线索都没有（用户 2026-11-21 报的）。
       const tail = [];   // 最近几段 stderr，失败时写进日志
       let settled = false;
       const tailText = () => tail.join('').slice(-600).replace(/\s+/g, ' ').trim();
@@ -1319,6 +1387,10 @@ function initPaddleOcr() {
         proc.on('error', (e) => done({ ok: false, why: '进程启动失败：' + ((e && e.message) || e) }));
         proc.on('exit', (code) => done({ ok: false, why: `进程提前退出（code=${code}）` }));
       });
+      if (mySeq !== paddleSpawnSeq || (settings && settings.ocrEnabled === false)) {
+        try { proc.kill(); } catch {}
+        return false;
+      }
       if (!wait.ok) {
         const detail = tailText();
         appLog(`OCR 不可用：PaddleOCR 模型加载超时/失败（${wait.why}${detail ? '｜' + detail.slice(0, 300) : ''}）（2 分钟后自动重试）`);
@@ -1327,7 +1399,8 @@ function initPaddleOcr() {
       }
       paddleProc = proc;
       paddleReady = true;
-      appLog('PaddleOCR：常驻识别服务就绪（CPU，' + label + '，缓存 ' + paddleCacheDir + '）');
+      paddleRunningEngine = engine;
+      appLog('PaddleOCR：常驻识别服务就绪（' + label + cacheInfo + '）');
       return true;
     } catch (e) {
       appLog('PaddleOCR：初始化异常 ' + (e && e.message));
@@ -1335,7 +1408,7 @@ function initPaddleOcr() {
     } finally {
       paddleInitTried = true;
       // 失败就放开重试：清掉缓存的 promise，并定一个 2 分钟后的重试时间点
-      if (!paddleReady) {
+      if (mySeq === paddleSpawnSeq && !paddleReady) {
         paddleInitPromise = null;
         paddleRetryAt = Date.now() + PADDLE_RETRY_MS;
       }
@@ -3036,6 +3109,8 @@ function loadSettings() {
     // ocrEnabled 关掉后：不初始化 PaddleOCR 常驻服务、F3 查价不工作、资料库后台刷新也停
     // （省约 300MB 内存）。
     ocrEnabled: true,
+    // 识物引擎：默认 'local'（离线优先，不默认发外网请求）；切到 'openai' 时使用 OpenAI 兼容视觉接口
+    ocrEngine: 'local',
     // 软件缩放倍率（用户 2026-11-26）：1 = 100%。只缩放主窗口，小地图不受影响
     uiScale: 1,
     // 开始匹配自动打开地图、一局结束自动最小化（默认关：会动窗口，交给用户自己决定）
@@ -7271,6 +7346,304 @@ function scheduleUpdateCheck() {
   }, 8000);
 }
 
+// ===========================================================================
+//  OpenAI 兼容视觉 OCR 配置（存用户数据目录，不污染安装目录，异步落盘）
+// ===========================================================================
+function ocrApiConfigFile() {
+  return path.join(USER_DATA_DIR, 'openai-ocr.json');
+}
+
+async function readOcrApiConfigAsync() {
+  const base = defaultOcrApiConfig();
+  try {
+    const raw = await fs.promises.readFile(ocrApiConfigFile(), 'utf8');
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') Object.assign(base, parsed);
+  } catch (e) {
+    if (!e || e.code !== 'ENOENT') {
+      appLog('[ocr-api] 读取配置失败：' + ((e && e.message) || e));
+    }
+  }
+  return base;
+}
+
+async function writeOcrApiConfigAsync(patch) {
+  const cur = await readOcrApiConfigAsync();
+  const next = mergeOcrApiConfig(cur, patch);
+  const file = ocrApiConfigFile();
+  await fs.promises.mkdir(path.dirname(file), { recursive: true });
+  const tmp = file + '.tmp';
+  await fs.promises.writeFile(tmp, JSON.stringify(next, null, 2) + '\n', 'utf8');
+  await fs.promises.rename(tmp, file);
+  return next;
+}
+
+// ===========================================================================
+//  画面滤镜（Gamma Panel 硬件伽马/亮度/对比度调节 + 自定义全局快捷键）
+// ===========================================================================
+let gammaProc = null;
+let gammaInitPromise = null;
+let gammaMonitors = [];
+let gammaChain = Promise.resolve();
+let gammaRegisteredAccels = [];
+let gammaHotkeyStatus = { toggle: null, cycle: null, presets: {} };
+let gammaLastError = '';
+
+function ensureGammaConfig() {
+  return normalizeGammaConfig(settings && settings.gamma);
+}
+
+function getGammaStateSnapshot() {
+  return {
+    config: ensureGammaConfig(),
+    monitors: gammaMonitors,
+    hotkeys: gammaHotkeyStatus,
+    error: gammaLastError,
+  };
+}
+
+function ensureGammaHelper() {
+  if (gammaProc && !gammaProc.killed) return Promise.resolve(true);
+  if (gammaInitPromise) return gammaInitPromise;
+  gammaInitPromise = new Promise((resolve) => {
+    try {
+      const bin = gammaHelperBin();
+      if (!bin) {
+        gammaLastError = '缺少画面滤镜程序 gamma_helper.exe';
+        resolve(false);
+        return;
+      }
+      const { spawn } = require('child_process');
+      const proc = spawn(bin, [], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+      let buf = '';
+      let settled = false;
+      const done = (ok) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (!ok) {
+          gammaInitPromise = null;
+          try { proc.kill(); } catch {}
+        }
+        resolve(ok);
+      };
+      const timer = setTimeout(() => {
+        gammaLastError = 'gamma_helper 启动超时';
+        done(false);
+      }, 5000);
+      const onData = (chunk) => {
+        buf += chunk.toString('utf8');
+        const nl = buf.indexOf('\n');
+        if (nl < 0) return;
+        const firstLine = buf.slice(0, nl).trim();
+        proc.stdout.off('data', onData);
+        if (firstLine.startsWith('READY')) {
+          try {
+            const jsonStr = firstLine.slice(5).trim();
+            if (jsonStr) gammaMonitors = JSON.parse(jsonStr);
+          } catch {}
+          gammaProc = proc;
+          gammaLastError = '';
+          done(true);
+        } else {
+          gammaLastError = firstLine || 'gamma_helper 未就绪';
+          done(false);
+        }
+      };
+      proc.stdout.on('data', onData);
+      proc.on('error', (e) => {
+        gammaLastError = (e && e.message) || String(e);
+        done(false);
+      });
+      proc.on('exit', () => {
+        if (gammaProc === proc) gammaProc = null;
+        gammaInitPromise = null;
+      });
+    } catch (e) {
+      gammaLastError = (e && e.message) || String(e);
+      gammaInitPromise = null;
+      resolve(false);
+    }
+  });
+  return gammaInitPromise;
+}
+
+function gammaSendNow(cmd) {
+  return new Promise(async (resolve) => {
+    const ok = await ensureGammaHelper();
+    if (!ok || !gammaProc) {
+      resolve({ ok: false, error: gammaLastError || '滤镜服务未就绪' });
+      return;
+    }
+    const p = gammaProc;
+    let out = '';
+    let settled = false;
+    const finish = (res) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      p.stdout.off('data', onData);
+      p.off('close', onClose);
+      resolve(res);
+    };
+    const onData = (c) => {
+      out += c.toString('utf8');
+      const nl = out.indexOf('\n');
+      if (nl < 0) return;
+      const line = out.slice(0, nl).trim();
+      if (line.startsWith('OK')) {
+        gammaLastError = '';
+        finish({ ok: true, data: line.slice(2).trim() });
+      } else {
+        const err = line.startsWith('ERR') ? line.slice(3).trim() : (line || '执行失败');
+        gammaLastError = err;
+        finish({ ok: false, error: err });
+      }
+    };
+    const onClose = () => finish({ ok: false, error: '滤镜进程已退出' });
+    const timer = setTimeout(() => finish({ ok: false, error: '滤镜响应超时' }), 3000);
+    p.stdout.on('data', onData);
+    p.once('close', onClose);
+    try {
+      p.stdin.write(cmd + '\n');
+    } catch (e) {
+      finish({ ok: false, error: (e && e.message) || String(e) });
+    }
+  });
+}
+
+function gammaSend(cmd) {
+  const run = () => gammaSendNow(cmd);
+  const p = gammaChain.then(run, run);
+  gammaChain = p.then(() => {}, () => {});
+  return p;
+}
+
+async function applyGammaNow(cfg) {
+  const g = cfg || ensureGammaConfig();
+  let res;
+  if (!g.enabled) {
+    res = gammaProc ? await gammaSend('reset all') : { ok: true };
+  } else {
+    const payload = {
+      monitor: g.monitor,
+      syncRgb: g.syncRgb,
+      gamma: g.gamma,
+      brightness: g.brightness,
+      contrast: g.contrast,
+      r: g.r,
+      g: g.g,
+      b: g.b,
+    };
+    res = await gammaSend('apply ' + JSON.stringify(payload));
+  }
+  broadcast({ gamma: getGammaStateSnapshot() });
+  return res;
+}
+
+function unregisterGammaHotkeys() {
+  for (const acc of gammaRegisteredAccels) {
+    try { globalShortcut.unregister(acc); } catch {}
+  }
+  gammaRegisteredAccels = [];
+}
+
+function registerOneGammaHotkey(rawInput, label, action) {
+  const raw = String(rawInput || '').trim();
+  if (!raw) return { accel: '', ok: true, empty: true, error: null };
+  const norm = normalizeAccelerator(raw);
+  if (!norm) return { accel: raw, ok: false, empty: false, error: '快捷键格式无法识别' };
+
+  const combos = [norm];
+  if (!/shift\+/i.test(norm)) combos.push('Shift+' + norm);
+  let ok = false;
+  let err = null;
+  for (const acc of combos) {
+    if (gammaRegisteredAccels.includes(acc)) { ok = true; continue; }
+    try {
+      if (globalShortcut.register(acc, action)) {
+        gammaRegisteredAccels.push(acc);
+        ok = true;
+      }
+    } catch (e) {
+      err = (e && e.message) || String(e);
+    }
+  }
+  if (!ok) {
+    err = err || '注册失败（可能与其它软件或本软件快捷键冲突）';
+    appLog(`[gamma] ${label}快捷键注册失败：${norm} —— ${err}`);
+  } else {
+    appLog(`[gamma] ${label}快捷键已注册：${norm}`);
+  }
+  return { accel: norm, ok, empty: false, error: ok ? null : err };
+}
+
+async function triggerGammaToggle() {
+  const g = ensureGammaConfig();
+  g.enabled = !g.enabled;
+  settings = { ...settings, gamma: g };
+  scheduleSettingsSave();
+  await applyGammaNow(g);
+}
+
+async function triggerGammaSelectPreset(idx) {
+  const g = ensureGammaConfig();
+  const p = g.presets[idx];
+  if (!p) return;
+  g.activePreset = idx;
+  g.syncRgb = p.syncRgb !== false;
+  g.gamma = p.gamma;
+  g.brightness = p.brightness;
+  g.contrast = p.contrast;
+  g.r = { ...p.r };
+  g.g = { ...p.g };
+  g.b = { ...p.b };
+  g.enabled = !isNeutralGamma(g);
+  settings = { ...settings, gamma: g };
+  scheduleSettingsSave();
+  await applyGammaNow(g);
+}
+
+async function triggerGammaCyclePreset() {
+  const g = ensureGammaConfig();
+  if (!g.presets.length) return;
+  const next = g.enabled ? ((g.activePreset + 1) % g.presets.length) : (g.activePreset || 1) % g.presets.length;
+  await triggerGammaSelectPreset(next);
+}
+
+function registerGammaHotkeys() {
+  unregisterGammaHotkeys();
+  const g = ensureGammaConfig();
+  const status = { toggle: null, cycle: null, presets: {} };
+  status.toggle = registerOneGammaHotkey(g.toggleHotkey, '画面滤镜开关', () => { triggerGammaToggle().catch(() => {}); });
+  status.cycle = registerOneGammaHotkey(g.cycleHotkey, '切换滤镜预设', () => { triggerGammaCyclePreset().catch(() => {}); });
+  for (const p of g.presets) {
+    if (p && p.hotkey) {
+      status.presets[p.id] = registerOneGammaHotkey(p.hotkey, `预设「${p.name}」`, () => { triggerGammaSelectPreset(p.id).catch(() => {}); });
+    }
+  }
+  gammaHotkeyStatus = status;
+  return status;
+}
+
+function initGammaOnBoot() {
+  const g = ensureGammaConfig();
+  settings = { ...settings, gamma: g };
+  registerGammaHotkeys();
+  if (g.enabled) {
+    applyGammaNow(g).catch(() => {});
+  }
+}
+
+function stopGammaHelperOnQuit() {
+  unregisterGammaHotkeys();
+  if (gammaProc) {
+    try { gammaProc.stdin.write('reset all\nquit\n'); } catch {}
+    try { gammaProc.kill(); } catch {}
+    gammaProc = null;
+  }
+}
+
 function setupIpc() {
   // 从查价浮窗点「搜」也要把识别框一起收掉（用户："按下搜按钮并没有让识别框消失啊"）。
   // 主窗口自己的「在资料库中打开」走的是同一条路，浮窗没显示时这里无副作用。
@@ -7346,11 +7719,25 @@ function setupIpc() {
       settings.uiScale = v;
       try { if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.setZoomFactor(v); } catch {}
     }
-    if (patch && Object.prototype.hasOwnProperty.call(patch, 'ocrEnabled')) {
-      const on = patch.ocrEnabled !== false;
-      settings.ocrEnabled = on;   // 先更新：initPaddleOcr 内部会检查这个值，不先改会被自己拦住
-      if (!on) stopPaddleOcr();
-      else initPaddleOcr().catch((e) => appLog('[ocr] 重新启动失败：' + ((e && e.message) || e)));
+    const hasOcrEnabled = patch && Object.prototype.hasOwnProperty.call(patch, 'ocrEnabled');
+    const hasOcrEngine = patch && Object.prototype.hasOwnProperty.call(patch, 'ocrEngine');
+    if (hasOcrEngine) {
+      settings.ocrEngine = patch.ocrEngine === 'openai' ? 'openai' : 'local';
+    }
+    if (hasOcrEnabled) {
+      settings.ocrEnabled = patch.ocrEnabled !== false;
+    }
+    if (hasOcrEnabled || hasOcrEngine) {
+      lastOcrHit = null;
+      if (settings.ocrEnabled === false) {
+        stopPaddleOcr('识物已关闭');
+      } else {
+        const want = currentOcrEngine();
+        if (paddleProc && paddleRunningEngine && paddleRunningEngine !== want) {
+          stopPaddleOcr(`切换引擎至 ${want}`);
+        }
+        initPaddleOcr().catch((e) => appLog('[ocr] 重新启动失败：' + ((e && e.message) || e)));
+      }
     }
     // 大地图常驻（用户 2026-12-01）：**关掉开关时要把藏着的窗口真关掉**。
     // 不然窗口会一直挂在后台占着 ~200MB，用户以为"我明明关了这个选项"。
@@ -7865,6 +8252,142 @@ function setupIpc() {
   ipcMain.handle('update:open-page', () => {
     const url = (update.release && update.release.pageUrl) || UPDATE_PAGE;
     try { shell.openExternal(url); return { ok: true, url }; } catch { return { ok: false }; }
+  });
+
+  // ---- AI 识物接口（OpenAI 兼容配置读写与连通性测试，异步不阻塞主进程）----
+  ipcMain.handle('ocr-api:get', async () => {
+    const cfg = await readOcrApiConfigAsync();
+    return { ok: true, path: ocrApiConfigFile(), configured: isOcrApiConfigured(cfg), config: cfg };
+  });
+  ipcMain.handle('ocr-api:save', async (_e, patch) => {
+    try {
+      const cfg = await writeOcrApiConfigAsync(patch);
+      const configured = isOcrApiConfigured(cfg);
+      if (settings && settings.ocrEnabled !== false && currentOcrEngine() === 'openai' && !paddleReady) {
+        initPaddleOcr().catch((e) => appLog('[ocr-api] 启动失败：' + ((e && e.message) || e)));
+      }
+      appLog(`[ocr-api] 配置已更新：model=${cfg.model}, base_url=${cfg.base_url}`);
+      return { ok: true, path: ocrApiConfigFile(), configured, config: cfg };
+    } catch (e) {
+      return { ok: false, error: (e && e.message) || String(e) };
+    }
+  });
+  ipcMain.handle('ocr-api:test', async (_e, patch) => {
+    try {
+      if (patch && typeof patch === 'object') await writeOcrApiConfigAsync(patch);
+      const bin = openaiOcrBin();
+      if (!bin) return { ok: false, error: '未找到 OpenAI 视觉接口程序 openai_ocr.exe' };
+      const { execFile } = require('child_process');
+      const env = { ...process.env, AQUAMAP_OCR_CONFIG: ocrApiConfigFile() };
+      return await new Promise((resolve) => {
+        execFile(bin, ['--test'], { timeout: 20000, windowsHide: true, encoding: 'utf8', env }, (err, stdout, stderr) => {
+          const out = String(stdout || '').trim();
+          const errText = String(stderr || '').trim();
+          if (!err) {
+            resolve({ ok: true, output: out });
+          } else {
+            const lines = (out || errText || (err && err.message) || '测试失败').split(/\r?\n/).filter(Boolean);
+            const reason = lines.find((l) => /测试失败|失败|error/i.test(l)) || lines[lines.length - 1] || '测试失败';
+            resolve({ ok: false, error: reason, output: out });
+          }
+        });
+      });
+    } catch (e) {
+      return { ok: false, error: (e && e.message) || String(e) };
+    }
+  });
+
+  // ---- 画面滤镜（Gamma Panel）----
+  ipcMain.handle('gamma:get', async () => {
+    if (!gammaMonitors.length) {
+      const r = await gammaSend('monitors');
+      if (r && r.ok && r.data) {
+        try { gammaMonitors = JSON.parse(r.data); } catch {}
+      }
+    }
+    return { ok: true, ...getGammaStateSnapshot() };
+  });
+  ipcMain.handle('gamma:apply', async (_e, patch) => {
+    const cur = ensureGammaConfig();
+    const p = (patch && typeof patch === 'object') ? patch : {};
+    const persist = p.persist !== false;
+    const next = { ...cur };
+    if (typeof p.enabled === 'boolean') next.enabled = p.enabled;
+    if (typeof p.monitor === 'string' && p.monitor.trim()) next.monitor = p.monitor.trim();
+    if (typeof p.syncRgb === 'boolean') next.syncRgb = p.syncRgb;
+    if (Number.isInteger(p.activePreset) && p.activePreset >= 0 && p.activePreset < cur.presets.length) {
+      next.activePreset = p.activePreset;
+    }
+    const baseCh = clampGammaChannel(p, cur);
+    if (p.gamma != null) next.gamma = baseCh.gamma;
+    if (p.brightness != null) next.brightness = baseCh.brightness;
+    if (p.contrast != null) next.contrast = baseCh.contrast;
+    if (p.r) next.r = clampGammaChannel(p.r, cur.r);
+    if (p.g) next.g = clampGammaChannel(p.g, cur.g);
+    if (p.b) next.b = clampGammaChannel(p.b, cur.b);
+    if (Array.isArray(p.presets) && p.presets.length) {
+      next.presets = p.presets.map((pr, idx) => {
+        const old = cur.presets[idx] || cur.presets[0];
+        const ch = clampGammaChannel(pr, old);
+        return {
+          id: idx,
+          name: (pr && typeof pr.name === 'string' && pr.name.trim()) ? pr.name.trim().slice(0, 20) : old.name,
+          hotkey: (pr && typeof pr.hotkey === 'string') ? pr.hotkey.trim() : (old.hotkey || ''),
+          syncRgb: pr && pr.syncRgb !== false,
+          ...ch,
+          r: clampGammaChannel(pr && pr.r, ch),
+          g: clampGammaChannel(pr && pr.g, ch),
+          b: clampGammaChannel(pr && pr.b, ch),
+        };
+      });
+    }
+    settings = { ...settings, gamma: next };
+    if (persist) scheduleSettingsSave();
+    const res = await applyGammaNow(next);
+    return { ...res, ...getGammaStateSnapshot() };
+  });
+  ipcMain.handle('gamma:reset', async () => {
+    const cur = ensureGammaConfig();
+    const neutral = { gamma: 1.0, brightness: 0, contrast: 0 };
+    const next = {
+      ...cur,
+      enabled: false,
+      syncRgb: true,
+      activePreset: 0,
+      ...neutral,
+      r: { ...neutral },
+      g: { ...neutral },
+      b: { ...neutral },
+    };
+    settings = { ...settings, gamma: next };
+    scheduleSettingsSave();
+    const res = await applyGammaNow(next);
+    return { ...res, ...getGammaStateSnapshot() };
+  });
+  ipcMain.handle('gamma:hotkeys', (_e, patch) => {
+    const cur = ensureGammaConfig();
+    const p = (patch && typeof patch === 'object') ? patch : {};
+    const next = { ...cur };
+    if (typeof p.toggleHotkey === 'string') {
+      const t = p.toggleHotkey.trim();
+      next.toggleHotkey = t ? (normalizeAccelerator(t) || t) : '';
+    }
+    if (typeof p.cycleHotkey === 'string') {
+      const c = p.cycleHotkey.trim();
+      next.cycleHotkey = c ? (normalizeAccelerator(c) || c) : '';
+    }
+    if (p.presetHotkeys && typeof p.presetHotkeys === 'object') {
+      next.presets = cur.presets.map((pr) => {
+        if (!Object.prototype.hasOwnProperty.call(p.presetHotkeys, pr.id)) return pr;
+        const raw = String(p.presetHotkeys[pr.id] || '').trim();
+        return { ...pr, hotkey: raw ? (normalizeAccelerator(raw) || raw) : '' };
+      });
+    }
+    settings = { ...settings, gamma: next };
+    scheduleSettingsSave();
+    registerGammaHotkeys();
+    broadcast({ gamma: getGammaStateSnapshot() });
+    return { ok: true, ...getGammaStateSnapshot() };
   });
   // 手动标注：独立文件（不塞进 settings.json），写入做 500ms 防抖
   ipcMain.handle('annotations:get', () => annotations.get());
@@ -9131,6 +9654,8 @@ app.whenReady().then(async () => {
   applyMiniSizeHotkeys();
   // 自动健身宏（默认关，默认 F9 双击）
   applyFitnessMacroHotkey(settings.fitnessMacroHotkey);
+  // 画面滤镜（Gamma Panel）：注册自定义快捷键，若上次已开启则恢复滤镜
+  initGammaOnBoot();
 
   // 后台自动更新资料库/任务数据（延迟 5 秒，超 24h 才联网刷新，不阻塞启动）
   startAutoUpdate();
@@ -9228,6 +9753,7 @@ app.on('before-quit', () => {
   // 留一个 300MB 的 paddle_ocr.exe 在后台是最亏的内存泄漏。
   // （这是它**唯一**会被结束的时机 —— 平时不再有空闲回收，见 paddleProc 那段的说明）
   if (paddleProc) { try { paddleProc.stdin.write('quit\n'); } catch {} try { paddleProc.kill(); } catch {} paddleProc = null; paddleReady = false; }
+  stopGammaHelperOnQuit();
   if (logWatcher) logWatcher.stop();
   if (questLogWatcher) questLogWatcher.stop();
   if (shotWatcher) shotWatcher.stop();
