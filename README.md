@@ -1,185 +1,137 @@
-《逃离塔科夫》的离线地图助手：**局内小地图 + 一键识物 + 日志识别任务**。
+# Aquamap OCR 与房间联机重构分支
 
-[![Build & Release (Windows)](https://github.com/Watermiao1/Aquamap/actions/workflows/build.yml/badge.svg)](https://github.com/Watermiao1/Aquamap/actions/workflows/build.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![爱发电](https://img.shields.io/badge/%E7%88%B1%E5%8F%91%E7%94%B5-Water_miao-ff69b4?logo=ifdian&logoColor=white)](https://ifdian.net/a/Water_miao)
+[![Windows 构建](https://github.com/liusu514/aquamap-ocr-room/actions/workflows/build.yml/badge.svg)](https://github.com/liusu514/aquamap-ocr-room/actions/workflows/build.yml)
 
-> **介绍视频与使用教程**：<https://www.bilibili.com/video/BV1g7sA6REkU>
+这是基于 [Watermiao1/Aquamap](https://github.com/Watermiao1/Aquamap) 的非官方维护分支，重点重构两处体验：**F3 物品查价的 OCR 后续处理**，以及**房间联机的创建、邀请和穿透接入流程**。
 
-> **疑难杂症与希望更新**：https://docs.qq.com/sheet/DSnpQcFdtZ1hiZW9M?tab=BB08J2
+它不是上游官方版本。原始项目更早来自 [NepPure/tarkov-offline-map](https://github.com/NepPure/tarkov-offline-map)；原有版权、MIT 许可和署名继续保留。
 
-基于 [tarkov-offline-map](https://github.com/NepPure/tarkov-offline-map) 二次开发，原作者为NepPure
+## 为什么有这个分支
 
----
+上游已经把日志切图、截图定位、小地图、任务和资料库等离线能力做得很完整。这个分支不重做这些功能，也不更改游戏资源归属，只处理实际使用里仍然容易卡住的两个环节：
 
-## 目录
+| 场景 | 原来的问题 | 本分支的处理 |
+|---|---|---|
+| 悬停物品按 F3 | OCR 认错少数字符后，精确索引可能完全找不到；候选相同时又可能直接给出第一项 | 保留 OCR 置信度与位置信息，精确匹配失败后使用模糊召回；存在歧义时列出候选由玩家点选 |
+| 创建联机房间 | 客户端地址、房间号、口令、内嵌服务端和日志混在同一区域，第一次使用不容易判断应该填哪里 | 分成“创建自己的房间”和“加入朋友 / 服务器”，补充随机房间、邀请、监听范围、连接诊断和穿透说明 |
 
-- [上手三步](#上手三步)
-- [主要功能](#主要功能)
-  - [截图获取位置（F2）](#截图获取位置f2)
-  - [一键识物（F3）](#一键识物f3)
-  - [日志识别任务（自动）](#日志识别任务自动)
-  - [截图添加任务（补录用）](#截图添加任务补录用)
-  - [局内小地图](#局内小地图)
-  - [任务线与定位](#任务线与定位)
-  - [房间联机（可选）](#房间联机可选)
-- [下载](#下载)
-- [常用按键与小技巧](#常用按键与小技巧)
-- [常见问题](#常见问题)
-- [数据来源](#数据来源)
-- [赞助](#赞助)
-- [交流](#交流)
-- [许可](#许可)
+## F3：从“只拿到文字”改为“带证据地匹配”
 
----
+PaddleOCR 本身会返回每行文字、识别置信度和文本框位置。旧流程在 Python 助手发回结果时只保留了文字，后面的 **matchItems** 又依赖已知混淆字和精确包含，因此遇到未收录的错字时很容易归零。
 
-## 上手三步
+重构后的流程是：
 
-1. 游戏图像设置改成**无边框**
-2. 游戏里把**截图键设为 F2 并截图**
-3. 第一次启动**以管理员身份运行**
+   截图小区域
+     → PaddleOCR 返回文字、置信度、位置框
+     → 精确索引优先匹配
+     → 精确规则没有唯一结果时，做模糊召回
+     → 置信度、型号数字、中文相邻字和编辑距离共同排序
+     → 高把握则自动给出结果，低把握则列出候选让玩家确认
 
-<img width="767" height="47" alt="image" src="https://github.com/user-attachments/assets/c68acf1e-3597-4381-b60b-3231dfe4f68f" />
+具体包括：
 
-第一次打开后看看软件下方状态栏是否与图片类似，正常就可以用了。如果不对，到设置里核对**游戏截图目录**和**日志目录**
+- **ocr-helper/paddle_ocr.py** 新增查价专用结构化响应，普通任务截图的纯文本协议保持不变。
+- 新版应用优先请求结构化结果；旧版 OCR 助手不认识命令时会自动退回原协议。
+- **src/ocr-ranker.js** 单独负责模糊索引、候选评分和“不确定就停手”的判定。
+- 浮窗最多显示 4 个候选。颜色、枪托/护木这类关键描述冲突时不会强行自动选择。
+- 点选候选后重新使用同一套价格、商人和任务需求口径生成结果。
+- **app.log** 记录 OCR 模式、最低置信度、候选和原文，方便拿真实失败截图继续调整。
 
-<img width="661" height="234" alt="image" src="https://github.com/user-attachments/assets/ab259978-6f90-4ec3-8d9f-37cc4ea2decf" />
+目前用真实 5498 件物品数据制造单字错误做了 100 个样本基准，有效样本 77 个：自动认对 15，自动认错 0，转为人工点选 62，前三候选包含正确物品 77/77。这个数字是受控基准，不等同于真实游戏截图准确率。
 
-关于如何寻找这两个正确地址，见https://www.bilibili.com/video/BV1g7sA6REkU?t=58.2
+## 房间联机：先分清“谁当主机”
 
-## 主要功能
+新版设置页把两条路径分开。
 
-### 截图获取位置（F2）
+### 创建自己的房间
 
-将游戏内截图按键设置为F2，局内按F2后可获取你的位置与朝向
+“创建房间”会启动应用内嵌的房间服务端，为当前玩家连接本机回环地址，并生成随机房间号和口令。标题下方会显示可复制给朋友的邀请信息。
 
-截图会自动清除
+普通“复制邀请”不包含口令；需要一次发全时再选“连同口令一起复制”。
 
-### 一键识物（F3）
-<img width="1126" height="722" alt="image" src="https://github.com/user-attachments/assets/cbc461af-a19b-4acf-ab20-87b603a13e3b" />
+监听范围有两种：
 
-游戏里按 **F3**，截取鼠标右上角那一块，告诉你这件东西值多少钱、有哪个任务要、藏身处哪一级需要它
+| 范围 | 绑定地址 | 适用场景 |
+|---|---|---|
+| 局域网 / EasyTier | 0.0.0.0 | 同一家庭局域网，或所有参与者已加入同一 EasyTier 虚拟网络 |
+| 仅本机 | 127.0.0.1 | 主机本机运行 SakuraFrp 等转发程序，由转发程序访问本地房间服务端 |
 
-结果会**跟着你的进度变**——任务做完了、藏身处升级了，同一件物品的结论就不同
+### 加入已有房间
 
-**在任务栏勾掉完成的任务、在设置里填藏身处等级，需求才准**
+加入页只需要目标地址、端口和房间信息，也支持直接粘贴：
 
-### 日志识别任务（自动）
+- 192.168.1.10:8787
+- room.example.com:26676
+- wss://room.example.com:443
 
-<img width="463" height="84" alt="image" src="https://github.com/user-attachments/assets/0bd6f9da-8feb-4041-a6f8-4fce0fe7366c" />
+“拆分粘贴的地址”会分离主机与端口，并保留 WSS 安全标记。测试连接后会分项展示本机服务端、目标入口、healthz、协议版本、链路加密和当前房间状态。
 
-读取日志内任务通知，当你在商人界面接受、完成任务时更新，PVE/PVP/PVPS三个模式数据会分开存储
+## 与 EasyTier、SakuraFrp 的配合方式
 
-包含转生识别
+这个分支没有要求所有人都安装同一种穿透软件。
 
-### 截图添加任务（补录用）
+使用 EasyTier 时，各成员进入同一个虚拟网络，服务端监听范围选“局域网 / EasyTier”，朋友填写主机在虚拟网络里的可达 IP。
 
-**日志识别任务**万一失效（日志被清、换了档案），用这个补：截一张任务列表，一次性认出**已完成 / 已失败 / 进行中**的任务。
+使用 SakuraFrp 时，仍是同一条 TCP/WebSocket 房间协议：
 
-适合第一次使用时把已有进度一次性补进去。建议先按商人任务截（角色任务只能识别进行中）
+1. 在主机启动 Aquamap 内嵌服务端，建议先把监听范围设为“仅本机”。
+2. 在 SakuraFrp 启动器创建隧道，本地目标填写 127.0.0.1 和 Aquamap 实际监听端口。
+3. 把 SakuraFrp 给出的远程主机与远程端口填进“朋友连接地址”，生成邀请发给朋友。
+4. 朋友用同一主机和端口加入。
 
-### 局内小地图
+公网使用时请优先测试 HTTPS/WSS。明文 ws:// 不会为房间内容提供传输加密；部分内地穿透节点还可能以 501 拒绝明文 HTTP/WebSocket。页面会根据测试结果给出对应提示。
 
-- 实时显示你在图上的**位置和面朝方向**
-- 位置靠**游戏截图**识别：游戏里按截图键（默认**F2**）截一张，软件就知道你在哪、朝哪
-- 也能定时自动截图刷新（F4 开关，间隔可调，默认打开）
-- 匹配开始时自动弹出
+本分支目前没有保存 SakuraFrp 访问密钥，也不会代用户创建计费或账号级隧道。高权限 Token 不写入 Aquamap 的普通配置文件。
 
-### 任务栏
+## 获取与运行
 
-左侧任务栏搜索任务 → 勾选 → 在地图上标出目标点，点开详情能看到中文任务说明和攻略截图。
+### 已构建版本
 
-上面还有任务线功能
+请从本 Fork 的 [Releases](https://github.com/liusu514/aquamap-ocr-room/releases) 或 [Actions 构建记录](https://github.com/liusu514/aquamap-ocr-room/actions/workflows/build.yml) 获取 Windows x64 目录版。下载后解压到固定目录，再运行 **淼图-Aqua Map.exe**。
 
-### 房间联机
+只有本 Fork 新构建的包才包含本文描述的 OCR 与房间重构；上游旧版本不包含这些改动。
 
-和队友互相看到位置与标注。
+### Windows 源码运行
 
-怎么配置、怎么用，看视频教程第 2 集：<https://www.bilibili.com/video/BV1g7sA6REkU/?p=2>
+仓库提供两个批处理入口：
 
----
+1. **安装依赖.bat**：检查 Node.js/npm，并使用国内 Electron 镜像安装依赖。
+2. **启动塔科夫地图.bat**：确认依赖已安装后执行 npm start。
 
-## 下载
+源码模式的 F3 OCR 需要可用的 PaddleOCR 助手运行时；要验证完整结构化 OCR，应使用包含新 paddle_ocr.exe 的 CI 构建包。房间设置页可以直接在源码模式运行。
 
-到 [发行版](https://github.com/Watermiao1/Aquamap/releases/latest) 下载
+## 验证范围
 
-- **解压到任意目录再运行**，双击里面的 `淼图-Aqua Map.exe`
-- 你的配置、标注、任务进度都在 `Aquamap_data` 子目录里，更新不会动它
+已经完成并通过的自动检查：
 
-## 常用按键与小技巧
+- OCR 协议、模糊排名、候选浮窗及旧助手回退等 159 项相关 Node 测试。
+- 房间邀请、房间客户端、设置页、本地服务端与系统设置联动的 77 项相关测试。
+- 真实启动和停止内嵌服务端，检查 loopback 绑定、healthz、端口占用与 WebSocket 握手。
+- JavaScript 与 Python 修改文件的语法检查。
 
-| 默认按键 | 作用 |
-|---|---|
-| **F3** | 识物（查价 / 任务需求 / 藏身处需求） |
-| **F4** | 自动截图开关（定时刷新定位） |
-| **F6** | 开 / 关小地图 |
-| **F9** | 自动健身宏（长按触发） |
+仍需要真实 Windows 桌面确认：
 
-alt+左键，可以移动锁定状态下的小地图
+- 游戏内不同分辨率、字体和 tooltip 位置下的新版 OCR 命中率。
+- 新 OCR 助手打包产物的实际 F3 延迟与候选点选交互。
+- SakuraFrp 不同节点的 TCP、HTTPS/WSS 连通与延迟。
+- 新版房间卡片在 Windows 显示缩放下的布局。
 
-alt+滚轮，可以缩放小地图自身大小
+## 数据与兼容性
 
-资料库的钥匙以及点击钥匙图标出来的的信息窗口，里面有钥匙的刷新位置（可能）与使用位置
+物品、价格和经济信息来自 json.tarkov.dev；地图和任务内容沿用上游社区数据及人工校正层。本分支没有改变数据来源或游戏素材版权。
 
-长按右键0.5秒可以在图上标点
+上游与本分支都以 Windows x64 为主要发布目标。此分支的改动保持旧 OCR 助手和旧房间服务端协议兼容，但旧助手只能走纯文字回退路径，无法提供置信度与位置框加权。
 
-设置内把不需要的功能关闭，可以节约资源
+## 参与和反馈
 
-图例图标最右侧有 0.5x,1x,2x,3x,4x 五种倍率
+上游审查请求见 [Watermiao1/Aquamap#4](https://github.com/Watermiao1/Aquamap/pull/4)。分支问题和复现样本可以提交到本 Fork 的 [Issues](https://github.com/liusu514/aquamap-ocr-room/issues)。
 
----
+反馈 F3 问题时，附上物品名、分辨率、鼠标位置说明以及 Aquamap_data/app.log 中对应的 [ocr] 查价 行，会比只说“没认出来”更容易定位。
 
-## 常见问题
+## 支持上游作者
 
-首先看看软件下方状态栏是否与图片类似，如果不对，到设置里核对**游戏截图目录**和**日志目录**
+这个 Fork 不设置收款入口。若你想支持原项目及其作者，可使用 Watermiao1 在上游维护的[爱发电主页](https://ifdian.net/a/Water_miao)。
 
-<img width="767" height="47" alt="image" src="https://github.com/user-attachments/assets/c68acf1e-3597-4381-b60b-3231dfe4f68f" />
+## 许可与署名
 
-关于如何寻找这两个正确地址，见https://www.bilibili.com/video/BV1g7sA6REkU?t=58.2
-
-<img width="661" height="234" alt="image" src="https://github.com/user-attachments/assets/ab259978-6f90-4ec3-8d9f-37cc4ea2decf" />
-
-**其他问题：**
-
-没找到截图目录 或者 显示polling：去游戏内截个图
-
-截图后不更新位置：管理员模式打开试试
-
-自动截图无法启用：被火绒等安全管家拦截，自己去查查
-
-
-
-疑难杂症在线文档：https://docs.qq.com/sheet/DSnpQcFdtZ1hiZW9M?tab=BB08J2
-
----
-
-## 数据来源
-
-地图点位来自 [tarkov.dev](https://tarkov.dev)，任务说明、攻略与截图来自
-[逃离塔科夫中文 Wiki](https://www.eftarkov.com)。都是离线快照，游戏大版本更新后需要重新抓取。
-
----
-
-## 赞助
-
-如果这个工具帮到了你，欢迎来[爱发电](https://ifdian.net/a/Water_miao)支持一下 ——
-
-## 交流
-
-QQ 群 **1048014387（1）** **686586628（2）** —— 最新版本、问题反馈都可以在群里说。
-
-## 许可
-
-[MIT](LICENSE)。原项目版权归 [NepPure](https://github.com/NepPure/tarkov-offline-map) 所有。
-
----
-
-<details>
-<summary>开发者文档</summary>
-
-- [`docs/技术文档.md`](docs/技术文档.md) —— 原理、目录结构、联机细节、打包与 CI、数据更新流程
-- [`AGENTS.md`](AGENTS.md) —— 改这个项目前先读：需求 → 改哪个文件的哪个函数
-- [`HANDOFF.md`](HANDOFF.md) —— 历次改动的交接记录与踩坑
-- [`CHANGELOG.md`](CHANGELOG.md) —— 版本更新日志
-
-</details>
+沿用原项目的 MIT License。原始版权归 NepPure，当前上游由 Watermiao1 维护；本 Fork 只维护上述重构和后续实验性修改，不代表原项目官方立场。

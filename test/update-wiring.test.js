@@ -158,10 +158,10 @@ test('更新源指向用户自己的仓库（Watermiao1/Aquamap），不是上�
 
 test('功能性链接指向用户自己的仓库（README / package.json / 关于页）', () => {
   const README = read('README.md');
-  assert.ok(README.includes('github.com/Watermiao1/Aquamap/actions/workflows/build.yml'),
-    'README 的 CI 徽章应指向自己的仓库（否则显示的是别人的构建状态）');
-  assert.ok(README.includes('github.com/Watermiao1/Aquamap/releases/latest'),
-    'README 的下载链接应指向自己的 Releases');
+  assert.ok(README.includes('github.com/liusu514/aquamap-ocr-room/actions/workflows/build.yml'),
+    'Fork README 的 CI 徽章应指向本 Fork 的构建状态');
+  assert.ok(README.includes('github.com/liusu514/aquamap-ocr-room/releases'),
+    'Fork README 的下载链接应指向本 Fork 的 Releases');
   assert.ok(!/NepPure\/tarkov-offline-map\/releases\/latest/.test(README),
     'README 不该再让用户去上游下载（那边没有你的版本）');
 
