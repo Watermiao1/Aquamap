@@ -267,47 +267,108 @@
       </div>
 
       <div class="settings-grid">
-        <section class="settings-card room-card">
+        <section class="settings-card room-card mode-host" id="room-card">
           <h3>房间（联机）<span id="room-state" class="room-state off">未联机</span></h3>
-          <label class="row"><input type="checkbox" id="set-room-enabled" /> 启用房间：和队友互相看到位置与标注（<b>默认关</b>）</label>
-          <label>服务器地址 <input id="set-room-url" type="text" placeholder="例如 192.168.1.10 或 wss://room.example.com" /></label>
-          <div class="room-row">
-            <label>端口 <input id="set-room-port" type="number" min="1" max="65535" /></label>
-            <label>房间号 <input id="set-room-id" type="text" placeholder="你们商量的暗号，知道的人就能进" /></label>
+          <div class="room-mode-switch" role="tablist" aria-label="房间操作">
+            <button type="button" id="room-mode-host" class="active" aria-pressed="true">创建自己的房间</button>
+            <button type="button" id="room-mode-join" aria-pressed="false">加入朋友 / 服务器</button>
           </div>
-          <div class="room-row">
-            <label>口令 <input id="set-room-pass" type="text" placeholder="可留空" /></label>
-            <label>昵称 <input id="set-room-nick" type="text" maxlength="16" placeholder="地图上显示第一个字 + 朝向" /></label>
+
+          <div class="room-pane" data-room-pane="host">
+            <div class="server-box">
+              <h4>一键创建<span class="server-role">（你当主机，朋友连你）</span></h4>
+              <div class="room-row room-host-row">
+                <label>监听端口 <input id="set-server-port" type="number" min="1" max="65535" /></label>
+                <label>监听范围
+                  <select id="set-server-listen">
+                    <option value="all">局域网 / EasyTier（所有网卡）</option>
+                    <option value="loopback">仅本机（给 SakuraFrp 等穿透）</option>
+                  </select>
+                </label>
+              </div>
+              <label class="row"><input type="checkbox" id="set-server-auto" /> 启动应用时自动启动服务端</label>
+              <div class="room-actions">
+                <button type="button" id="room-quick-host" class="primary-action">创建房间</button>
+                <button type="button" id="server-start">只启动服务端</button>
+                <button type="button" id="server-stop">停止</button>
+              </div>
+              <div id="server-state" class="room-hint">未启动</div>
+              <div id="server-addr" class="hint"></div>
+              <label class="room-public-label">朋友连接地址
+                <input id="set-server-public-url" type="text" placeholder="例如 192.168.1.10:8787、EasyTier IP 或 SakuraFrp 远程域名:端口" />
+              </label>
+              <div class="hint">同一局域网 / EasyTier：填这台机器的可达 IP；SakuraFrp：先在启动器建隧道，再把远程地址贴到这里。你自己始终连 <code>127.0.0.1</code>。</div>
+              <pre id="server-log" class="server-log" hidden></pre>
+            </div>
+            <div id="room-invite" class="room-invite" hidden>
+              <div class="room-invite-head"><b>邀请队友</b><span id="room-invite-hint"></span></div>
+              <div class="room-invite-data">
+                <span>服务器 <b id="room-invite-host">—</b></span>
+                <span>端口 <b id="room-invite-port">—</b></span>
+                <span>房间 <b id="room-invite-room">—</b></span>
+              </div>
+              <div class="room-actions">
+                <button type="button" id="room-invite-copy">复制邀请</button>
+                <button type="button" id="room-invite-copy-pass">连同口令一起复制</button>
+              </div>
+            </div>
           </div>
-          <label class="row"><input type="checkbox" id="set-room-pos" /> 共享我的定位（按截图键时更新，带轨迹）</label>
-          <label class="row"><input type="checkbox" id="set-room-anno" /> 共享我画的标注</label>
-          <label class="row"><input type="checkbox" id="set-room-quests" /> 共享我勾选的任务</label>
-          <div class="room-actions">
+
+          <div class="room-pane" data-room-pane="join">
+            <div class="room-pane-title">连接到已有服务端</div>
+            <label>服务器地址 <input id="set-room-url" type="text" placeholder="主机名、IP 或 wss://域名" /></label>
+            <div class="room-row room-join-row">
+              <label>端口 <input id="set-room-port" type="number" min="1" max="65535" /></label>
+              <div class="room-endpoint-help">
+                <button type="button" id="room-address-normalize">拆分粘贴的地址</button>
+                <span class="hint">可直接粘贴 <code>host:端口</code> 或完整 URL</span>
+              </div>
+            </div>
+            <details class="room-guide">
+              <summary>SakuraFrp 怎么填？</summary>
+              <ol>
+                <li>在 SakuraFrp 启动器创建隧道，本地目标填 <code>127.0.0.1</code> 和 Aquamap 的服务端端口。</li>
+                <li>公网使用优先选择 HTTPS / <code>wss://</code>；明文 <code>ws://</code> 不加密房间内容，也可能被穿透网关拦截。</li>
+                <li>把 SakuraFrp 给出的远程域名和端口填到上面的服务器地址与端口，再点“测试连接”。</li>
+                <li>如果提示 <code>501</code>，按提示换非内地节点，或改用支持 WebSocket 的 HTTPS/WSS 入口。</li>
+              </ol>
+              <button type="button" id="room-sakura-open">打开 SakuraFrp 使用文档</button>
+            </details>
+          </div>
+
+          <div class="room-identity">
+            <div class="room-row">
+              <div class="room-field"><label for="set-room-id">房间号</label>
+                <div class="room-input-action"><input id="set-room-id" type="text" placeholder="你和朋友约定的暗号" /><button type="button" id="room-random-id">随机</button></div>
+              </div>
+              <div class="room-field"><label for="set-room-pass">口令（可选）</label>
+                <div class="room-input-action"><input id="set-room-pass" type="password" placeholder="留空也可以，公网建议设置" /><button type="button" id="room-random-pass">随机</button></div>
+              </div>
+            </div>
+            <div class="room-row">
+              <label>昵称 <input id="set-room-nick" type="text" maxlength="16" placeholder="显示为第一个字 + 朝向" /></label>
+              <div class="room-share-inline">
+                <label class="row"><input type="checkbox" id="set-room-pos" /> 共享定位</label>
+                <label class="row"><input type="checkbox" id="set-room-anno" /> 共享标注</label>
+                <label class="row"><input type="checkbox" id="set-room-quests" /> 共享勾选任务</label>
+              </div>
+            </div>
+          </div>
+
+          <div class="room-actions room-main-actions">
             <button type="button" id="room-test">测试连接</button>
             <button type="button" id="room-connect">加入房间</button>
             <button type="button" id="room-disconnect">离开房间</button>
             <span id="room-hint" class="room-hint"></span>
           </div>
-          <div class="hint">位置是"你按 <b id="room-shot-key">Print Screen</b> 那一刻"的定位，所以队友看到的是你最近一次截图的位置与去向。
-            地址、房间号、口令、昵称在<b>回车或点到别处</b>时写入，
-            写完点「加入房间」即可。</div>
-          <div class="server-box">
-            <h4>在本机开房<span class="server-role">（你当主机，朋友连你）</span></h4>
-            <label class="row"><input type="checkbox" id="set-server-auto" /> 启动应用时自动开房</label>
-            <div class="room-row">
-              <label>服务端端口 <input id="set-server-port" type="number" min="1" max="65535" /></label>
-              <div class="room-actions">
-                <button type="button" id="server-start">启动服务端</button>
-                <button type="button" id="server-stop">停止</button>
-              </div>
-            </div>
-            <div id="server-state" class="room-hint">未启动</div>
-            <div id="server-addr" class="hint"></div>
-            <pre id="server-log" class="server-log" hidden></pre>
-            <div class="hint">服务端就跑在这个应用里，不用另装东西。起来之后：
-              同一局域网的朋友在「服务器地址」填上面那行内网地址；走内网穿透的填节点域名 + 公网端口。
-              <b>你自己这台机器填 127.0.0.1</b> 即可。</div>
-          </div>
+          <div id="room-diag" class="room-diag" aria-live="polite"></div>
+
+          <details class="room-advanced">
+            <summary>高级设置与说明</summary>
+            <label class="row"><input type="checkbox" id="set-room-enabled" /> 启用房间连接：和队友互相看到位置与标注（<b>默认关</b>）</label>
+            <div class="hint">位置来自你按 <b id="room-shot-key">Print Screen</b> 时的最近一次定位。房间号、口令和昵称在回车或点到别处时保存；“创建房间”和“加入房间”会连同当前表单一起应用。</div>
+            <div class="hint warn">房间口令用于区分和进入房间，不等于消息加密。公网穿透请优先使用 <code>wss://</code>。</div>
+          </details>
         </section>
         <section class="settings-card">
           <h3>目录</h3>

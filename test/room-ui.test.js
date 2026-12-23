@@ -83,3 +83,45 @@ test('打包清单里带上了共用的协议文件（否则打包版一进设�
   assert.ok(fs.existsSync(path.join(ROOT, 'server', 'docker-compose.yml')));
   assert.ok(fs.existsSync(path.join(ROOT, '.github', 'workflows', 'server.yml')));
 });
+
+test('创建/加入向导：入口、随机按钮、邀请卡、SakuraFrp 指南与监听范围都有真实控件', () => {
+  const html = read('renderer/map.html');
+  for (const id of [
+    'room-mode-host', 'room-mode-join', 'room-quick-host', 'room-random-id', 'room-random-pass',
+    'room-address-normalize', 'room-invite', 'room-invite-copy', 'room-invite-copy-pass',
+    'room-sakura-open', 'room-diag', 'set-server-listen', 'set-server-public-url',
+  ]) assert.ok(html.includes(`id="${id}"`), `缺少 #${id}`);
+  assert.match(html, /data-room-pane="host"/, '缺少创建房间面板');
+  assert.match(html, /data-room-pane="join"/, '缺少加入房间面板');
+  assert.match(html, /仅本机（给 SakuraFrp 等穿透）/, '监听范围没有说明 loopback 用途');
+  assert.match(html, /局域网 \/ EasyTier/, '全部网卡没有说明 EasyTier 用途');
+  assert.match(html, /SakuraFrp 怎么填/, '缺少 SakuraFrp 使用提示');
+  const live = read('renderer/common/settings-live.js');
+  assert.match(live, /#set-server-listen[\s\S]*?serverListen/, '监听范围没接即时配置');
+  assert.match(live, /#set-server-public-url[\s\S]*?serverPublicUrl/, '朋友连接地址没接配置');
+});
+
+test('邀请与穿透链路：随机凭证/地址拆分/剪贴板/Sakura 文档全部跨层接通', () => {
+  const pre = read('preload.js');
+  const main = read('main.js');
+  const js = read('renderer/map.js');
+  assert.match(pre, /roomGenerate: \(\) => ipcRenderer\.invoke\('room:generate'\)/);
+  assert.match(pre, /roomParseEndpoint: \(input, defaultPort\) => ipcRenderer\.invoke\('room:parse-endpoint'/);
+  assert.match(pre, /copyText: \(text\) => ipcRenderer\.invoke\('clipboard:write'/);
+  assert.match(main, /ipcMain\.handle\('room:generate'/);
+  assert.match(main, /ipcMain\.handle\('room:parse-endpoint'/);
+  assert.match(main, /clipboard\.writeText\(s\)/);
+  assert.match(js, /function normalizeRoomEndpointField/, '缺少粘贴地址拆分');
+  assert.match(js, /room-invite-copy-pass[\s\S]{0,100}?copyRoomInvite\(true\)/, '含口令邀请没接线');
+  assert.ok(js.includes('https://doc.natfrp.com/launcher/usage.html'), 'SakuraFrp 文档入口缺失');
+  assert.match(js, /serverStart\(\{\s*port,[\s\S]{0,80}?listen/, '创建房间没把监听范围传给服务端');
+});
+
+test('监听范围写入配置并传给内嵌服务端：loopback 不再默认暴露到全部网卡', () => {
+  const main = read('main.js');
+  assert.match(main, /serverListen:\s*'all'/, '旧配置默认值不应突然改成仅本机');
+  assert.match(main, /merged\.serverListen = merged\.serverListen === 'loopback'/, '脏配置没归一化');
+  assert.match(main, /localServer\.start\(\{ port, host \}\)/, 'server:start 没传监听地址');
+  assert.match(main, /localServer\.start\(\{ port: settings\.serverPort, host: listenHost\(settings\.serverListen\) \}\)/, '自动开房没传监听地址');
+  assert.match(read('src/local-server.js'), /host: \(bound && bound\.address\)/, '服务端状态没回传实际监听地址');
+});

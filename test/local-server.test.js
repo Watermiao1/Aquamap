@@ -106,6 +106,17 @@ test('端口被占用时给一句人话（不是 errno 堆栈）', async () => {
   }
 });
 
+test('监听范围：loopback 只绑 127.0.0.1，状态回报系统实际绑定地址', async () => {
+  const res = await localServer.start({ port: 0, host: '127.0.0.1' });
+  try {
+    assert.strictEqual(res.ok, true, res.error);
+    assert.strictEqual(res.state.host, '127.0.0.1');
+    assert.ok(await healthz(res.state.port), '回环地址上的健康检查应该正常');
+  } finally {
+    await localServer.stop();
+  }
+});
+
 test('接线：设置页有按钮、主进程有 IPC、打包清单带上了服务端本体', () => {
   const html = read('renderer/map.html');
   assert.ok(/id="server-start"/.test(html), '设置页缺少「启动服务端」按钮');

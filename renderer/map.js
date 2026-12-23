@@ -68,6 +68,10 @@ const state = {
   roomStatusPrev: null, // 上一次的房间状态（用来抓"刚变成 online"这个时刻）
   roomHintManual: null, // 手动写进提示行的那句（探测结果/表单校验），会被状态刷新让位
   roomHintTimer: null,  // 上面那句的到期定时器（到点自动回到"当前状态"该说的话）
+  roomUiMode: 'host',  // 设置页当前看的是“创建”还是“加入”，只影响界面，不写配置
+  roomInviteEndpoint: null, // 当前邀请用的公网/局域网入口 {host,port,secure}
+  server: null,         // 本机服务端最近一次真实状态（邀请卡和诊断共用）
+  roomProbe: null,      // 最近一次“测试连接”的原始结果，供分步诊断展示
   peersSig: null,      // 房间成员的图例指纹（变了才重建图例）
   roomQuestsSig: null, // 队友勾选任务的指纹（变了才重算任务图层）
   lastMapId: null,
@@ -839,12 +843,15 @@ function openSettings() {
   $('#set-room-pos').checked = r.sharePos !== false;
   $('#set-room-anno').checked = r.shareAnno !== false;
   $('#set-room-quests').checked = r.shareQuests !== false;
+  $('#set-server-public-url').value = c.serverPublicUrl || '';
+  setRoomMode((r.url && !/^(127\.0\.0\.1|localhost)(?::|$)/i.test(r.url)) ? 'join' : 'host');
   // 提示行不留旧话：打开设置时按当前状态重新说一遍（探活结果之类的临时话术不再残留）
   state.roomHintManual = null;
   renderRoomStatus(state.room);
   // 在本机开房（服务端内嵌）：回填配置 + 拉一次真实状态（可能在启动时已自动起来）
   $('#set-server-auto').checked = !!c.serverAutoStart;
   $('#set-server-port').value = c.serverPort || 8787;
+  $('#set-server-listen').value = c.serverListen === 'loopback' ? 'loopback' : 'all';
   refreshServerStatus();
   // 滑块右边的数值徽标跟着当前配置刷新一次
   syncRangeVals();
@@ -1283,6 +1290,144 @@ function renderRoomStatus(room) {
     if (room && room.error && st === 'error') label.textContent = `连接失败：${room.error}`;
   }
   applyRoomHint(room);
+  renderRoomDiagnosis();
+  renderRoomInvite();
+}
+
+/** 切换房间卡片的主流程；只改显示，不写配置。 */
+function setRoomMode(mode) {
+  const m = mode === 'join' ? 'join' : 'host';
+  state.roomUiMode = m;
+  const card = $('#room-card');
+  if (card) card.className = `settings-card room-card mode-${m}`;
+  for (const [id, on] of [['#room-mode-host', m === 'host'], ['#room-mode-join', m === 'join']]) {
+    const b = $(id);
+    if (!b) continue;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+}
+
+/** 分步连接诊断：只展示已经观测到的结果，不把“本机 healthz”冒充成“外网已通”。 */
+function renderRoomDiagnosis() {
+  const box = $('#room-diag');
+  if (!box) return;
+  const rows = [];
+  const push = (cls, key, value) => rows.push({ cls, key, value: String(value == null ? '' : value) });
+  const srv = state.server;
+  if (srv && srv.running) {
+    const scope = srv.host === '127.0.0.1' ? '仅本机' : '局域网 / EasyTier';
+    push('ok', '本机服务端', `运行中 · ${srv.host || '0.0.0.0'}:${srv.port} · ${scope}`);
+  } else push('', '本机服务端', '未启动（加入朋友房间时可忽略）');
+
+  const probe = state.roomProbe;
+  if (probe) {
+    const info = probe.server || {};
+    if (info.host) push('', '目标入口', `${info.secure ? 'wss' : 'ws'}://${info.host}:${info.port}`);
+    if (probe.ok) {
+      push('ok', '健康检查', `通过 · 服务端 v${probe.ver || '?'}`);
+      push(probe.protoOk ? 'ok' : 'bad', '协议版本', probe.protoOk ? `v${probe.proto} · 兼容` : `v${probe.proto || '?'} · 与当前客户端不兼容`);
+      if (info.secure) push('ok', '传输安全', 'HTTPS / WSS');
+      else push('warn', '传输安全', '明文 WS；公网穿透建议改用支持 WebSocket 的 HTTPS/WSS');
+    } else {
+      push('bad', '健康检查', probe.error || '连接失败');
+    }
+  } else {
+    push('', '连接测试', '尚未测试当前表单里的服务器地址');
+  }
+  const r = state.room || {};
+  if (r.status === 'online') push('ok', '房间连接', `已加入 · ${(r.peers || []).length + 1} 人在线`);
+  else if (r.status === 'connecting' || r.status === 'reconnecting') push('warn', '房间连接', r.status === 'reconnecting' ? `重连中（第 ${r.attempts || 1} 次）` : '正在加入…');
+  else if (r.status === 'error') push('bad', '房间连接', r.error || '连接失败');
+  else push('', '房间连接', '未加入');
+
+  box.innerHTML = rows.map((x) => `<div class="room-diag-row ${x.cls}"><span class="dot"></span><span class="k">${escapeHtml(x.key)}</span><span class="v">${escapeHtml(x.value)}</span></div>`).join('');
+}
+
+let roomInviteSeq = 0;
+
+/** 根据真实监听状态、朋友连接地址和房间号生成邀请卡。 */
+async function renderRoomInvite(serverState) {
+  const box = $('#room-invite');
+  if (!box) return;
+  const srv = serverState || state.server;
+  const roomId = $('#set-room-id').value.trim();
+  if (!srv || !srv.running || !roomId) {
+    box.hidden = true;
+    state.roomInviteEndpoint = null;
+    return;
+  }
+  const seq = ++roomInviteSeq;
+  const raw = $('#set-server-public-url').value.trim();
+  let ep = null;
+  let auto = false;
+  if (raw) {
+    const p = await api.roomParseEndpoint(raw, srv.port);
+    if (seq !== roomInviteSeq) return;
+    if (!p || !p.ok) {
+      box.hidden = false;
+      state.roomInviteEndpoint = null;
+      $('#room-invite-host').textContent = '地址格式不正确';
+      $('#room-invite-port').textContent = '—';
+      $('#room-invite-room').textContent = roomId;
+      return;
+    }
+    ep = p;
+  } else if (srv.host !== '127.0.0.1' && Array.isArray(srv.lan) && srv.lan.length) {
+    ep = { host: srv.lan[0], port: srv.port, secure: false };
+    auto = true;
+  } else {
+    ep = { host: '127.0.0.1', port: srv.port, secure: false };
+    auto = true;
+  }
+  const shownHost = ep.secure ? `wss://${ep.host}` : ep.host;
+  state.roomInviteEndpoint = { host: ep.host, port: ep.port, secure: !!ep.secure };
+  box.hidden = false;
+  $('#room-invite-host').textContent = shownHost;
+  $('#room-invite-port').textContent = String(ep.port);
+  $('#room-invite-room').textContent = roomId;
+  $('#room-invite-hint').textContent = auto
+    ? (srv.host === '127.0.0.1' ? '还没填朋友能访问的地址' : '自动选了第一个内网地址')
+    : '';
+}
+
+function currentRoomInviteText(includePass = false) {
+  const ep = state.roomInviteEndpoint;
+  const roomId = $('#set-room-id').value.trim();
+  const pass = $('#set-room-pass').value;
+  if (!ep || !roomId) return '';
+  const host = ep.secure ? `wss://${ep.host}` : ep.host;
+  const lines = ['一起用 Aquamap 房间联机：', `服务器：${host}`, `端口：${ep.port}`, `房间号：${roomId}`];
+  if (includePass && pass) lines.push(`口令：${pass}`);
+  return lines.join('\n');
+}
+
+async function copyRoomInvite(includePass = false) {
+  const text = currentRoomInviteText(includePass);
+  const hint = $('#room-invite-hint');
+  if (!text) {
+    if (hint) hint.textContent = '先生成房间并确认朋友连接地址';
+    return;
+  }
+  const ok = await api.copyText(text);
+  if (hint) hint.textContent = ok ? (includePass ? '已复制（含口令）' : '已复制，口令未包含') : '复制失败';
+  setTimeout(() => { if (hint && /已复制|复制失败/.test(hint.textContent)) hint.textContent = ''; }, 3000);
+}
+
+/** 把粘贴的完整 URL / host:port 拆成地址与端口；wss 保留在地址里。 */
+async function normalizeRoomEndpointField(showHint = true) {
+  const raw = $('#set-room-url').value.trim();
+  if (!raw) return null;
+  const p = await api.roomParseEndpoint(raw, Number($('#set-room-port').value) || 8787);
+  if (!p || !p.ok) {
+    if (showHint) setRoomHint('地址格式不正确，请检查 host 或端口', 'room-hint bad', 12000);
+    return null;
+  }
+  const url = `${p.secure ? 'wss://' : ''}${p.host}`;
+  $('#set-room-url').value = url;
+  $('#set-room-port').value = p.port;
+  if (showHint) setRoomHint(`已拆分为 ${url} · 端口 ${p.port}`, 'room-hint ok', 10000);
+  return p;
 }
 
 // ---------------------------------------------------------------------------
@@ -3008,9 +3153,12 @@ bindLiveSettings();
 // 房间（联机）
 // ---------------------------------------------------------------------------
 $('#room-test').addEventListener('click', async () => {
+  await normalizeRoomEndpointField(false);
   const cfg = roomFormPatch();
   setRoomHint('正在探测服务端…', 'room-hint');
   const res = await api.roomTest({ url: cfg.url, port: cfg.port });
+  state.roomProbe = res || null;
+  renderRoomDiagnosis();
   if (res && res.ok && res.protoOk) {
     setRoomHint(`连接成功：服务端 v${res.ver}，单房间上限 ${res.maxRoomPeers} 人`, 'room-hint ok', 20000);
   } else {
@@ -3019,6 +3167,7 @@ $('#room-test').addEventListener('click', async () => {
 });
 
 $('#room-connect').addEventListener('click', async () => {
+  await normalizeRoomEndpointField(false);
   const patch = roomFormPatch();
   if (!patch.url || !patch.roomId) {
     setRoomHint('至少要填「服务器地址」和「房间号」', 'room-hint bad', 20000);
@@ -3035,6 +3184,7 @@ $('#room-connect').addEventListener('click', async () => {
   if (snap) state.room = snap;
   state.roomHintManual = null;
   renderRoomStatus(state.room);
+  renderRoomDiagnosis();
 });
 
 $('#room-disconnect').addEventListener('click', async () => {
@@ -3045,6 +3195,7 @@ $('#room-disconnect').addEventListener('click', async () => {
   // 先落状态再写提示：这句"已离开房间"记的是"离开后"的状态，才不会被下一次刷新冲掉
   setRoomHint('已离开房间', 'room-hint');
   renderRoomStatus(state.room);
+  renderRoomDiagnosis();
 });
 
 // 顶栏胶囊：点一下打开设置（就在房间卡片里改）
@@ -3069,6 +3220,7 @@ function fmtUptime(sec) {
 function renderServerState(st) {
   const box = $('#server-state');
   if (!box) return;
+  state.server = st || null;
   const addr = $('#server-addr');
   const log = $('#server-log');
   if (!st || !st.running) {
@@ -3077,6 +3229,8 @@ function renderServerState(st) {
     box.className = err ? 'room-hint bad' : 'room-hint';
     addr.textContent = '';
     if (log) log.hidden = true;
+    renderRoomInvite(st);
+    renderRoomDiagnosis();
     return;
   }
   const bits = [`运行中 · 端口 ${st.port}`, `房间 ${st.rooms} 个`, `在线 ${st.peers} 人`];
@@ -3084,16 +3238,22 @@ function renderServerState(st) {
   if (st.ver) bits.push(`v${st.ver}`);
   box.textContent = bits.join(' · ');
   box.className = 'room-hint ok';
-  const lan = (st.lan || []).map((ip) => `${ip}:${st.port}`);
-  addr.textContent = lan.length
-    ? `本机地址：${lan.join('  /  ')} —— 同一局域网的朋友填这个`
-    : '本机地址：没找到内网 IP（这台机器只有回环网卡？）自己填 127.0.0.1';
+  if (st.host === '127.0.0.1') {
+    addr.textContent = `仅本机监听：127.0.0.1:${st.port} —— 适合 SakuraFrp 等本机转发的内网穿透`;
+  } else {
+    const lan = (st.lan || []).map((ip) => `${ip}:${st.port}`);
+    addr.textContent = lan.length
+      ? `本机地址：${lan.join('  /  ')} —— 局域网或 EasyTier 朋友填可达的那个`
+      : '本机地址：没找到内网 IP（这台机器只有回环网卡？）自己填 127.0.0.1';
+  }
   const lines = st.log || [];
   if (log) {
     log.hidden = lines.length === 0;
     log.textContent = lines.join('\n');
     log.scrollTop = log.scrollHeight; // 新日志在最后一行，自动滚到底
   }
+  renderRoomInvite(st);
+  renderRoomDiagnosis();
 }
 
 async function refreshServerStatus() {
@@ -3109,7 +3269,10 @@ $('#server-start').addEventListener('click', async () => {
   $('#server-state').className = 'room-hint';
   try {
     // 端口直接从输入框读：改完端口立刻点启动时，不依赖 change 事件先落盘
-    const res = await api.serverStart({ port: Number($('#set-server-port').value) });
+    const res = await api.serverStart({
+      port: Number($('#set-server-port').value),
+      listen: $('#set-server-listen').value === 'loopback' ? 'loopback' : 'all',
+    });
     renderServerState(res && res.state);
   } finally {
     btn.disabled = false;
@@ -3121,6 +3284,88 @@ $('#server-stop').addEventListener('click', async () => {
   btn.disabled = true;
   try {
     renderServerState(await api.serverStop());
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$('#room-mode-host').addEventListener('click', () => setRoomMode('host'));
+$('#room-mode-join').addEventListener('click', () => setRoomMode('join'));
+
+$('#room-random-id').addEventListener('click', async () => {
+  const c = await api.roomGenerate();
+  if (c && c.roomId) $('#set-room-id').value = c.roomId;
+  renderRoomInvite();
+});
+
+$('#room-random-pass').addEventListener('click', async () => {
+  const c = await api.roomGenerate();
+  if (c && c.pass) $('#set-room-pass').value = c.pass;
+});
+
+$('#room-address-normalize').addEventListener('click', () => normalizeRoomEndpointField(true));
+$('#set-room-url').addEventListener('paste', () => setTimeout(() => normalizeRoomEndpointField(true), 0));
+$('#set-server-public-url').addEventListener('change', () => renderRoomInvite());
+$('#set-room-id').addEventListener('change', () => renderRoomInvite());
+for (const id of ['#set-room-url', '#set-room-port']) $(id).addEventListener('input', () => {
+  state.roomProbe = null;
+  renderRoomDiagnosis();
+});
+
+$('#room-invite-copy').addEventListener('click', () => copyRoomInvite(false));
+$('#room-invite-copy-pass').addEventListener('click', () => copyRoomInvite(true));
+$('#room-sakura-open').addEventListener('click', () => {
+  try { api.openExternal('https://doc.natfrp.com/launcher/usage.html'); } catch {}
+});
+
+/** 创建自己的房间：先把内嵌服务端起好，再把当前客户端连到 127.0.0.1。 */
+$('#room-quick-host').addEventListener('click', async () => {
+  const btn = $('#room-quick-host');
+  btn.disabled = true;
+  $('#room-hint').textContent = '正在创建房间…';
+  $('#room-hint').className = 'room-hint';
+  try {
+    let gen = null;
+    if (!$('#set-room-id').value.trim() || !$('#set-room-pass').value) gen = await api.roomGenerate();
+    if (!$('#set-room-id').value.trim() && gen && gen.roomId) $('#set-room-id').value = gen.roomId;
+    if (!$('#set-room-pass').value && gen && gen.pass) $('#set-room-pass').value = gen.pass;
+
+    const port = Math.max(1, Math.min(65535, Math.round(Number($('#set-server-port').value) || 8787)));
+    const listen = $('#set-server-listen').value === 'loopback' ? 'loopback' : 'all';
+    const host = listen === 'loopback' ? '127.0.0.1' : '0.0.0.0';
+    const old = await api.serverStatus();
+    let started;
+    if (old && old.running && old.port === port && old.host === host) {
+      // 已经在目标地址上：不要再发一次同值配置触发无谓重启。
+      started = { ok: true, state: old };
+    } else {
+      if (old && old.running) await api.serverStop();
+      await api.setConfig({ serverPort: port, serverListen: listen });
+      started = await api.serverStart({ port, listen });
+    }
+    renderServerState(started && started.state);
+    if (!started || !started.ok) {
+      setRoomHint(`服务端启动失败：${(started && started.error) || '未知错误'}`, 'room-hint bad', 20000);
+      return;
+    }
+
+    // 房主自己走回环地址；对外邀请使用上方“朋友连接地址”，两者不能混。
+    $('#set-room-url').value = '127.0.0.1';
+    $('#set-room-port').value = String(port);
+    const patch = roomFormPatch();
+    patch.enabled = true;
+    $('#set-room-enabled').checked = true;
+    state.cfg = { ...state.cfg, room: { ...(state.cfg && state.cfg.room || {}), ...patch } };
+    await api.setConfig({ room: patch });
+    const snap = await api.roomReconnect();
+    if (snap) state.room = snap;
+    state.roomProbe = await api.roomTest({ url: '127.0.0.1', port });
+    state.roomHintManual = null;
+    renderRoomStatus(state.room);
+    renderRoomInvite(started.state);
+    setRoomHint('房间已启动；把邀请发给朋友，口令建议另发', 'room-hint ok', 20000);
+  } catch (e) {
+    setRoomHint(`创建失败：${(e && e.message) || e}`, 'room-hint bad', 20000);
   } finally {
     btn.disabled = false;
   }

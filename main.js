@@ -8,7 +8,7 @@
  *  - 协议：app:// 提供本地数据（renderer 同源 fetch SVG/JSON）
  *  - 纯离线：无任何网络请求
  */
-const { app, BrowserWindow, ipcMain, dialog, protocol, net, Menu, screen, shell, globalShortcut, nativeImage, Tray } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, protocol, net, Menu, screen, shell, globalShortcut, nativeImage, Tray, clipboard } = require('electron');
 const path = require('path');
 
 /* ---------------------------------------------------------------------------
@@ -95,6 +95,7 @@ const { RoomClient, probeServer, parseServer, randomPeerId } = roomClientModule;
 // 在本机开房：把 server/server.js 直接 require 进主进程起监听（打包后没有 node/npm，
 // 用户没法自己跑 `npm run room`，见 src/local-server.js 的说明）
 const localServer = require('./src/local-server');
+const { generateRoomCredentials, listenHost } = require('./src/room-invite');
 const { MAPKEY_TO_SVG } = require('./src/constants');
 const { clampToWorkArea, dragTarget, defaultPos, clampMiniSize, resizeAroundCenter } = require('./src/mini-geometry');
 const { placePopup } = require('./src/popup-position');
@@ -109,6 +110,7 @@ const {
 // 注意：必须用 matchItems（返回 { items, phrase }），不是 findItemsByText（只返回数组）。
 // 用错了 found.items 就是 undefined，查价会在 items.length 处直接抛错。
 const { matchItems } = require('./src/item-match');
+const { rankOcrItems } = require('./src/ocr-ranker');
 const { buildQuestIndex, matchQuestLines, leftHalfBox, questListBox } = require('./src/quest-shot');
 const { detectRows, traderListBox, traderStatusBox, statusFromBadge, statusOfClass, CLASS } = require('./src/quest-shot-rows');
 const { migrateQuestFilters } = require('./src/quest-filters');
@@ -1348,14 +1350,14 @@ function initPaddleOcr() {
  * 常驻 PaddleOCR 的响应结束哨兵 —— 与 ocr-helper/paddle_ocr.py 的 END_MARK 一致，
  * 解析逻辑见 src/ocr-protocol.js（那里有这次故障的完整说明）。
  */
-const { parsePaddleResponse, hasEndMark } = require('./src/ocr-protocol');
+const { parsePaddleResponse, parseOcrDetailResponse, ocrDetailText, hasEndMark } = require('./src/ocr-protocol');
 
 /**
  * 通过常驻 PaddleOCR 进程识别，返回 Promise<string|null>（失败返回 null 触发 fallback）。
  * cmd 就是协议里的一行：截屏是 "x y w h"，文件是 `f "路径" x y w h`。
  * 返回值是**完整多行文本**（行间用 \n）；调用方要单行自己取第一行（查价就是这么做的）。
  */
-function paddleRequestNow(cmd, timeoutMs = 6000) {
+function paddleRequestNow(cmd, timeoutMs = 6000, parser = parsePaddleResponse) {
   return new Promise((resolve) => {
     try {
       const p = paddleProc;
@@ -1375,7 +1377,7 @@ function paddleRequestNow(cmd, timeoutMs = 6000) {
         if (done) return;
         done = true;
         cleanup();
-        resolve(parsePaddleResponse(out));
+        resolve(parser(out));
       };
       const onData = (c) => {
         out += c.toString();
@@ -1408,16 +1410,25 @@ function paddleRequestNow(cmd, timeoutMs = 6000) {
  * 给用户一句提示比让他干等好。
  */
 let paddleChain = Promise.resolve();
-function paddleRequest(cmd, timeoutMs = 6000) {
-  const run = () => paddleRequestNow(cmd, timeoutMs);
+function paddleRequestParsed(cmd, timeoutMs, parser) {
+  const run = () => paddleRequestNow(cmd, timeoutMs, parser);
   const p = paddleChain.then(run, run);
   paddleChain = p.then(() => {}, () => {});
   return p;
 }
 
+function paddleRequest(cmd, timeoutMs = 6000) {
+  return paddleRequestParsed(cmd, timeoutMs, parsePaddleResponse);
+}
+
 /** 截屏识别 */
 function runPaddleOcr(x, y, w, h) {
   return paddleRequest(`${x} ${y} ${w} ${h}`);
+}
+
+/** F3 查价：优先取带位置/置信度的结构化结果；旧版助手会自动退回 runOcr。 */
+function runPaddleOcrDetail(x, y, w, h) {
+  return paddleRequestParsed(`d ${x} ${y} ${w} ${h}`, 6000, parseOcrDetailResponse);
 }
 
 /** 识别图片文件（可只识别其中一块，只给「截图添任务」用）。大图慢得多，超时给 60 秒 */
@@ -1997,6 +2008,22 @@ function traderName(id) {
   return t && t.name ? t.name : String(id == null ? '' : id);
 }
 
+/** F3 已确定一件物品时的浮窗数据；自动命中与候选点选共用同一套价格/需求口径。 */
+function ocrMatchedPayload(it, mode, text, searchText, count) {
+  return {
+    text,
+    search: searchText,
+    name: it.name,
+    short: it.short || it.nameEn || '',
+    match: priceSummary(it, mode),
+    count,
+    needs: needsOfItem(it.id, mode),
+    itemId: it.id,
+    isKey: isKeyItem(it, econKeyIds),
+    mode,
+  };
+}
+
 /**
  * 调 OCR 识别屏幕区域，返回文字（失败返回 null）。
  *
@@ -2011,6 +2038,23 @@ async function runOcr(x, y, w, h) {
   }
   if (!paddleProc || !paddleReady) return null;
   return runPaddleOcr(x, y, w, h);
+}
+
+/**
+ * 查价取字：新助手走结构化协议；旧版打包助手回 OCR_ERROR/旧格式时自动补走
+ * 原来的纯文字协议。这样应用和 OCR 助手可以分开升级，不会出现版本差就无结果。
+ */
+async function runOcrPriceRegion(x, y, w, h) {
+  if (!paddleReady && (!paddleInitTried || Date.now() >= paddleRetryAt)) {
+    await initPaddleOcr();
+  }
+  if (!paddleProc || !paddleReady) return { detail: null, text: null, source: 'unavailable' };
+  const detail = await runPaddleOcrDetail(x, y, w, h);
+  if (detail) {
+    return { detail, text: ocrDetailText(detail), source: 'detail' };
+  }
+  const text = await runPaddleOcr(x, y, w, h);
+  return { detail: null, text, source: 'legacy' };
 }
 
 /**
@@ -3157,6 +3201,8 @@ function loadSettings() {
     // 由主进程内嵌跑 server/server.js，让用户点一下就能自己开房
     serverAutoStart: false,     // 开机自动起服务端（默认关：绝大多数人只是客户端）
     serverPort: 8787,           // 服务端监听端口（默认值与 server/server.js 一致）
+    serverListen: 'all',        // all = 局域网/EasyTier；loopback = 只给本机 SakuraFrp 等隧道
+    serverPublicUrl: '',        // 给朋友的入口（LAN/EasyTier IP 或穿透域名:远程端口）
     // 房间联机（v2.0）：默认**不联机**，什么都不填时一行网络代码都不会执行
     room: {
       enabled: false,           // 总开关
@@ -3260,6 +3306,8 @@ function loadSettings() {
     const n = Math.round(Number(merged.serverPort));
     merged.serverPort = Number.isFinite(n) && n >= 1 && n <= 65535 ? n : defaults.serverPort;
     merged.serverAutoStart = !!merged.serverAutoStart;
+    merged.serverListen = merged.serverListen === 'loopback' ? 'loopback' : 'all';
+    merged.serverPublicUrl = String(merged.serverPublicUrl == null ? '' : merged.serverPublicUrl).trim();
   }
   // 战局提示音"最后几秒"：手改坏/老存档没有这个字段都要兜住（夹到 1~10）
   {
@@ -6442,7 +6490,9 @@ function ocrPriceHeight(payload) {
   const matched = !!(payload && payload.name);
   let h = 68; // 卡片外边距/内边距 + 标题行（26px 的「搜」按钮撑起来的）
   if (matched) h += 24;          // 跳蚤价那一行字号 15px，比普通行高（写「无」时也是这一行）
-  else h += 20;                  // "未匹配到物品"那一行
+  else h += 20;                  // 提示行
+  const picks = (!matched && payload && Array.isArray(payload.candidates)) ? payload.candidates.length : 0;
+  if (picks) h += picks * 32;    // 每个候选一行（实际高度仍由渲染层量完回报）
   if (m.sell && m.sell.length) h += 22;
   if (m.avg24 != null) h += 21;
   if (m.buy && m.buy.length) h += 22;
@@ -6529,6 +6579,11 @@ function ocrPriceHtml() {
     .row.avg24 .v { color: #cbd2dd; font-size: 12px; }
     .row.avg24 .v .ch { font-weight: 700; margin-left: 6px; }
     .none { color: #9aa3b2; font-size: 12px; }
+    .pick-hint { margin-bottom: 2px; }
+    .pick { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 5px; padding: 5px 8px; border: 1px solid rgba(96,165,250,.28); border-radius: 6px; background: rgba(96,165,250,.08); color: #e6e9ef; font: inherit; font-size: 12px; cursor: pointer; }
+    .pick:hover { border-color: rgba(96,165,250,.68); background: rgba(96,165,250,.18); }
+    .pick .pick-name { flex: 1; min-width: 0; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pick .pick-score { flex: none; color: #93c5fd; font-size: 10px; font-variant-numeric: tabular-nums; }
     /* 任务 / 藏身处需求：决定"这东西该卖还是该留"，所以单独一块、带分隔线 */
     .needs { margin-top: 6px; padding-top: 6px; border-top: 1px dashed rgba(255,255,255,0.12); }
     .need { display: flex; gap: 6px; align-items: baseline; padding: 1px 0; font-size: 11.5px; line-height: 18px; }
@@ -6609,7 +6664,16 @@ function ocrPriceHtml() {
         var bb=m.buy[0];
         rows.push('<div class="row buy"><span class="k">最低买价 · '+bb.name+'</span><span class="v">₽ '+fmt(bb.p)+'</span></div>');
       }
-      if(!matched) rows.push('<div class="none">' + (p.text ? '未匹配到物品：「'+p.text+'」' : '未识别到文字') + '</div>');
+      var candidates = (!matched && p.candidates) ? p.candidates : [];
+      if (!matched && candidates.length) {
+        rows.push('<div class="none pick-hint">识别不确定，请选择物品：</div>');
+        for (var ci=0; ci<candidates.length; ci++) {
+          var c = candidates[ci] || {};
+          rows.push('<button type="button" class="pick" data-ocr-pick="' + esc(c.id) + '" title="按这件物品重新查价">'
+            + '<span class="pick-name">' + esc(c.name || '') + '</span>'
+            + '<span class="pick-score">' + esc(c.score == null ? '' : c.score + '%') + '</span></button>');
+        }
+      } else if(!matched) rows.push('<div class="none">' + (p.text ? '未匹配到物品：「'+p.text+'」' : '未识别到文字') + '</div>');
       // 任务 / 藏身处需求：卖掉就废了的那种（FIR）用红字标出来
       var nd = p.needs || {};
       var nr = nd.rows || [];
@@ -6644,6 +6708,12 @@ function ocrPriceHtml() {
       // （不带的话资料库用它自己上次记的模式，就会出现"浮窗 PVE、点搜进去 PVP"）
       if (curItem) { window.api.openLibrary({ tab: 'keys', id: curItem.id, q: lastText, mode: curMode }); return; }
       window.api.openLibrary({ q: lastText, mode: curMode });
+    });
+    document.getElementById('rows').addEventListener('click', function(e){
+      var node = e.target && e.target.closest ? e.target.closest('[data-ocr-pick]') : null;
+      if (!node) return;
+      var id = node.getAttribute('data-ocr-pick');
+      if (id && window.api && window.api.ocrPick) window.api.ocrPick(id);
     });
     window.api.onOcrResult(function(p){ render(p); });
   </script></body></html>`;
@@ -6820,7 +6890,9 @@ async function triggerOcrPrice() {
     // 主进程全程 await，零阻塞。**不用 desktopCapturer**（getSources 会钉住主进程
     // 468~788ms，用户已经否掉两次："你脑馋啊，整个屏幕截图"）。
     const to = Date.now();
-    let rawText = await runOcr(x, y, availW, h);
+    const firstOcr = await runOcrPriceRegion(x, y, availW, h);
+    let rawText = firstOcr.text;
+    let ocrDetail = firstOcr.detail;
     // 连点 F3：这一轮已经被新的一次顶掉，立刻收工
     if (runId !== ocrRunSeq) return;
     trace.push(`ocr:${Date.now() - to}ms`);
@@ -6835,6 +6907,8 @@ async function triggerOcrPrice() {
     showOcrNotice('识别完成 · 匹配物品中…');
     let found = { items: [], phrase: '' };
     let bestGuess = null;  // 兜底：结果数最接近 1 的那一级
+    let ambiguousCandidates = [];
+    let ocrRank = null;
     // 「搜」= **最后真正用来定案的那段文字**（用户 2026-11-17："按搜会搜索多余的文字……
     // 应该搜索最后匹配的文字"）。
     //
@@ -6892,7 +6966,8 @@ async function triggerOcrPrice() {
       const altH = Math.max(h * 2, Math.round(240 * m.k));
       const altY = ptPhys.y - Math.round(altH / 2);
       // 回退框只在后台 OCR，不再把虚线框改成高框（用户要求：别让框突然变高）。
-      const altText = await runOcr(x, altY, availW, altH);
+      const altOcr = await runOcrPriceRegion(x, altY, availW, altH);
+      const altText = altOcr.text;
       if (runId !== ocrRunSeq) return;
       if (altText) {
         for (const s of ocrLineCandidates(altText)) {
@@ -6902,6 +6977,7 @@ async function triggerOcrPrice() {
             found = f;
             searchText = s;
             rawText = altText;
+            ocrDetail = altOcr.detail;
             trace.push('fallback-below:1');
             break;
           }
@@ -6912,10 +6988,38 @@ async function triggerOcrPrice() {
             found = f;
             searchText = altText;
             rawText = altText;
+            ocrDetail = altOcr.detail;
             trace.push('fallback-below:whole');
           }
         }
       }
+    }
+    // 精确索引只在“完整且唯一”时定案。OCR 认错一个字导致 0 个/多个时，
+    // 再用带置信度的模糊候选排序；第一、二名接近就停手，交给浮窗让玩家点选。
+    if (found.items.length !== 1 && econByText) {
+      ocrRank = rankOcrItems(econByText, ocrDetail || rawText, { topK: 4 });
+      if (ocrRank.decision === 'auto' && ocrRank.candidates.length) {
+        const top = ocrRank.candidates[0];
+        found = { items: [top.item], phrase: top.phrase || wholeText };
+        searchText = found.phrase;
+        trace.push(`rank:auto:${top.score.toFixed(2)}`);
+        ocrRank = null;   // 已自动定案，不再当候选列表展示
+      } else if (ocrRank.decision === 'ambiguous') {
+        ambiguousCandidates = ocrRank.candidates;
+        found = { items: [], phrase: '' };
+        trace.push(`rank:pick:${ambiguousCandidates.length}`);
+      } else {
+        ocrRank = null;
+      }
+    }
+    // 很老的助手没有结构化结果，模糊索引也认不出，但旧精确规则确实返回了多件：
+    // 仍然要让人选，不能像以前一样默默拿数组第一件当成答案。
+    if (!ambiguousCandidates.length && found.items.length > 1) {
+      ambiguousCandidates = found.items.slice(0, 4).map((item, i) => ({
+        item, score: Math.max(0.34, 1 - i * 0.15), phrase: searchText,
+      }));
+      found = { items: [], phrase: '' };
+      trace.push(`exact:pick:${ambiguousCandidates.length}`);
     }
     // 一个片段都没命中（未匹配）：退回整段原文，至少让「搜」还能搜点东西
     if (!searchText) searchText = wholeText;
@@ -6930,21 +7034,19 @@ async function triggerOcrPrice() {
     // `包糖糖糖28/70`），拿去搜会搜错。多件/未命中才退回定案片段。
     if (items.length === 1) searchText = items[0].name;
     let payload;
-    if (items.length) {
-      const it = items[0];
-      const m = priceSummary(it, mode);
-      // search：单件命中用物品名；多件/未命中用最后定案的那段 OCR 文字。
-      // 不用整段原文（会带上右边的玩家名 / 旁边物品标签）。
-      // 任务 / 藏身处需求：告诉玩家"这件东西要不要留"（FIR 的任务物品卖掉就废了）
-      payload = { text, search: searchText, name: it.name, short: it.short || it.nameEn || '', match: m, count: items.length, needs: needsOfItem(it.id, mode),
-        // 浮窗里的「搜」要知道这是不是钥匙：钥匙该落到资料库「钥匙」页（物品页已经不列钥匙了）。
-        // isKeyItem 先看 keys 的 id 集合（权威），再看 types —— 只认 types 的话，
-        // 哪天 items 里不再含钥匙就认不出来了。
-        itemId: it.id, isKey: isKeyItem(it, econKeyIds),
-        // 这次查价用的模式（pve / regular / pvps）：点「搜」跳资料库时带过去，
-        // 否则资料库用的是它自己上次记下的模式 —— 浮窗显示 PVE 价、点搜进去全是 PVP 价
-        // （用户 2026-11-17 报的）。
-        mode };
+    if (ambiguousCandidates.length) {
+      // 不报错，也不默默取第一件。候选只带精简字段，不把完整物品对象跨 IPC 复制。
+      payload = {
+        text, search: wholeText || text || '', name: '', match: {}, count: ambiguousCandidates.length, mode,
+        ambiguous: true,
+        candidates: ambiguousCandidates.map((x) => ({
+          id: x.item.id, name: x.item.name,
+          score: Math.round(Math.max(0, Math.min(1, x.score || 0)) * 100),
+        })),
+      };
+    } else if (items.length) {
+      // search：单件定案时用物品名；未命中才回到 OCR 原文。
+      payload = ocrMatchedPayload(items[0], mode, text, searchText, items.length);
     } else {
       payload = { text, search: searchText, name: '', match: {}, count: 0, mode };
     }
@@ -6975,9 +7077,14 @@ async function triggerOcrPrice() {
     // 是"框算小了把名字截断"还是"框算大了读到旁边的东西"。
     // 收敛宽度顶到上限（= m.w）时额外标出来 —— 说明这屏的框可能不够宽。
     const hitMax = lastOcrGoodH === dispPhysH && lastOcrGoodWidth >= m.w;
+    const ocrShape = ocrDetail
+      ? `结构化 ${ocrDetail.lines.length} 行/最低置信 ${ocrDetail.lines.length ? Math.min(...ocrDetail.lines.map((x) => x.score == null ? 1 : x.score)).toFixed(2) : '-'}`
+      : '旧版纯文本';
     appLog(`[ocr] 查价 ${Date.now() - t0}ms / 1 次 OCR + ${probe.tries} 级文字 / ${trace.join(' ')}`
       + ` / 屏高 ${dispPhysH} → 框 ${m.w}x${m.h} k=${m.k.toFixed(3)} 收敛${lastOcrGoodWidth || '-'}${hitMax ? '(顶到上限!)' : ''}`
       + ` / 命中 ${items.length}${items.length ? '：' + items[0].name : ''}`
+      + ` / ${ocrShape}`
+      + (ambiguousCandidates.length ? ` / 候选 ${ambiguousCandidates.map((x) => x.item.name).join('｜')}` : '')
       + ` / 原文 ${JSON.stringify(String(rawText == null ? '' : rawText).replace(/\r?\n/g, '⏎'))}`);
     // 不再定时消失：改为"鼠标按下就隐藏"（见 uiohook 的 mousedown 监听）
   } catch (e) {
@@ -7301,6 +7408,30 @@ function setupIpc() {
       try { ocrPriceWin.setPosition(pos.x, pos.y); } catch {}
     }
   });
+  // 模糊匹配没把握时由玩家点选；主进程按同一套价格/需求口径重画浮窗。
+  // 只接受当前查价浮窗发来的候选 id，不能让任意渲染窗口借这条通道伪造物品。
+  ipcMain.on('ocr:pick', (e, id) => {
+    if (!ocrPriceWin || ocrPriceWin.isDestroyed() || e.sender !== ocrPriceWin.webContents) return;
+    const old = ocrPricePayload;
+    if (!old || !old.ambiguous || !Array.isArray(old.candidates)) return;
+    if (!old.candidates.some((c) => String(c.id) === String(id))) return;
+    const it = econById && econById.get(String(id));
+    if (!it) return;
+    const mode = old.mode || resolvedGameMode().mode;
+    const payload = ocrMatchedPayload(it, mode, old.text || it.name, it.name, 1);
+    const upAt = (payload.match && payload.match.updated) || null;
+    payload.priceAt = upAt || econFetchedAt;
+    payload.priceClock = clockText(upAt || econFetchedAt);
+    payload.picked = true;
+    showOcrPriceWin(payload);
+    if (ocrAnchor && ocrAnchor.pt) {
+      lastOcrHit = {
+        payload, x: ocrAnchor.pt.x, y: ocrAnchor.pt.y,
+        at: Date.now(), mode, econFetchedAt,
+      };
+    }
+    appLog(`[ocr] 候选点选：${it.name}（原识别 ${JSON.stringify(String(old.text || '').slice(0, 100))}）`);
+  });
   // 钥匙详情：用在哪里（按地图归并）+ 怎么获得（商人/跳蚤/交换）+ 任务与藏身处需求
   ipcMain.handle('keys:info', (_e, id, mode) => keyInfo(id, mode));
   // 钥匙 -> 用到它的地图名（列表里搜"海岸线"就能筛出海岸线的钥匙）
@@ -7479,7 +7610,8 @@ function setupIpc() {
     // 房间配置变了（开关/地址/房间号/昵称/共享项）才重新握手
     if (roomChanged) syncRoom();
     // 本机服务端端口改了：正在跑就按新端口重起，否则设置页写着新端口、实际还挂在老端口上
-    if (patch && Object.prototype.hasOwnProperty.call(patch, 'serverPort') && localServer.running()) {
+    if (patch && (Object.prototype.hasOwnProperty.call(patch, 'serverPort')
+      || Object.prototype.hasOwnProperty.call(patch, 'serverListen')) && localServer.running()) {
       restartLocalServer().catch(() => {});
     }
     const tMid = Date.now();
@@ -7497,6 +7629,22 @@ function setupIpc() {
     const res = await probeServer(target.url, Number(target.port) || undefined);
     appLog(`[room] 测试连接 ${roomTargetText(target)} -> ${res.ok ? `OK ver=${res.ver} proto=${res.proto}` : `失败 ${res.error}`}`);
     return res;
+  });
+  ipcMain.handle('room:generate', () => generateRoomCredentials());
+  ipcMain.handle('room:parse-endpoint', (_e, input, preferredPort) => {
+    const raw = String(input == null ? '' : input).trim();
+    const wanted = Number(preferredPort);
+    const fallback = Number.isInteger(wanted) && wanted >= 1 && wanted <= 65535
+      ? wanted : (Number(settings.room && settings.room.port) || 8787);
+    const defaultPort = /^(wss|https):\/\//i.test(raw) ? 443 : fallback;
+    const info = parseServer(raw, defaultPort);
+    return info ? { ok: true, host: info.host, port: info.port, secure: info.secure } : { ok: false, error: '地址格式不正确' };
+  });
+  ipcMain.handle('clipboard:write', (_e, text) => {
+    const s = String(text == null ? '' : text);
+    if (!s || s.length > 8192) return false;
+    clipboard.writeText(s);
+    return true;
   });
   ipcMain.handle('room:status', () => (room ? room.snapshot() : null));
   ipcMain.handle('room:reconnect', () => {
@@ -7527,7 +7675,9 @@ function setupIpc() {
     // 数字框的 change 事件和点击谁先到不保证，传过来就不用赌了
     const want = Number(opts && opts.port);
     const port = Number.isFinite(want) && want >= 1 && want <= 65535 ? Math.round(want) : settings.serverPort;
-    const res = await localServer.start({ port });
+    const listen = opts && opts.listen === 'loopback' ? 'loopback' : settings.serverListen;
+    const host = listenHost(listen);
+    const res = await localServer.start({ port, host });
     appLog(`[local] 启动服务端 :${port} -> ${res.ok ? `OK 实际端口 ${res.state.port}` : `失败 ${res.error}`}`);
     broadcast({ server: res.state });
     return res;
@@ -8201,7 +8351,7 @@ function roomTargetText(cfg) {
  */
 function syncLocalServer() {
   if (!settings.serverAutoStart) return;
-  localServer.start({ port: settings.serverPort })
+  localServer.start({ port: settings.serverPort, host: listenHost(settings.serverListen) })
     .then((res) => {
       if (!res.ok) appLog(`[local] 开机自动开房失败：${res.error}`);
       else appLog(`[local] 开机自动开房成功，监听 :${res.state.port}`);
@@ -8213,7 +8363,7 @@ function syncLocalServer() {
 /** 换端口：先停干净再按新端口起（close() 是异步的，不等它会让新监听撞 EADDRINUSE） */
 async function restartLocalServer() {
   await localServer.stop();
-  const res = await localServer.start({ port: settings.serverPort });
+  const res = await localServer.start({ port: settings.serverPort, host: listenHost(settings.serverListen) });
   appLog(`[local] 按新端口重起服务端 -> ${res.ok ? `:${res.state.port}` : `失败 ${res.error}`}`);
   try { broadcast({ server: res.state }); } catch {}
   return res;

@@ -89,6 +89,8 @@ export const LIVE_FIELDS = [
   // ---- 在本机开房（服务端内嵌跑在应用里，见 src/local-server.js）----
   { sel: '#set-server-auto', path: 'serverAutoStart', kind: 'bool' },
   { sel: '#set-server-port', path: 'serverPort', kind: 'int', min: 1, max: 65535, fallback: 8787 },
+  { sel: '#set-server-listen', path: 'serverListen', kind: 'str' },
+  { sel: '#set-server-public-url', path: 'serverPublicUrl', kind: 'str' },
 ];
 
 /** 设置页里"只做事、不写配置"的控件（选了目录、打开文件夹、按下按键捕获…） */
@@ -100,6 +102,8 @@ export const LIVE_ACTIONS = [
   '#fitness-delays-reset', '#fitness-delays-cancel',
   '#settings-about', '#settings-close',
   '#room-test', '#room-connect', '#room-disconnect',
+  '#room-mode-host', '#room-mode-join', '#room-quick-host', '#room-random-id', '#room-random-pass',
+  '#room-address-normalize', '#room-invite-copy', '#room-invite-copy-pass', '#room-sakura-open',
   '#server-start', '#server-stop',
   '#set-mini-size-up', '#set-mini-size-up-capture', '#set-mini-size-down', '#set-mini-size-down-capture',
   // 都在 map.js 里自己接线，这里只是登记一下免得被"每个控件都要有归宿"的测试拦下

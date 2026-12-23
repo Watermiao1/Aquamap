@@ -83,7 +83,7 @@ test('模型还在加载时按快捷键：先弹「正在加载」，别让用�
   assert.match(fn, /if \(!paddleReady\) showOcrNotice\('OCR 正在加载，请稍候…'\);/, '没有"正在加载"提示');
   // 提示要在真正开始识别之前弹（否则等识别完才弹就没意义了）
   const noticeAt = fn.indexOf("showOcrNotice('OCR 正在加载，请稍候…')");
-  const runAt = fn.indexOf('await runOcr(');
+  const runAt = fn.indexOf('await runOcrPriceRegion(');
   assert.ok(noticeAt > 0 && runAt > noticeAt, '「正在加载」应该在开始识别之前弹出');
 
   // 加载完要用查价结果**覆盖**那句提示：浮窗是复用的，但建窗时 send 会被丢掉，

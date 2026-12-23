@@ -122,7 +122,7 @@ test('贴屏幕右边缘时宽度按显示器物理边界收回，虚线框跟�
   assert.match(body, /Math\.max\(m\.minW, Math\.min\(m\.w, rightPhys - x\)\)/,
     '没有按物理右边界算可用宽度 / 没留下限');
   // 只截一次：宽度就是最大可用宽度（物理像素，不再乘 sf）；虚线框按同一宽度换算回 DIP
-  assert.match(body, /let rawText = await runOcr\(x, y, availW, h\)/, '唯一一次 OCR 不是按最大可用宽度截的');
+  assert.match(body, /const firstOcr = await runOcrPriceRegion\(x, y, availW, h\);/, '首轮 OCR 不是按最大可用宽度截的');
   assert.match(body, /showOcrBox\(physRectToDip\(x, y, availW, h\)\)/, '虚线框没按最大可用宽度换算成 DIP');
 });
 

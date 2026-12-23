@@ -82,12 +82,15 @@ function errText(e, wantPort) {
 function state() {
   const running = !!srv;
   let health = null;
+  let bound = null;
   if (running) {
     try { health = srv.health(); } catch {}
+    try { bound = srv.server.address(); } catch {}
   }
   return {
     running,
     port,
+    host: (bound && bound.address) || (running && srv.cfg && srv.cfg.host) || '',
     lan: lanAddresses(),
     maxConnPerIp: (running && srv.cfg && srv.cfg.maxConnPerIp) || DEFAULT_MAX_CONN_PER_IP,
     error: lastError || loadError,

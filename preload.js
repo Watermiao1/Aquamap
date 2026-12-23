@@ -126,6 +126,8 @@ contextBridge.exposeInMainWorld('api', {
   },
   // 查价浮窗按真实内容高度自适应（渲染层量完回报，主进程 setSize 并重新夹位置）
   ocrResize: (h) => ipcRenderer.send('ocr:resize', h),
+  // 模糊匹配列出的候选：玩家点哪件，主进程就按哪件重发完整查价卡。
+  ocrPick: (id) => ipcRenderer.send('ocr:pick', String(id || '')),
   // 跳蚤价格后台刷新完成（每 10 分钟一轮）：资料库原地重读 economy/market，
   // 不整页 reload —— 用户正在看的页签、搜索词、分页都保留。
   onPricesUpdated: (cb) => {
@@ -160,6 +162,8 @@ contextBridge.exposeInMainWorld('api', {
   },
   // 房间联机（v2.0，默认关）
   roomTest: (cfg) => ipcRenderer.invoke('room:test', cfg),
+  roomGenerate: () => ipcRenderer.invoke('room:generate'),
+  roomParseEndpoint: (input, defaultPort) => ipcRenderer.invoke('room:parse-endpoint', String(input || ''), Number(defaultPort) || undefined),
   roomStatus: () => ipcRenderer.invoke('room:status'),
   roomReconnect: () => ipcRenderer.invoke('room:reconnect'),
   roomLeave: () => ipcRenderer.invoke('room:leave'),
@@ -168,4 +172,5 @@ contextBridge.exposeInMainWorld('api', {
   serverStatus: () => ipcRenderer.invoke('server:status'),
   serverStart: (opts) => ipcRenderer.invoke('server:start', opts),
   serverStop: () => ipcRenderer.invoke('server:stop'),
+  copyText: (text) => ipcRenderer.invoke('clipboard:write', String(text == null ? '' : text)),
 });

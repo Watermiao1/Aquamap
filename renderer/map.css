@@ -1344,6 +1344,53 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 .room-chip:hover { filter: brightness(1.15); }
 
 .room-card { grid-column: 1 / -1; }
+.room-card input[type=number], .room-card input[type=password], .room-card select {
+  width: 100%; margin-top: 4px; padding: 4px 7px; font-size: 12px; outline: none;
+  background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+}
+.room-card input[type=number]:focus, .room-card input[type=password]:focus, .room-card select:focus { border-color: var(--accent); }
+.room-mode-switch { display: inline-flex; gap: 2px; padding: 3px; margin: 2px 0 10px; border: 1px solid var(--line); border-radius: 9px; background: rgba(0,0,0,.18); }
+.room-mode-switch button { border: 0; border-radius: 6px; padding: 6px 12px; color: var(--muted); background: transparent; cursor: pointer; font: inherit; font-size: 12px; }
+.room-mode-switch button:hover { color: var(--text); }
+.room-mode-switch button.active { color: #fff; background: rgba(96,165,250,.24); box-shadow: inset 0 0 0 1px rgba(96,165,250,.35); }
+.room-card.mode-host [data-room-pane="join"], .room-card.mode-join [data-room-pane="host"] { display: none; }
+.room-pane { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: rgba(148,163,184,.045); }
+.room-pane-title { font-size: 12px; font-weight: 600; margin-bottom: 8px; color: var(--text); }
+.room-card .server-box { margin: 0; padding: 0; border: 0; background: transparent; }
+.room-host-row { align-items: end; }
+.room-join-row { align-items: end; }
+.room-endpoint-help { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding-bottom: 4px; }
+.room-endpoint-help button { white-space: nowrap; }
+.room-share-inline { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; min-height: 32px; }
+.room-share-inline .row { margin: 0; white-space: nowrap; }
+.room-identity { margin-top: 10px; padding-top: 10px; border-top: 1px dashed rgba(255,255,255,.10); }
+.room-field { min-width: 0; }
+.room-field > label { display: block; margin-bottom: 4px; }
+.room-input-action { display: flex; gap: 5px; }
+.room-input-action input { flex: 1; min-width: 0; }
+.room-input-action button { flex: none; }
+.room-public-label { margin-top: 9px; }
+.room-invite { margin-top: 10px; padding: 10px 12px; border: 1px solid rgba(52,211,153,.35); border-radius: 9px; background: rgba(52,211,153,.07); }
+.room-invite-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.room-invite-head span { font-size: 11px; color: #34d399; }
+.room-invite-data { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--muted); user-select: text; }
+.room-invite-data b { color: var(--text); font-weight: 600; }
+.room-guide { margin-top: 8px; padding: 7px 9px; border-radius: 7px; border: 1px solid var(--line); background: rgba(0,0,0,.14); font-size: 11px; color: var(--muted); }
+.room-guide summary { cursor: pointer; color: var(--text); }
+.room-guide ol { margin: 7px 0; padding-left: 20px; line-height: 1.65; }
+.room-main-actions { margin-top: 10px; }
+.primary-action { color: #fff !important; border-color: rgba(96,165,250,.62) !important; background: rgba(96,165,250,.24) !important; }
+.room-diag { display: grid; gap: 3px; margin-top: 7px; font-size: 11px; }
+.room-diag:empty { display: none; }
+.room-diag-row { display: flex; gap: 7px; align-items: baseline; }
+.room-diag-row .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #64748b; }
+.room-diag-row.ok .dot { background: #34d399; }
+.room-diag-row.warn .dot { background: #fbbf24; }
+.room-diag-row.bad .dot { background: #f87171; }
+.room-diag-row .k { flex: none; width: 84px; color: var(--muted); }
+.room-diag-row .v { min-width: 0; color: var(--text); word-break: break-word; }
+.room-advanced { margin-top: 10px; font-size: 11px; color: var(--muted); }
+.room-advanced summary { cursor: pointer; color: var(--text); }
 .room-state {
   margin-left: 8px; font-size: 11px; font-weight: 400; padding: 1px 7px;
   border-radius: 999px; border: 1px solid var(--line); color: var(--muted);
