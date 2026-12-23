@@ -8,7 +8,8 @@
  *  - 协议：app:// 提供本地数据（renderer 同源 fetch SVG/JSON）
  *  - 纯离线：无任何网络请求
  */
-const { app, BrowserWindow, ipcMain, dialog, protocol, net, Menu, screen, shell, globalShortcut, nativeImage, Tray, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, protocol, net, Menu, screen, shell, globalShortcut, nativeImage, Tray } = require('electron');
+const { clipboard } = require('electron');
 const path = require('path');
 
 /* ---------------------------------------------------------------------------

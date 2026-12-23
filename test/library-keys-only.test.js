@@ -94,7 +94,10 @@ test('明确打开某一件时先清掉搜索词（否则那行被过滤掉，�
 test('OCR 浮窗：认到钥匙就带 { tab: "keys", id } 跳过去', () => {
   const src = read('main.js');
   // 1) payload 里带 itemId / isKey（判据走 isKeyItem：先看 keys 的 id 集合，再看 types）
-  assert.match(src, /itemId: it\.id, isKey: isKeyItem\(it, econKeyIds\)/,
+  const helperAt = src.indexOf('function ocrMatchedPayload');
+  assert.ok(helperAt > 0, '找不到统一的 OCR 命中 payload 构造器');
+  const helper = src.slice(helperAt, helperAt + 1800);
+  assert.match(helper, /itemId: it\.id,\s*isKey: isKeyItem\(it, econKeyIds\)/,
     'OCR 查价的 payload 没带 isKey / itemId，或没走 isKeyItem 判据');
   // 2) 浮窗记下 curItem（只记 id：落到钥匙页 + 选中这一把），搜索框填的是**检测出的字**
   //    用户 2026-11-11 纠正过："检测出是什么字就搜索什么 —— 检测『…办公室钥匙』后半段

@@ -20,6 +20,12 @@ npm run changelog -- --from v2.1.0 --to HEAD       # 指定区间
 
 > 下一个版本的工作批次记在这里。
 
+### 2026-12-23 修正重构后遗留的跨平台旧断言
+
+- **Windows CI 反馈**：完整单测在 OCR 浮窗与托盘静态断言处失败；本机完整测试也找到最左优先的旧正则仍匹配重构前变量名。
+- **修法**：把剪贴板导入从 Electron 主解构中拆出，保留原有 Tray 导入形状；钥匙跳转与 OCR 排序测试改为验证新的统一 `ocrMatchedPayload` 和 `_ocr_lines`，功能本身不变。
+- **验证**：相关 `library-keys-only / minimize-tray / settings-map-ui-20261114 / update-wiring / about-page` 全过；macOS 全量 1372 项剩 5 项平台相关既有失败（`/private/var` 路径别名、Windows 盘符、Windows 缓存路径、Node 24 下 manual-extracts 子进程崩溃），与本次断言修复分开记录。
+
 ### 2026-12-23 Fork 主页改为重构说明
 
 - **用户要求**：“这个主页的 md 阅读可以改一下么，写一下重构的东西，不要找抄别人的了。”
