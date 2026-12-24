@@ -105,19 +105,19 @@ function createRaidAlerts(opts = {}) {
           clearScheduled();
           stats.queue++;
           mark('match-queue', ts);
-          log(`[alert] 开始匹配（等待服务器） group=${ev.groupId || '-'}`);
+          log('[响铃] 开始匹配，等待服务器');
           return [{ kind: 'match-queue', at: ts }];
         case 'matching-completed':
           phase = 'found';
           clearScheduled();
           stats.found++;
           mark('match-found', ts);
-          log('[alert] 匹配到了');
+          log('[响铃] 匹配到了');
           return [{ kind: 'match-found', at: ts }];
         case 'game-spawned':
           phase = 'countdown';
           scheduleCountdown(ts);
-          log(`[alert] 进入地图倒计时（约 ${countdownSec}s，最后 ${leadSec}s 提示）`);
+          log(`[响铃] 进入地图倒计时（约 ${countdownSec} 秒，最后 ${leadSec} 秒提醒）`);
           return [];
         case 'game-starting': {
           // 倒计时结束 = 真的要进图了：还没响完的立刻补一声，别静悄悄进去
@@ -127,7 +127,7 @@ function createRaidAlerts(opts = {}) {
           if (missed) {
             stats.ticks++;
             mark('countdown', ts);
-            log('[alert] 倒计时提前结束 -> 立刻提示');
+            log('[响铃] 倒计时提前结束，立刻提醒');
             return [{ kind: 'countdown', at: ts, remain: 0 }];
           }
           return [];
@@ -160,7 +160,7 @@ function createRaidAlerts(opts = {}) {
       for (const s of out) {
         stats.ticks++;
         mark('countdown', s.at);
-        log(`[alert] 进图倒计时 ${s.remain} 秒`);
+        log(`[响铃] 进图倒计时：还剩 ${s.remain} 秒`);
       }
       return out;
     },

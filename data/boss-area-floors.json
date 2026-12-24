@@ -1,0 +1,21 @@
+{
+ "_note": "BOSS 刷新范围（面状）的楼层映射：eftarkov 的 floor_key -> 我们底图的层名。只在「两套编号对不上」的图上需要（其余图 floor_key 就是层号，渲染层直接按序号比）。为什么需要：破冰船的 eftarkov 楼层是「地下4层…10层」这种**竖直层号**，而我们的瓦片底图是按**区域**分的（Storage/Security、Infirmary…），两边没法按序号对。值可以是字符串，也可以是**字符串数组**（一个 floor_key 在我们底图上被拆成好几张瓦片时，例如地下2层）。",
+ "_source": "用户 2026-12-08 逐层确认：地下4层=控制室、地下3层=轮机舱、地下2层=轮机舱（上层）+燃油泵（上+下）、地下1层=储藏；1..10 层与 data/tiles/icebreaker 的层序一致（Infirmary…Bridge Roof）",
+ "_verified": true,
+ "icebreaker": {
+  "-4": "Control Room",
+  "-3": "Engine Room",
+  "-2": ["Engine Room (upper)", "Fuel Pumps (lower)", "Fuel Pumps"],
+  "-1": "Storage/Security",
+  "1": "Infirmary",
+  "2": "Helipad",
+  "3": "Gym/Canteen",
+  "4": "Accommodation (lower)",
+  "5": "Accommodation (mid)",
+  "6": "Accommodation (upper)",
+  "7": "Officers' Deck",
+  "8": "Stairs (blocked)",
+  "9": "Bridge",
+  "10": "Bridge Roof"
+ }
+}

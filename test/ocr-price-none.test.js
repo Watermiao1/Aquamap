@@ -56,7 +56,9 @@ function loadPopup() {
     if (!els[id]) {
       els[id] = {
         id, innerHTML: '', textContent: '', disabled: false,
-        addEventListener() {}, getBoundingClientRect: () => ({ height: 120 }),
+        listeners: Object.create(null),
+        addEventListener(type, fn) { this.listeners[type] = fn; },
+        getBoundingClientRect: () => ({ height: 120 }),
       };
     }
     return els[id];
@@ -66,14 +68,21 @@ function loadPopup() {
     querySelector: () => ({ getBoundingClientRect: () => ({ height: 120 }) }),
   };
   let onResult = null;
+  const picked = [];
   const window = {
-    api: { ocrResize() {}, openLibrary() {}, onOcrResult(fn) { onResult = fn; } },
+    api: { ocrResize() {}, ocrPick(id) { picked.push(id); }, openLibrary() {}, onOcrResult(fn) { onResult = fn; } },
   };
   // new Function 只编译不执行顶层副作用以外的代码；这里真跑一遍，语法错会直接抛
   const factory = new Function('document', 'window', `${code}\nreturn { render: render };`);
   factory(document, window);
   assert.ok(onResult, '浮窗没注册 onOcrResult（主进程推过来的结果没人接）');
-  return { rows: () => el('rows').innerHTML, emit: (p) => onResult(p), el };
+  return {
+    rows: () => el('rows').innerHTML,
+    emit: (p) => onResult(p),
+    pick: (id) => el('rows').listeners.click({ target: { closest: () => ({ getAttribute: () => id }) } }),
+    picked,
+    el,
+  };
 }
 
 test('价格口径：跳蚤价只认 last / avg，不再用基准价兜底', () => {
@@ -119,6 +128,26 @@ test('浮窗真跑：没认到物品 → 只显示「未匹配到物品」，不
   const html = popup.rows();
   assert.match(html, /未匹配到物品：「一串乱码」/);
   assert.ok(!html.includes('跳蚤价'), '没认到物品却渲染了价格行');
+});
+
+test('浮窗真跑：模糊匹配不确定时列候选，点击哪件就把 id 报给主进程', () => {
+  const popup = loadPopup();
+  popup.emit({
+    text: 'RSP-30 反应式信号弹（红错）', search: 'RSP-30 反应式信号弹（红错）',
+    name: '', match: {}, ambiguous: true, mode: 'pve',
+    candidates: [
+      { id: 'red', name: 'RSP-30 反应式信号弹（红色）', score: 79 },
+      { id: 'yellow', name: 'RSP-30 反应式信号弹（黄色）', score: 73 },
+    ],
+  });
+  const html = popup.rows();
+  assert.match(html, /识别不确定，请选择物品/);
+  assert.match(html, /data-ocr-pick="red"/);
+  assert.match(html, /RSP-30 反应式信号弹（红色）/);
+  assert.match(html, /79%/);
+  assert.ok(!html.includes('跳蚤价'), '候选还没确认就摆了价格');
+  popup.pick('red');
+  assert.deepStrictEqual(popup.picked, ['red']);
 });
 
 test('「无」的样式：灰、比价格小一号，并说明原因', () => {

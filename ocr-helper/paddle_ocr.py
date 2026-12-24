@@ -8,7 +8,9 @@ PaddleOCR 常驻识别服务（替代 ocr-helper.exe 的 Windows OCR）。
     # 从 stdin 读一行：
     #   "<x> <y> <w> <h>"            截屏识别（屏幕坐标，物理像素）
     #   "f <path> [x y z w]"         识别**图片文件**（可选：只识别图内某一块）
-    # 识别结果向 stdout 输出一行文字（UTF-8），多行用 \n 连接。
+    # 普通请求的识别结果向 stdout 输出一行文字（UTF-8），多行用 \n 连接。
+    #   "d <x> <y> <w> <h>"         查价用：返回带 text/score/box 的单行 JSON。
+    # 新客户端优先走 d；旧版助手不认识 d 时客户端会自动退回普通纯文本协议。
     # 输入 "quit" 或 EOF 退出。
 
 用法（单次模式，调试用）：
@@ -222,20 +224,22 @@ def _scale_for(width):
     return SCALE
 
 
-def _ocr_image(img, scale=None, prefer_left=False):
-    """对一张 PIL 图做识别，返回按行拼接的文字（行间 \n）。
+def _ocr_lines(img, scale=None, prefer_left=False):
+    """识别图片并返回带置信度、位置框的文字行。
 
     prefer_left=True（**只给查价用**）：按每个文本框的左上角 x 排序，最左边的块
     排在最前面。PaddleOCR 默认按检测顺序输出，游戏里鼠标悬停的 tooltip 常常排在
     右边相邻物品的标签之后（实测截图输出过 "清 / 花瓶 / Clin玻璃清洁剂 / 156%"），
     主进程一拿第一个词去匹配就会认成旁边那个物品。
     任务截图识别不能开这个开关：那是整张大图，必须保持原来的行顺序。
+    返回的 box 已换算回**原始图片**坐标；Paddle 的 rec_boxes 是放大后图片上的坐标，
+    不除回来，调用方拿它做几何排序会随字体大小/分辨率漂移。
     """
     from PIL import Image
 
     # 放大 + 转成 numpy 数组（PaddleOCR 接受 ndarray / 路径 / bytes）
     if img.width < 1 or img.height < 1:
-        return ""
+        return []
     k = _scale_for(img.width) if scale is None else scale
     if k != 1:
         img = img.resize((int(img.width * k), int(img.height * k)), Image.LANCZOS)
@@ -246,31 +250,42 @@ def _ocr_image(img, scale=None, prefer_left=False):
     ocr = get_ocr()
     result = ocr.predict(arr)
 
-    texts = []
+    found = []
     for res in result:
         rec = res.get("rec_texts", [])
         boxes = res.get("rec_boxes", None)
-        usable = prefer_left and boxes is not None and len(boxes) == len(rec)
-        if usable:
-            pairs = []
-            for i, t in enumerate(rec):
-                t = (t or "").strip()
-                if not t:
-                    continue
+        scores = res.get("rec_scores", None)
+        for i, t in enumerate(rec):
+            t = (t or "").strip()
+            if not t:
+                continue
+            score = None
+            if scores is not None and i < len(scores):
                 try:
-                    x = float(boxes[i][0])   # rec_boxes = [x1, y1, x2, y2]
-                except Exception:
-                    x = float(i)             # 拿不到坐标就退回原顺序
-                pairs.append((x, i, t))
-            pairs.sort(key=lambda p: (p[0], p[1]))
-            texts.extend(p[2] for p in pairs)
-        else:
-            # 原来那个"按识别顺序"的口径（任务截图 / 文件识别都走这里）
-            for t in rec:
-                t = (t or "").strip()
-                if t:
-                    texts.append(t)
-    return "\n".join(texts)
+                    score = max(0.0, min(1.0, float(scores[i])))
+                except (TypeError, ValueError):
+                    score = None
+            box = None
+            if boxes is not None and i < len(boxes):
+                try:
+                    b = [float(v) / k for v in boxes[i]]
+                    box = [round(v, 2) for v in b]
+                except (TypeError, ValueError, IndexError):
+                    box = None
+            found.append({"text": t, "score": score, "box": box, "_i": i})
+
+    # 查价仍按最左优先；任务截图保持 Paddle 原始顺序。
+    # 没有坐标时用识别序号兜底，至少不会在 sort 时把这些行丢掉。
+    if prefer_left:
+        found.sort(key=lambda r: ((r["box"][0] if r["box"] else float(r["_i"])), r["_i"]))
+    for r in found:
+        r.pop("_i", None)
+    return found
+
+
+def _ocr_image(img, scale=None, prefer_left=False):
+    """对一张 PIL 图做识别，返回按行拼接的文字（行间 \n）。"""
+    return "\n".join(r["text"] for r in _ocr_lines(img, scale, prefer_left))
 
 
 def recognize(x, y, w, h):
@@ -285,6 +300,18 @@ def recognize(x, y, w, h):
 
     # 2. 识别：查价截的是屏幕上的一小块，固定放大 SCALE 倍（这条路径的精度是调过的，别动）
     return _ocr_image(img, SCALE, prefer_left=True)
+
+
+def recognize_detail(x, y, w, h):
+    """查价专用结构化识别：保留每一行的文字、置信度和原始截取区域坐标。"""
+    from PIL import ImageGrab
+    img = ImageGrab.grab(bbox=(x, y, x + w, y + h), all_screens=True)
+    return {
+        "version": 1,
+        "width": int(w),
+        "height": int(h),
+        "lines": _ocr_lines(img, SCALE, prefer_left=True),
+    }
 
 
 def recognize_file(path, box=None):
@@ -347,6 +374,20 @@ def main_serve():
         if line.lower() in ("quit", "exit", "q"):
             break
         parts = line.split()
+        # 结构化查价：d x y w h。旧版助手不认识 d，会回 OCR_ERROR；
+        # Node 端 parseOcrDetailResponse 返回 null 后自动补发一条普通坐标请求。
+        if parts[0].lower() in ("d", "detail"):
+            try:
+                if len(parts) < 5:
+                    raise ValueError("need x y w h")
+                x, y, w, h = (int(v) for v in parts[1:5])
+                w = max(8, w)
+                h = max(8, h)
+                data = recognize_detail(x, y, w, h)
+                emit(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+            except Exception as e:
+                emit("OCR_ERROR: %s: %s" % (type(e).__name__, e))
+            continue
         # 文件模式：f <path> [x y w h]（路径可能带空格，所以从右往左取那 4 个数字）
         if parts[0].lower() in ("f", "file"):
             rest = line[len(parts[0]):].strip()

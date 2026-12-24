@@ -15,7 +15,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { END_MARK, parsePaddleResponse, hasEndMark } = require('../src/ocr-protocol');
+const { END_MARK, parsePaddleResponse, parseOcrDetailResponse, ocrDetailText, hasEndMark } = require('../src/ocr-protocol');
 
 const ROOT = path.join(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf-8');
@@ -123,8 +123,9 @@ test('查价：一次 OCR + 逐级截取文字，显示用原文第一行', () =
   assert.ok(/if \(probe\.done\) \{[\s\S]{0,300}?break;/.test(main), '收敛到唯一结果时没有停');
   assert.match(main, /searchText = slice;/, '定案的那段文字没记下来（「搜」会退回整段原文）');
   assert.match(main, /lastOcrGoodWidth = wPhys/, '收敛后没记住这一档宽度（下次还得从默认宽度试起）');
-  // rawText 就是唯一一次 OCR 的原文（后面所有级别都从它截前缀）
-  assert.match(main, /let rawText = await runOcr\(x, y, availW, h\);/, '没有接住唯一一次 OCR 的原文');
+  // 查价先取结构化结果；新助手不可用时 runOcrPriceRegion 才回退旧的纯文字协议。
+  assert.match(main, /const firstOcr = await runOcrPriceRegion\(x, y, availW, h\);/, '没有接住首轮 OCR 结果');
+  assert.match(main, /let rawText = firstOcr\.text;/, '没有从首轮结果取出原文');
   // 传给浮窗的 text 截成第一行（浮窗"未匹配"时会回显，多行只会被 ellipsis 截掉）
   assert.ok(/const text = rawText \? String\(rawText\)\.split\(\/\\r\?\\n\/\)\[0\] : rawText/.test(main),
     '查价的 text 没有截成第一行');
@@ -135,4 +136,37 @@ test('查价：一次 OCR + 逐级截取文字，显示用原文第一行', () =
   // 匹配规则在 src/item-match.js，逐行拆开
   const match = read('src/item-match.js');
   assert.match(match, /String\(text\)\.split\(\/\\r\?\\n\/\)/, 'item-match 没有逐行拆');
+});
+
+test('结构化响应保留文字、置信度、位置框，并能还原多行原文', () => {
+  const raw = JSON.stringify({
+    version: 1, width: 450, height: 45,
+    lines: [
+      { text: ' AK-308 M-LOK 护木 ', score: 0.987, box: [3, 4, 220, 32] },
+      { text: '156 000 ₽', score: 0.91, box: [230, 5, 320, 28] },
+    ],
+  }) + '\n' + END_MARK + '\n';
+  const d = parseOcrDetailResponse(raw);
+  assert.strictEqual(d.lines.length, 2);
+  assert.strictEqual(d.lines[0].text, 'AK-308 M-LOK 护木');
+  assert.strictEqual(d.lines[0].score, 0.987);
+  assert.deepStrictEqual(d.lines[0].box, [3, 4, 220, 32]);
+  assert.strictEqual(ocrDetailText(d), 'AK-308 M-LOK 护木\n156 000 ₽');
+});
+
+test('旧版助手不认识结构化命令时回 null，调用方才能自动退回旧纯文本协议', () => {
+  assert.strictEqual(parseOcrDetailResponse('OCR_ERROR: bad args\n' + END_MARK), null);
+  assert.strictEqual(parseOcrDetailResponse('{坏 JSON}\n' + END_MARK), null);
+  assert.match(read('main.js'), /if \(detail\) \{[\s\S]{0,220}?const text = await runPaddleOcr\(x, y, w, h\);/,
+    '结构化响应失败后没有回退旧协议');
+});
+
+test('Python 新协议返回结构化 JSON，普通任务识别仍发纯文本', () => {
+  const py = read('ocr-helper/paddle_ocr.py');
+  assert.match(py, /def _ocr_lines\(img, scale=None, prefer_left=False\):/, '没有提取带 score/box 的识别行');
+  assert.match(py, /def recognize_detail\(x, y, w, h\):/, '没有查价结构化入口');
+  assert.match(py, /parts\[0\]\.lower\(\) in \("d", "detail"\)/, '常驻协议不认识 d 命令');
+  assert.match(py, /json\.dumps\(data, ensure_ascii=False, separators=/, '结构化响应没有压成单行 JSON');
+  assert.match(py, /return "\\n"\.join\(r\["text"\] for r in _ocr_lines\(img, scale, prefer_left\)\)/,
+    '旧纯文本输出没有继续复用同一次识别');
 });

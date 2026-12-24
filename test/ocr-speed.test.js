@@ -50,11 +50,11 @@ test('① 彻底不用 desktopCapturer：主进程不再抓整屏/缩略图', ()
 test('① 只 OCR 一次（最宽框），之后逐级截取文字，不再逐档截屏识别', () => {
   // 2026-11-16 起多了一次"回退框"OCR（tooltip 跑到鼠标下方时用高框再试一次），
   // 但"逐档截取文字"这条不能破：探测循环里绝不能再截屏。
-  assert.ok((price.match(/await runOcr\(/g) || []).length <= 2,
-    'runOcr 调了不止两次（用户要的是"识别一次然后逐级截取文字"）');
+  assert.ok((price.match(/await runOcrPriceRegion\(/g) || []).length <= 2,
+    '查价取字调了不止两次（首框一次 + 必要时回退框一次）');
   const probeLoop = price.slice(price.indexOf('while (!lineHit && (wPhys = probe.next())'), price.indexOf('if (probe.done)'));
-  assert.ok(!/runOcr\(/.test(probeLoop), '逐级探测里还在重新截屏识别');
-  assert.match(price, /let rawText = await runOcr\(x, y, availW, h\);/,
+  assert.ok(!/runOcrPriceRegion\(/.test(probeLoop), '逐级探测里还在重新截屏识别');
+  assert.match(price, /const firstOcr = await runOcrPriceRegion\(x, y, availW, h\);\s*\n\s*let rawText = firstOcr\.text;/,
     '唯一一次 OCR 不是按最大可用宽度截的');
   assert.match(price, /const slice = sliceOcrText\(rawText, wPhys, availW\);/,
     '后面各级没有从同一份文字里截前缀');
@@ -107,7 +107,7 @@ test('④ paddle 请求串行排队，失败也不能把队列卡死', () => {
 test('连点 F3：后一次顶掉前一次，旧一轮在 await 之后立刻退出', () => {
   assert.match(main, /let ocrRunSeq = 0;/, '没有作废令牌 ocrRunSeq');
   assert.match(price, /const runId = \+\+ocrRunSeq;/, '进入查价没有领号');
-  assert.match(price, /let rawText = await runOcr\(x, y, availW, h\);[\s\S]{0,200}?if \(runId !== ocrRunSeq\) return;/,
+  assert.match(price, /const firstOcr = await runOcrPriceRegion\(x, y, availW, h\);[\s\S]{0,220}?if \(runId !== ocrRunSeq\) return;/,
     'OCR 返回后没检查是否已被新一次顶掉');
   assert.match(price, /if \(runId !== ocrRunSeq\) return;[\s\S]{0,80}?showOcrPopup\(pt, disp, payload\);/,
     '弹窗之前没再确认一次，旧一轮会把旧结果弹出来');

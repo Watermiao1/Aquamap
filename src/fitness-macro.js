@@ -53,7 +53,7 @@ async function runFitnessMacro(opts = {}) {
 
   const first = await pressF();
   if (first !== 'ok') {
-    log(`按 F 失败（${first || '无响应'}），宏中止`);
+    log(`按 F 失败（${first || '无响应'}），已中止`);
     return false;
   }
 
@@ -61,7 +61,7 @@ async function runFitnessMacro(opts = {}) {
     await waitFn(delays[i]);
     const r = await leftClick();
     if (r !== 'ok') {
-      log(`第 ${i + 1}/${delays.length} 次左键失败（${r || '无响应'}），宏中止`);
+      log(`第 ${i + 1}/${delays.length} 次点击失败（${r || '无响应'}），已中止`);
       return false;
     }
   }

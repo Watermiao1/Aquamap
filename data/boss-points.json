@@ -1,478 +1,4349 @@
 {
-  "_note": "BOSS 刷新点位（含坐标），来自 eftarkov.com，2026-11-29 抓取。坐标已用本地 transform+bounds 换算成游戏坐标，13 张图全部落在 bounds 内。 terminal 因上游 transform 缺偏移（[0.2,0,0.2,0]）坐标不可信，已剔除。 Reshala 三点改用官方 zone 中心（eftarkov 像素换算有 40~85 米系统性偏差）。",
-  "_source": "https://www.eftarkov.com/map/<mapId>",
-  "fetchedAt": "2026-11-29T07:18:09.649Z",
-  "maps": {
-    "factory": {
-      "mapId": "55f2d3fd4bdc2d5f408b4567",
-      "points": [
-        {
-          "name": "Tagilla",
-          "bossId": "657f8b05f4c82973640b2348",
-          "floor": "1",
-          "x": 14.03,
-          "z": -3.38
-        },
-        {
-          "name": "邪教徒",
-          "bossId": "65764fae2bc38ef78e07648d",
-          "floor": "1",
-          "x": 7.95,
-          "z": -3.38
-        }
-      ]
+ "_note": "BOSS 刷新点位（世界坐标）。数据源 takefu.cn（用户 2026-12-08 指定），由 tools/fetch-boss-points.js 抓取 takefu 出生点图层里 sg=boss 的点。坐标是游戏世界坐标原值，未经任何换算；zone 是游戏 bot zone 名，floor 由 zone 名推断。名单外的 BOSS（例如 lighthouse 的 glukhar）不写入，见 _unmatched。按图按 BOSS 合并：takefu 没给的 BOSS 保留旧数据（带 legacy:true），见 _keptOld / _legacyBosses。",
+ "_source": "https://takefu.cn/map2/?map=<slug>  →  /map2/data/maps/<slug>.spawn.json",
+ "fetchedAt": "2026-12-23T09:20:48.969Z",
+ "maps": {
+  "factory": {
+   "points": [
+    {
+     "name": "tagilla",
+     "floor": "1",
+     "x": -20.76,
+     "z": 22.77,
+     "alt": 0.17,
+     "zone": "BotZone"
     },
-    "customs": {
-      "mapId": "56f40101d2720b2a4d8b45d6",
-      "points": [
-        {
-          "name": "Knight",
-          "bossId": "65764e1e2bc38ef78e076489",
-          "floor": "1",
-          "x": 109.82,
-          "z": -91.39
-        },
-        {
-          "name": "Partisan",
-          "bossId": "6575d9d8945bf78edd04c42b",
-          "floor": "1",
-          "x": 117.99,
-          "z": 18.87
-        },
-        {
-          "name": "猎人之路 - 愤怒守望者",
-          "bossId": "6570e5100b57c03ec90b970a",
-          "floor": "1",
-          "x": 135.75,
-          "z": 106.86
-        },
-        {
-          "name": "邪教徒",
-          "bossId": "65764fae2bc38ef78e07648d",
-          "floor": "1",
-          "x": 144.26,
-          "z": -131.07
-        },
-        {
-          "name": "Reshala",
-          "bossId": "6570e479a6560e4ee50c2b02",
-          "floor": "1",
-          "x": 175,
-          "z": 145,
-          "_place": "宿舍(ZoneDormitory)"
-        },
-        {
-          "name": "Reshala",
-          "bossId": "6570e479a6560e4ee50c2b02",
-          "floor": "1",
-          "x": 323,
-          "z": -108,
-          "_place": "新加油站(ZoneGasStation)"
-        },
-        {
-          "name": "Reshala",
-          "bossId": "6570e479a6560e4ee50c2b02",
-          "floor": "1",
-          "x": 110,
-          "z": -46,
-          "_place": "要塞(ZoneScavBase)"
-        }
-      ]
+    {
+     "name": "tagilla",
+     "floor": "1",
+     "x": 31.81,
+     "z": 21.2,
+     "alt": 0.14,
+     "zone": "BotZone"
     },
-    "woods": {
-      "mapId": "5704e3c2d2720bac5b8b4567",
-      "points": [
-        {
-          "name": "Knight",
-          "bossId": "65764e1e2bc38ef78e076489",
-          "floor": "1",
-          "x": 238.78,
-          "z": -726.33
-        },
-        {
-          "name": "Partisan",
-          "bossId": "6575d9d8945bf78edd04c42b",
-          "floor": "1",
-          "x": -38.05,
-          "z": -210.06
-        },
-        {
-          "name": "Shturman",
-          "bossId": "6570e5100b57c03ec90b970a",
-          "floor": "1",
-          "x": 69.96,
-          "z": -31.27
-        },
-        {
-          "name": "邪教徒",
-          "bossId": "65764fae2bc38ef78e07648d",
-          "floor": "1",
-          "x": 319.16,
-          "z": -59.59
-        },
-        {
-          "name": "邪教徒",
-          "bossId": "65764fae2bc38ef78e07648d",
-          "floor": "1",
-          "x": -47.47,
-          "z": -649.07
-        }
-      ]
+    {
+     "name": "tagilla",
+     "floor": "1",
+     "x": 18.13,
+     "z": -19.52,
+     "alt": -2.67,
+     "zone": "BotZone"
     },
-    "lighthouse": {
-      "mapId": "5704e4dad2720bb55b8b4567",
-      "points": [
-        {
-          "name": "Knight",
-          "bossId": "65764e1e2bc38ef78e076489",
-          "floor": "1",
-          "x": -97.07,
-          "z": 23.34
-        },
-        {
-          "name": "Partisan",
-          "bossId": "6575d9d8945bf78edd04c42b",
-          "floor": "1",
-          "x": -46.85,
-          "z": -212.81
-        },
-        {
-          "name": "Zryachiy",
-          "bossId": "6575d9cf0546f8b1de093df2",
-          "floor": "1",
-          "x": 378.06,
-          "z": 555.89
-        },
-        {
-          "name": "游荡者",
-          "bossId": "6575d9b8945bf78edd04c427",
-          "floor": "1",
-          "x": -102.12,
-          "z": 95.14
-        },
-        {
-          "name": "猎人之路 - 管理者",
-          "bossId": "65764e1e2bc38ef78e076489",
-          "floor": "1",
-          "x": -52.38,
-          "z": -808.96
-        },
-        {
-          "name": "猎人之路 - 管理者",
-          "bossId": "65764e1e2bc38ef78e076489",
-          "floor": "1",
-          "x": -21.71,
-          "z": -795.21
-        }
-      ]
+    {
+     "name": "tagilla",
+     "floor": "1",
+     "x": 57.7,
+     "z": 53.41,
+     "alt": 0.27,
+     "zone": "BotZone"
     },
-    "shoreline": {
-      "mapId": "5704e554d2720bac5b8b456e",
-      "points": [
-        {
-          "name": "Knight",
-          "bossId": "65764e1e2bc38ef78e076489",
-          "floor": "1",
-          "x": -467.5,
-          "z": 240.29
-        },
-        {
-          "name": "Partisan",
-          "bossId": "6575d9d8945bf78edd04c42b",
-          "floor": "1",
-          "x": -265.69,
-          "z": 36.59
-        },
-        {
-          "name": "Sanitar",
-          "bossId": "6570e59b0b57c03ec90b970e",
-          "floor": "1",
-          "x": 92.96,
-          "z": 103.13
-        },
-        {
-          "name": "Sanitar",
-          "bossId": "6570e59b0b57c03ec90b970e",
-          "floor": "1",
-          "x": -325.15,
-          "z": 492.2
-        },
-        {
-          "name": "俄军哨塔守卫",
-          "bossId": "6575dd94945bf78edd04c43c",
-          "floor": "1",
-          "x": -891.69,
-          "z": 375.17
-        },
-        {
-          "name": "俄军哨塔守卫",
-          "bossId": "6575dd94945bf78edd04c43c",
-          "floor": "1",
-          "x": -934.81,
-          "z": 361.12
-        },
-        {
-          "name": "邪教徒",
-          "bossId": "65764fae2bc38ef78e07648d",
-          "floor": "1",
-          "x": -228.6,
-          "z": -98.39
-        },
-        {
-          "name": "邪教徒",
-          "bossId": "65764fae2bc38ef78e07648d",
-          "floor": "1",
-          "x": 158.96,
-          "z": -260.39
-        }
-      ]
+    {
+     "name": "tagilla",
+     "floor": "1",
+     "x": 42.26,
+     "z": -9.52,
+     "alt": -2.61,
+     "zone": "BotZone"
     },
-    "reserve": {
-      "mapId": "5704e5fad2720bc05b8b4567",
-      "points": [
-        {
-          "name": "Glukhar",
-          "bossId": "6570e5674cc0d2ab1e05edbb",
-          "floor": "1",
-          "x": 193.3,
-          "z": -135.18
-        },
-        {
-          "name": "Glukhar",
-          "bossId": "6570e5674cc0d2ab1e05edbb",
-          "floor": "1",
-          "x": 47.26,
-          "z": -114.97
-        },
-        {
-          "name": "Glukhar",
-          "bossId": "6570e5674cc0d2ab1e05edbb",
-          "floor": "1",
-          "x": 66.27,
-          "z": -21.68
-        },
-        {
-          "name": "Glukhar",
-          "bossId": "6570e5674cc0d2ab1e05edbb",
-          "floor": "1",
-          "x": -152.45,
-          "z": 9.24
-        },
-        {
-          "name": "Glukhar",
-          "bossId": "6570e5674cc0d2ab1e05edbb",
-          "floor": "-1",
-          "x": 81.64,
-          "z": -133.9
-        },
-        {
-          "name": "Glukhar",
-          "bossId": "6570e5674cc0d2ab1e05edbb",
-          "floor": "1",
-          "x": -78.68,
-          "z": 160.64
-        },
-        {
-          "name": "Glukhar",
-          "bossId": "6570e5674cc0d2ab1e05edbb",
-          "floor": "1",
-          "x": -110.7,
-          "z": -180.65
-        },
-        {
-          "name": "掠夺者",
-          "bossId": "6575d9c40546f8b1de093dee",
-          "floor": "1",
-          "x": 150.41,
-          "z": -126.19
-        },
-        {
-          "name": "掠夺者",
-          "bossId": "6575d9c40546f8b1de093dee",
-          "floor": "-1",
-          "x": -124.17,
-          "z": -10.7
-        }
-      ]
+    {
+     "name": "tagilla",
+     "floor": "1",
+     "x": -19.94,
+     "z": 62.87,
+     "alt": 1.12,
+     "zone": "BotZone"
     },
-    "interchange": {
-      "mapId": "5714dbc024597771384a510d",
-      "points": [
-        {
-          "name": "Killa",
-          "bossId": "657f8a8d7db258e5600fe33d",
-          "floor": "2",
-          "x": -34.03,
-          "z": -48.42
-        },
-        {
-          "name": "Killa",
-          "bossId": "657f8a8d7db258e5600fe33d",
-          "floor": "3",
-          "x": 11.13,
-          "z": -46.96
-        },
-        {
-          "name": "Tagilla",
-          "bossId": "657f8b05f4c82973640b2348",
-          "floor": "1",
-          "x": -163.8,
-          "z": -140.59
-        },
-        {
-          "name": "挑衅",
-          "bossId": "657f8b05f4c82973640b2348",
-          "floor": "2",
-          "x": -16.71,
-          "z": -47.53
-        },
-        {
-          "name": "挑衅",
-          "bossId": "657f8b05f4c82973640b2348",
-          "floor": "2",
-          "x": -23.85,
-          "z": -14.1
-        },
-        {
-          "name": "挑衅",
-          "bossId": "657f8b05f4c82973640b2348",
-          "floor": "1",
-          "x": -52.21,
-          "z": 43.38
-        },
-        {
-          "name": "挑衅",
-          "bossId": "657f8b05f4c82973640b2348",
-          "floor": "1",
-          "x": 140.87,
-          "z": 245.69
-        }
-      ]
+    {
+     "name": "tagilla",
+     "floor": "1",
+     "x": 31.75,
+     "z": -0.3,
+     "alt": 0.15,
+     "zone": "BotZone"
     },
-    "streets-of-tarkov": {
-      "mapId": "5714dc692459777137212e12",
-      "points": [
-        {
-          "name": "Kaban",
-          "bossId": "6576500f526e320fbe03577f",
-          "floor": "1",
-          "x": 71.72,
-          "z": 286.74
-        },
-        {
-          "name": "Kollontay",
-          "bossId": "6576504b526e320fbe035783",
-          "floor": "1",
-          "x": -236.82,
-          "z": 140.29
-        },
-        {
-          "name": "Kollontay",
-          "bossId": "6576504b526e320fbe035783",
-          "floor": "2",
-          "x": -132.85,
-          "z": -28.58
-        }
-      ]
+    {
+     "name": "tagilla",
+     "floor": "1",
+     "x": 8.07,
+     "z": -8.61,
+     "alt": 0.1,
+     "zone": "BotZone"
     },
-    "ground-zero": {
-      "mapId": "653e6760052c01c1c805532f",
-      "points": [
-        {
-          "name": "邪教徒",
-          "bossId": "65764fae2bc38ef78e07648d",
-          "floor": "1",
-          "x": 38.41,
-          "z": 37.49
-        }
-      ]
+    {
+     "name": "tagilla",
+     "floor": "1",
+     "x": -32.09,
+     "z": 29.97,
+     "alt": -2.58,
+     "zone": "BotZone"
     },
-    "the-labyrinth": {
-      "mapId": "6733700029c367a3d40b02af",
-      "points": [
-        {
-          "name": "Shadow of Tagilla",
-          "bossId": "6575da159e27f4a85e081131",
-          "floor": "1",
-          "x": -4.84,
-          "z": 19.3
-        }
-      ]
+    {
+     "name": "tagilla",
+     "floor": "1",
+     "x": 35.92,
+     "z": 35.34,
+     "alt": 4.55,
+     "zone": "BotZone"
     },
-    "icebreaker": {
-      "mapId": "69af492a4819ea4ba10a69c5",
-      "points": [
-        {
-          "name": "Knight",
-          "bossId": "65764e1e2bc38ef78e076489",
-          "floor": "-1",
-          "x": 5.77,
-          "z": 23.9
-        },
-        {
-          "name": "Wedge",
-          "bossId": "6575dd800546f8b1de093df6",
-          "floor": "3",
-          "x": 7.78,
-          "z": 21.77
-        },
-        {
-          "name": "Wedge",
-          "bossId": "6575dd800546f8b1de093df6",
-          "floor": "4",
-          "x": 5.8,
-          "z": 21.28
-        },
-        {
-          "name": "游荡者",
-          "bossId": "6575d9b8945bf78edd04c427",
-          "floor": "-1",
-          "x": 5.77,
-          "z": 23.9
-        },
-        {
-          "name": "游荡者",
-          "bossId": "6575d9b8945bf78edd04c427",
-          "floor": "1",
-          "x": 5.86,
-          "z": 20.77
-        },
-        {
-          "name": "黑色军团",
-          "bossId": "6575dd6e9d3a0ddf660b9047",
-          "floor": "-1",
-          "x": 4.76,
-          "z": -38.04
-        },
-        {
-          "name": "黑色军团",
-          "bossId": "6575dd6e9d3a0ddf660b9047",
-          "floor": "1",
-          "x": 5.77,
-          "z": -9.17
-        },
-        {
-          "name": "黑色军团",
-          "bossId": "6575dd6e9d3a0ddf660b9047",
-          "floor": "2",
-          "x": -8.11,
-          "z": 11.31
-        },
-        {
-          "name": "黑色军团",
-          "bossId": "6575dd6e9d3a0ddf660b9047",
-          "floor": "7",
-          "x": 10.71,
-          "z": 21.46
-        },
-        {
-          "name": "黑色军团",
-          "bossId": "6575dd6e9d3a0ddf660b9047",
-          "floor": "2",
-          "x": 5.68,
-          "z": -32.02
-        }
-      ]
+    {
+     "name": "tagilla",
+     "floor": "1",
+     "x": 62.89,
+     "z": 5.4,
+     "alt": -2.64,
+     "zone": "BotZone"
+    },
+    {
+     "name": "tagilla",
+     "floor": "1",
+     "x": 15.25,
+     "z": 41.21,
+     "alt": 4.56,
+     "zone": "BotZone"
+    },
+    {
+     "name": "tagilla",
+     "floor": "1",
+     "x": 0.02,
+     "z": 55.87,
+     "alt": -2.61,
+     "zone": "BotZone"
+    },
+    {
+     "name": "tagilla",
+     "floor": "1",
+     "x": 22.37,
+     "z": 4.33,
+     "alt": 0.86,
+     "zone": "BotZone"
+    },
+    {
+     "name": "tagilla",
+     "floor": "1",
+     "x": -44.3,
+     "z": 38.87,
+     "alt": 1.12,
+     "zone": "BotZone"
+    },
+    {
+     "name": "tagilla",
+     "floor": "1",
+     "x": 10.53,
+     "z": -43.56,
+     "alt": 0.04,
+     "zone": "BotZone"
+    },
+    {
+     "name": "tagilla",
+     "floor": "1",
+     "x": 33.02,
+     "z": -33.12,
+     "alt": 0.05,
+     "zone": "BotZone"
+    },
+    {
+     "name": "tagilla",
+     "floor": "1",
+     "x": -6.77,
+     "z": 10.01,
+     "alt": 0.17,
+     "zone": "BotZone"
+    },
+    {
+     "name": "tagilla",
+     "floor": "1",
+     "x": -21.81,
+     "z": 32.56,
+     "alt": 2.74,
+     "zone": "BotZone"
+    },
+    {
+     "name": "tagilla",
+     "floor": "1",
+     "x": 4.73,
+     "z": -35.1,
+     "alt": 0.01,
+     "zone": "BotZone"
+    },
+    {
+     "name": "tagilla",
+     "floor": "1",
+     "x": 70.02,
+     "z": -69.04,
+     "alt": 0.25,
+     "zone": "BotZone"
+    },
+    {
+     "name": "tagilla",
+     "floor": "1",
+     "x": -19.27,
+     "z": -38.46,
+     "alt": 0.26,
+     "zone": "BotZone"
+    },
+    {
+     "name": "tagilla",
+     "floor": "1",
+     "x": 36.04,
+     "z": 38.35,
+     "alt": 1.09,
+     "zone": "BotZone"
+    },
+    {
+     "name": "tagilla",
+     "floor": "1",
+     "x": -19.19,
+     "z": -4.91,
+     "alt": -3.78,
+     "zone": "BotZone"
+    },
+    {
+     "name": "tagilla",
+     "floor": "1",
+     "x": 35.55,
+     "z": 36.41,
+     "alt": 8.23,
+     "zone": "BotZone"
+    },
+    {
+     "name": "tagilla",
+     "floor": "1",
+     "x": 23.83,
+     "z": -30.66,
+     "alt": -2.6,
+     "zone": "BotZone"
+    },
+    {
+     "name": "tagilla",
+     "floor": "1",
+     "x": 26.47,
+     "z": -34.41,
+     "alt": -2.49,
+     "zone": "BotZone"
+    },
+    {
+     "name": "tagilla",
+     "floor": "1",
+     "x": -5.89,
+     "z": -27.46,
+     "alt": 0.08,
+     "zone": "BotZone"
+    },
+    {
+     "name": "tagilla",
+     "floor": "1",
+     "x": 2.1,
+     "z": 63.06,
+     "alt": 1.1,
+     "zone": "BotZone"
+    },
+    {
+     "name": "tagilla",
+     "floor": "1",
+     "x": 15,
+     "z": 3.79,
+     "alt": 0.15,
+     "zone": "BotZone"
+    },
+    {
+     "name": "tagilla",
+     "floor": "1",
+     "x": -1.3,
+     "z": -5.5,
+     "alt": -2.64,
+     "zone": "BotZone"
+    },
+    {
+     "name": "tagilla",
+     "floor": "1",
+     "x": 30.76,
+     "z": 15.16,
+     "alt": 0.26,
+     "zone": "BotZone"
+    },
+    {
+     "name": "tagilla",
+     "floor": "1",
+     "x": 13.78,
+     "z": -21.65,
+     "alt": -2.29,
+     "zone": "BotZone"
+    },
+    {
+     "name": "tagilla",
+     "floor": "1",
+     "x": 0.34,
+     "z": 14.7,
+     "alt": -2.65,
+     "zone": "BotZone"
     }
+   ]
+  },
+  "customs": {
+   "points": [
+    {
+     "name": "reshala",
+     "floor": "1",
+     "x": 363.14,
+     "z": -109.22,
+     "alt": 1.32,
+     "zone": "ZoneGasStation"
+    },
+    {
+     "name": "reshala",
+     "floor": "1",
+     "x": 181.1,
+     "z": 178.05,
+     "alt": -0.11,
+     "zone": "ZoneDormitory"
+    },
+    {
+     "name": "reshala",
+     "floor": "1",
+     "x": 208.2,
+     "z": -116.86,
+     "alt": 1.78,
+     "zone": "ZoneGasStation"
+    },
+    {
+     "name": "reshala",
+     "floor": "1",
+     "x": 174.65,
+     "z": 152.71,
+     "alt": -0.13,
+     "zone": "ZoneDormitory"
+    },
+    {
+     "name": "reshala",
+     "floor": "1",
+     "x": 195.34,
+     "z": -126.13,
+     "alt": 1.79,
+     "zone": "ZoneGasStation"
+    },
+    {
+     "name": "reshala",
+     "floor": "1",
+     "x": 219.26,
+     "z": 196.37,
+     "alt": -0.56,
+     "zone": "ZoneDormitory"
+    },
+    {
+     "name": "reshala",
+     "floor": "1",
+     "x": 327.39,
+     "z": -102.24,
+     "alt": 1.52,
+     "zone": "ZoneGasStation"
+    },
+    {
+     "name": "reshala",
+     "floor": "1",
+     "x": 171.89,
+     "z": 172.21,
+     "alt": 2.83,
+     "zone": "ZoneDormitory"
+    },
+    {
+     "name": "reshala",
+     "floor": "1",
+     "x": 323.29,
+     "z": -98.48,
+     "alt": 1.65,
+     "zone": "ZoneGasStation"
+    },
+    {
+     "name": "reshala",
+     "floor": "1",
+     "x": 190.7,
+     "z": 175.85,
+     "alt": -0.13,
+     "zone": "ZoneDormitory"
+    },
+    {
+     "name": "reshala",
+     "floor": "1",
+     "x": 185.44,
+     "z": 182.8,
+     "alt": 2.84,
+     "zone": "ZoneDormitory"
+    },
+    {
+     "name": "reshala",
+     "floor": "1",
+     "x": 172.61,
+     "z": 157.34,
+     "alt": 2.84,
+     "zone": "ZoneDormitory"
+    },
+    {
+     "name": "reshala",
+     "floor": "1",
+     "x": 107.14,
+     "z": -47.89,
+     "alt": 16.22,
+     "zone": "ZoneDormitory"
+    },
+    {
+     "name": "reshala",
+     "floor": "1",
+     "x": 178.59,
+     "z": 181.28,
+     "alt": -0.13,
+     "zone": "ZoneDormitory"
+    },
+    {
+     "name": "reshala",
+     "floor": "1",
+     "x": 390.75,
+     "z": -87.58,
+     "alt": 1.6,
+     "zone": "ZoneGasStation"
+    },
+    {
+     "name": "reshala",
+     "floor": "1",
+     "x": 365.15,
+     "z": -108.9,
+     "alt": 1.32,
+     "zone": "ZoneGasStation"
+    },
+    {
+     "name": "reshala",
+     "floor": "1",
+     "x": 122.03,
+     "z": 129.29,
+     "alt": 0.26,
+     "zone": "ZoneDormitory"
+    },
+    {
+     "name": "reshala",
+     "floor": "1",
+     "x": 410.91,
+     "z": -112.01,
+     "alt": 1.39,
+     "zone": "ZoneGasStation"
+    },
+    {
+     "name": "reshala",
+     "floor": "1",
+     "x": 226.41,
+     "z": 121.28,
+     "alt": -0.86,
+     "zone": "ZoneDormitory"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": 99.53,
+     "z": -66.62,
+     "alt": 1.39,
+     "zone": "ZoneScavBase"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": 119.71,
+     "z": -34.1,
+     "alt": 1.11,
+     "zone": "ZoneScavBase"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": 87.05,
+     "z": -59.2,
+     "alt": 1.05,
+     "zone": "ZoneScavBase"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": 97.21,
+     "z": -42.69,
+     "alt": 1.43,
+     "zone": "ZoneScavBase"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": 113.02,
+     "z": -58.58,
+     "alt": 1.33,
+     "zone": "ZoneScavBase"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": 141.97,
+     "z": -14.98,
+     "alt": 1.15,
+     "zone": "ZoneScavBase"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": 122.22,
+     "z": -44.81,
+     "alt": 1.35,
+     "zone": "ZoneScavBase"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": 121.73,
+     "z": -42.93,
+     "alt": 1.35,
+     "zone": "ZoneScavBase"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": 102.48,
+     "z": -41.35,
+     "alt": 1.38,
+     "zone": "ZoneScavBase"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": 112.57,
+     "z": -56.44,
+     "alt": 1.33,
+     "zone": "ZoneScavBase"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": 89.96,
+     "z": -46.51,
+     "alt": 1.35,
+     "zone": "ZoneScavBase"
+    },
+    {
+     "name": "knight",
+     "bossId": "65764e1e2bc38ef78e076489",
+     "floor": "1",
+     "x": 109.82,
+     "z": -91.39,
+     "zone": null,
+     "legacy": true
+    },
+    {
+     "name": "partisan",
+     "bossId": "6575d9d8945bf78edd04c42b",
+     "floor": "1",
+     "x": 117.99,
+     "z": 18.87,
+     "zone": null,
+     "legacy": true
+    }
+   ]
+  },
+  "woods": {
+   "points": [
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": 9.66,
+     "z": -780.57,
+     "alt": 15.67,
+     "zone": "ZoneBrokenVill"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": -112.38,
+     "z": -728.05,
+     "alt": 12.76,
+     "zone": "ZoneBrokenVill"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": -49.76,
+     "z": -766.39,
+     "alt": 7.99,
+     "zone": "ZoneBrokenVill"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": -117.59,
+     "z": -729.39,
+     "alt": 11.9,
+     "zone": "ZoneBrokenVill"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": -23.7,
+     "z": -779.76,
+     "alt": 9.01,
+     "zone": "ZoneBrokenVill"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": -155.22,
+     "z": -620.36,
+     "alt": 18.25,
+     "zone": "ZoneBrokenVill"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": -52.24,
+     "z": -763.9,
+     "alt": 7.83,
+     "zone": "ZoneBrokenVill"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": 2.75,
+     "z": -777.28,
+     "alt": 14.67,
+     "zone": "ZoneBrokenVill"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": -86.89,
+     "z": -752.65,
+     "alt": 7.92,
+     "zone": "ZoneBrokenVill"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": -130.03,
+     "z": -726.55,
+     "alt": 9.56,
+     "zone": "ZoneBrokenVill"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": -84.18,
+     "z": -607.78,
+     "alt": 8.8,
+     "zone": "ZoneBrokenVill"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": -65.51,
+     "z": -595.39,
+     "alt": 9.21,
+     "zone": "ZoneBrokenVill"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": -55.95,
+     "z": -759.37,
+     "alt": 7.6,
+     "zone": "ZoneBrokenVill"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": 242.89,
+     "z": -164.25,
+     "alt": 1.48,
+     "zone": "ZoneMiniHouse"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": -231.19,
+     "z": -635.13,
+     "alt": 13.14,
+     "zone": "ZoneBrokenVill"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": -171.68,
+     "z": -617.7,
+     "alt": 14.77,
+     "zone": "ZoneBrokenVill"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": -174.91,
+     "z": -649.87,
+     "alt": 13.56,
+     "zone": "ZoneBrokenVill"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": -130.62,
+     "z": -623.17,
+     "alt": 13.04,
+     "zone": "ZoneBrokenVill"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": -174.46,
+     "z": -713.93,
+     "alt": 9.41,
+     "zone": "ZoneBrokenVill"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": -6.43,
+     "z": -786.35,
+     "alt": 10.97,
+     "zone": "ZoneBrokenVill"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": -108.48,
+     "z": -609.9,
+     "alt": 10.08,
+     "zone": "ZoneBrokenVill"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": 187.1,
+     "z": -149.56,
+     "alt": 3.34,
+     "zone": "ZoneMiniHouse"
+    },
+    {
+     "name": "shturman",
+     "floor": "1",
+     "x": -2.31,
+     "z": -74.57,
+     "alt": -1.47,
+     "zone": "ZoneWoodCutter"
+    },
+    {
+     "name": "shturman",
+     "floor": "1",
+     "x": 125.9,
+     "z": 4.92,
+     "alt": 0.24,
+     "zone": "ZoneWoodCutter"
+    },
+    {
+     "name": "shturman",
+     "floor": "1",
+     "x": 90.27,
+     "z": 116.15,
+     "alt": -15.86,
+     "zone": "ZoneWoodCutter"
+    },
+    {
+     "name": "shturman",
+     "floor": "1",
+     "x": 87.77,
+     "z": 114.39,
+     "alt": -15.81,
+     "zone": "ZoneWoodCutter"
+    },
+    {
+     "name": "shturman",
+     "floor": "1",
+     "x": 102.62,
+     "z": -152.19,
+     "alt": 7.2,
+     "zone": "ZoneWoodCutter"
+    },
+    {
+     "name": "shturman",
+     "floor": "1",
+     "x": 135.05,
+     "z": -174.15,
+     "alt": 8.43,
+     "zone": "ZoneWoodCutter"
+    },
+    {
+     "name": "shturman",
+     "floor": "1",
+     "x": -63.79,
+     "z": -233.02,
+     "alt": 19.12,
+     "zone": "ZoneWoodCutter"
+    },
+    {
+     "name": "shturman",
+     "floor": "1",
+     "x": 84.37,
+     "z": -444.31,
+     "alt": 18.39,
+     "zone": "ZoneWoodCutter"
+    },
+    {
+     "name": "shturman",
+     "floor": "1",
+     "x": 25.57,
+     "z": -226.61,
+     "alt": 11.31,
+     "zone": "ZoneWoodCutter"
+    },
+    {
+     "name": "shturman",
+     "floor": "1",
+     "x": 63.22,
+     "z": 35.22,
+     "alt": -7.59,
+     "zone": "ZoneWoodCutter"
+    },
+    {
+     "name": "shturman",
+     "floor": "1",
+     "x": 94.85,
+     "z": -203.72,
+     "alt": 6.71,
+     "zone": "ZoneWoodCutter"
+    },
+    {
+     "name": "shturman",
+     "floor": "1",
+     "x": 72.91,
+     "z": -220.45,
+     "alt": 11.87,
+     "zone": "ZoneWoodCutter"
+    },
+    {
+     "name": "shturman",
+     "floor": "1",
+     "x": -12.29,
+     "z": -229.31,
+     "alt": 13.78,
+     "zone": "ZoneWoodCutter"
+    },
+    {
+     "name": "shturman",
+     "floor": "1",
+     "x": -60.28,
+     "z": -230.12,
+     "alt": 18.83,
+     "zone": "ZoneWoodCutter"
+    },
+    {
+     "name": "knight",
+     "floor": "1",
+     "x": 280.46,
+     "z": -665.38,
+     "alt": 7.89,
+     "zone": "ZoneScavBase2"
+    },
+    {
+     "name": "knight",
+     "floor": "1",
+     "x": 103.95,
+     "z": -757.72,
+     "alt": 17.59,
+     "zone": "ZoneScavBase2"
+    },
+    {
+     "name": "knight",
+     "floor": "1",
+     "x": 135.88,
+     "z": -664.99,
+     "alt": 8.52,
+     "zone": "ZoneScavBase2"
+    },
+    {
+     "name": "knight",
+     "floor": "1",
+     "x": 56.11,
+     "z": -671.61,
+     "alt": 8.4,
+     "zone": "ZoneScavBase2"
+    },
+    {
+     "name": "knight",
+     "floor": "1",
+     "x": 179,
+     "z": -771.42,
+     "alt": 17.24,
+     "zone": "ZoneScavBase2"
+    },
+    {
+     "name": "knight",
+     "floor": "1",
+     "x": 309.93,
+     "z": -576.86,
+     "alt": 14.38,
+     "zone": "ZoneScavBase2"
+    },
+    {
+     "name": "knight",
+     "floor": "1",
+     "x": 263.9,
+     "z": -762.5,
+     "alt": 17.35,
+     "zone": "ZoneScavBase2"
+    },
+    {
+     "name": "knight",
+     "floor": "1",
+     "x": 269.67,
+     "z": -758.63,
+     "alt": 16.95,
+     "zone": "ZoneScavBase2"
+    },
+    {
+     "name": "knight",
+     "floor": "1",
+     "x": 293.83,
+     "z": -702.96,
+     "alt": 13.91,
+     "zone": "ZoneScavBase2"
+    },
+    {
+     "name": "knight",
+     "floor": "1",
+     "x": 268.7,
+     "z": -756.9,
+     "alt": 17.46,
+     "zone": "ZoneScavBase2"
+    },
+    {
+     "name": "knight",
+     "floor": "1",
+     "x": 281.7,
+     "z": -668.62,
+     "alt": 8.21,
+     "zone": "ZoneScavBase2"
+    },
+    {
+     "name": "knight",
+     "floor": "1",
+     "x": 96.41,
+     "z": -761.12,
+     "alt": 14.94,
+     "zone": "ZoneScavBase2"
+    },
+    {
+     "name": "knight",
+     "floor": "1",
+     "x": 280.36,
+     "z": -674.51,
+     "alt": 8.22,
+     "zone": "ZoneScavBase2"
+    },
+    {
+     "name": "knight",
+     "floor": "1",
+     "x": 101.13,
+     "z": -761.98,
+     "alt": 15.48,
+     "zone": "ZoneScavBase2"
+    },
+    {
+     "name": "knight",
+     "floor": "1",
+     "x": 157.49,
+     "z": -690.61,
+     "alt": 24.42,
+     "zone": "ZoneScavBase2"
+    },
+    {
+     "name": "partisan",
+     "bossId": "6575d9d8945bf78edd04c42b",
+     "floor": "1",
+     "x": -38.05,
+     "z": -210.06,
+     "zone": null,
+     "legacy": true
+    }
+   ]
+  },
+  "lighthouse": {
+   "points": [
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": -69.18,
+     "z": 112.9,
+     "alt": 26.78,
+     "zone": "Zone_Rocks"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": -144.54,
+     "z": 149.3,
+     "alt": 37.21,
+     "zone": "Zone_Rocks"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": -100.1,
+     "z": 544.86,
+     "alt": 0.04,
+     "zone": "Zone_Rocks"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": -93.54,
+     "z": -13.2,
+     "alt": 17.61,
+     "zone": "Zone_Chalet"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": -139.57,
+     "z": 238.51,
+     "alt": 31.22,
+     "zone": "Zone_Rocks"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": -45.18,
+     "z": 321.02,
+     "alt": 6.01,
+     "zone": "Zone_Rocks"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": 31.76,
+     "z": 371.66,
+     "alt": 6.89,
+     "zone": "Zone_Rocks"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": -128.05,
+     "z": 74.3,
+     "alt": 39.9,
+     "zone": "Zone_Rocks"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": -113.2,
+     "z": 153.7,
+     "alt": 30.69,
+     "zone": "Zone_Rocks"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": -152.92,
+     "z": 138.09,
+     "alt": 37.49,
+     "zone": "Zone_Rocks"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": -84.91,
+     "z": 20.15,
+     "alt": 17.13,
+     "zone": "Zone_Chalet"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": -127.98,
+     "z": 87.26,
+     "alt": 39.89,
+     "zone": "Zone_Rocks"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": -73.2,
+     "z": 4.48,
+     "alt": 11.47,
+     "zone": "Zone_Chalet"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": 47.01,
+     "z": 328.47,
+     "alt": 7.24,
+     "zone": "Zone_Rocks"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": 41.11,
+     "z": 345.21,
+     "alt": 7.55,
+     "zone": "Zone_Rocks"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": -145.71,
+     "z": 144.76,
+     "alt": 37.34,
+     "zone": "Zone_Rocks"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": -145.21,
+     "z": -72.22,
+     "alt": 26.72,
+     "zone": "Zone_Chalet"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": -128.51,
+     "z": -106.15,
+     "alt": 20.04,
+     "zone": "Zone_Chalet"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": -62.06,
+     "z": -134.26,
+     "alt": 19.85,
+     "zone": "Zone_Chalet"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": -116.14,
+     "z": -32.09,
+     "alt": 17.66,
+     "zone": "Zone_Chalet"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": -109.38,
+     "z": -24.28,
+     "alt": 17.63,
+     "zone": "Zone_Chalet"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": -123.58,
+     "z": -132.69,
+     "alt": 18.21,
+     "zone": "Zone_Chalet"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": -81,
+     "z": 19.28,
+     "alt": 16.45,
+     "zone": "Zone_Chalet"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": -113.92,
+     "z": 102.47,
+     "alt": 36.65,
+     "zone": "Zone_Rocks"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": -128.16,
+     "z": 95.27,
+     "alt": 39.9,
+     "zone": "Zone_Rocks"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": 25.05,
+     "z": 374.95,
+     "alt": 6.88,
+     "zone": "Zone_Rocks"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": -105.09,
+     "z": 89.31,
+     "alt": 33.21,
+     "zone": "Zone_Rocks"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": -124.53,
+     "z": -135.45,
+     "alt": 18.21,
+     "zone": "Zone_Chalet"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": -117.63,
+     "z": 113.7,
+     "alt": 37.03,
+     "zone": "Zone_Rocks"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": -148.04,
+     "z": 94.89,
+     "alt": 39.97,
+     "zone": "Zone_Rocks"
+    },
+    {
+     "name": "knight",
+     "bossId": "65764e1e2bc38ef78e076489",
+     "floor": "1",
+     "x": -97.07,
+     "z": 23.34,
+     "zone": null,
+     "legacy": true
+    },
+    {
+     "name": "partisan",
+     "bossId": "6575d9d8945bf78edd04c42b",
+     "floor": "1",
+     "x": -46.85,
+     "z": -212.81,
+     "zone": null,
+     "legacy": true
+    },
+    {
+     "name": "zryachiy",
+     "bossId": "6575d9cf0546f8b1de093df2",
+     "floor": "1",
+     "x": 378.06,
+     "z": 555.89,
+     "zone": null,
+     "legacy": true
+    }
+   ]
+  },
+  "shoreline": {
+   "points": [
+    {
+     "name": "sanitar",
+     "floor": "1",
+     "x": -320.1,
+     "z": 487.77,
+     "alt": -61.64,
+     "zone": "ZonePort"
+    },
+    {
+     "name": "sanitar",
+     "floor": "1",
+     "x": -308.75,
+     "z": 477.3,
+     "alt": -62.05,
+     "zone": "ZonePort"
+    },
+    {
+     "name": "sanitar",
+     "floor": "1",
+     "x": 128.37,
+     "z": 76.78,
+     "alt": -48.47,
+     "zone": "ZoneGreenHouses"
+    },
+    {
+     "name": "sanitar",
+     "floor": "1",
+     "x": 78.96,
+     "z": 91.58,
+     "alt": -48.41,
+     "zone": "ZoneGreenHouses"
+    },
+    {
+     "name": "sanitar",
+     "floor": "1",
+     "x": 160.56,
+     "z": 62.1,
+     "alt": -48.31,
+     "zone": "ZoneGreenHouses"
+    },
+    {
+     "name": "sanitar",
+     "floor": "1",
+     "x": 237.07,
+     "z": 213.76,
+     "alt": -52.92,
+     "zone": "ZoneGreenHouses"
+    },
+    {
+     "name": "sanitar",
+     "floor": "1",
+     "x": -323.52,
+     "z": 498.49,
+     "alt": -62.03,
+     "zone": "ZonePort"
+    },
+    {
+     "name": "sanitar",
+     "floor": "1",
+     "x": 110.25,
+     "z": 138.14,
+     "alt": -48.44,
+     "zone": "ZoneGreenHouses"
+    },
+    {
+     "name": "sanitar",
+     "floor": "1",
+     "x": -358.72,
+     "z": 523.11,
+     "alt": -62.05,
+     "zone": "ZonePort"
+    },
+    {
+     "name": "sanitar",
+     "floor": "1",
+     "x": -358.35,
+     "z": 555.87,
+     "alt": -62.05,
+     "zone": "ZonePort"
+    },
+    {
+     "name": "sanitar",
+     "floor": "1",
+     "x": 122.47,
+     "z": 92.82,
+     "alt": -48.46,
+     "zone": "ZoneGreenHouses"
+    },
+    {
+     "name": "sanitar",
+     "floor": "1",
+     "x": 123.42,
+     "z": 55.32,
+     "alt": -48.44,
+     "zone": "ZoneGreenHouses"
+    },
+    {
+     "name": "sanitar",
+     "floor": "1",
+     "x": -340.01,
+     "z": 500.88,
+     "alt": -62.05,
+     "zone": "ZonePort"
+    },
+    {
+     "name": "sanitar",
+     "floor": "1",
+     "x": -292.63,
+     "z": 493.69,
+     "alt": -62.04,
+     "zone": "ZonePort"
+    },
+    {
+     "name": "sanitar",
+     "floor": "1",
+     "x": 125.07,
+     "z": 136.39,
+     "alt": -48.47,
+     "zone": "ZoneGreenHouses"
+    },
+    {
+     "name": "sanitar",
+     "floor": "1",
+     "x": -356.95,
+     "z": 528.27,
+     "alt": -61.93,
+     "zone": "ZonePort"
+    },
+    {
+     "name": "sanitar",
+     "floor": "1",
+     "x": 122.43,
+     "z": 136.44,
+     "alt": -48.47,
+     "zone": "ZoneGreenHouses"
+    },
+    {
+     "name": "sanitar",
+     "floor": "1",
+     "x": 109.23,
+     "z": 95.88,
+     "alt": -48.45,
+     "zone": "ZoneGreenHouses"
+    },
+    {
+     "name": "sanitar",
+     "floor": "1",
+     "x": 134.3,
+     "z": 53.01,
+     "alt": -48.54,
+     "zone": "ZoneGreenHouses"
+    },
+    {
+     "name": "sanitar",
+     "floor": "1",
+     "x": -309.5,
+     "z": 505.6,
+     "alt": -62.05,
+     "zone": "ZonePort"
+    },
+    {
+     "name": "sanitar",
+     "floor": "1",
+     "x": -296.32,
+     "z": 490.16,
+     "alt": -62.05,
+     "zone": "ZonePort"
+    },
+    {
+     "name": "sanitar",
+     "floor": "1",
+     "x": 234,
+     "z": 146.8,
+     "alt": -56.1,
+     "zone": "ZoneGreenHouses"
+    },
+    {
+     "name": "sanitar",
+     "floor": "1",
+     "x": 233.49,
+     "z": 139.94,
+     "alt": -56.12,
+     "zone": "ZoneGreenHouses"
+    },
+    {
+     "name": "af",
+     "floor": "1",
+     "x": -960.73,
+     "z": 389.48,
+     "alt": -60.11,
+     "zone": "ZoneGateTowerLeft"
+    },
+    {
+     "name": "af",
+     "floor": "1",
+     "x": -947.28,
+     "z": 392.63,
+     "alt": -58.97,
+     "zone": "ZoneGateTowerLeft"
+    },
+    {
+     "name": "af",
+     "floor": "1",
+     "x": -988.3,
+     "z": 374.98,
+     "alt": -60.32,
+     "zone": "ZoneGateTowerLeft"
+    },
+    {
+     "name": "af",
+     "floor": "1",
+     "x": -984.41,
+     "z": 376.13,
+     "alt": -60.23,
+     "zone": "ZoneGateTowerLeft"
+    },
+    {
+     "name": "af",
+     "floor": "1",
+     "x": -944.3,
+     "z": 399,
+     "alt": -58.87,
+     "zone": "ZoneGateTowerLeft"
+    },
+    {
+     "name": "af",
+     "floor": "1",
+     "x": -992.03,
+     "z": 378.13,
+     "alt": -59.39,
+     "zone": "ZoneGateTowerLeft"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": -326.03,
+     "z": -105.62,
+     "alt": -5.14,
+     "zone": "ZoneSanatorium1"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": -234.6,
+     "z": -174.9,
+     "alt": -5.13,
+     "zone": "ZoneSanatorium2"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": -291.39,
+     "z": -54.54,
+     "alt": -5.91,
+     "zone": "ZoneSanatorium1"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": -168.7,
+     "z": -83.99,
+     "alt": -3.71,
+     "zone": "ZoneSanatorium2"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": -312.62,
+     "z": -83.32,
+     "alt": -3.71,
+     "zone": "ZoneSanatorium1"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": 162.59,
+     "z": -296.29,
+     "alt": -34.72,
+     "zone": "ZoneForestSpawn"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": 136.01,
+     "z": -188.54,
+     "alt": -40.72,
+     "zone": "ZoneForestSpawn"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": -156.27,
+     "z": -82.51,
+     "alt": -3.71,
+     "zone": "ZoneSanatorium1"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": -318.79,
+     "z": -173.13,
+     "alt": -5.14,
+     "zone": "ZoneSanatorium2"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": -197.61,
+     "z": -169.94,
+     "alt": -5.17,
+     "zone": "ZoneSanatorium2"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": -342.65,
+     "z": -82.83,
+     "alt": -3.71,
+     "zone": "ZoneSanatorium1"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": -295.39,
+     "z": -127.26,
+     "alt": -5.14,
+     "zone": "ZoneSanatorium2"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": 143.34,
+     "z": -288.24,
+     "alt": -33.54,
+     "zone": "ZoneForestSpawn"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": -231.3,
+     "z": -136.39,
+     "alt": -4.16,
+     "zone": "ZoneSanatorium2"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": -343.06,
+     "z": -113.16,
+     "alt": -5.14,
+     "zone": "ZoneSanatorium1"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": -325.73,
+     "z": -82.49,
+     "alt": -3.68,
+     "zone": "ZoneSanatorium1"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": -146.11,
+     "z": -82.62,
+     "alt": -3.71,
+     "zone": "ZoneSanatorium1"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": -170.96,
+     "z": -129.35,
+     "alt": -5.14,
+     "zone": "ZoneSanatorium2"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": -272.85,
+     "z": -133.51,
+     "alt": -4.15,
+     "zone": "ZoneSanatorium2"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": 181.43,
+     "z": -268.56,
+     "alt": -36.98,
+     "zone": "ZoneForestSpawn"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": -350.31,
+     "z": -175.09,
+     "alt": -5.14,
+     "zone": "ZoneSanatorium1"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": -135.68,
+     "z": -171.28,
+     "alt": -5.13,
+     "zone": "ZoneSanatorium2"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": 148.2,
+     "z": -256.7,
+     "alt": -37.4,
+     "zone": "ZoneForestSpawn"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": -227.11,
+     "z": -54.09,
+     "alt": -5.04,
+     "zone": "ZoneSanatorium2"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": -131.65,
+     "z": -103.83,
+     "alt": -5.09,
+     "zone": "ZoneSanatorium2"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": -195.01,
+     "z": -113.72,
+     "alt": -5.13,
+     "zone": "ZoneSanatorium2"
+    },
+    {
+     "name": "cultist-priest",
+     "floor": "1",
+     "x": -299.15,
+     "z": -151.41,
+     "alt": -5.14,
+     "zone": "ZoneSanatorium2"
+    },
+    {
+     "name": "knight",
+     "floor": "1",
+     "x": -443.9,
+     "z": 259.87,
+     "alt": -25.92,
+     "zone": "ZoneMeteoStation"
+    },
+    {
+     "name": "knight",
+     "floor": "1",
+     "x": -527.13,
+     "z": 287.35,
+     "alt": -27.04,
+     "zone": "ZoneMeteoStation"
+    },
+    {
+     "name": "knight",
+     "floor": "1",
+     "x": -490.86,
+     "z": 203.33,
+     "alt": -24.17,
+     "zone": "ZoneMeteoStation"
+    },
+    {
+     "name": "knight",
+     "floor": "1",
+     "x": -581.52,
+     "z": 109.78,
+     "alt": -43.55,
+     "zone": "ZoneMeteoStation"
+    },
+    {
+     "name": "knight",
+     "floor": "1",
+     "x": -443.48,
+     "z": 248.04,
+     "alt": -25.27,
+     "zone": "ZoneMeteoStation"
+    },
+    {
+     "name": "knight",
+     "floor": "1",
+     "x": -451.63,
+     "z": 286.03,
+     "alt": -25.66,
+     "zone": "ZoneMeteoStation"
+    },
+    {
+     "name": "knight",
+     "floor": "1",
+     "x": -464.85,
+     "z": 272.68,
+     "alt": -25.34,
+     "zone": "ZoneMeteoStation"
+    },
+    {
+     "name": "knight",
+     "floor": "1",
+     "x": -520.37,
+     "z": 284.63,
+     "alt": -25.89,
+     "zone": "ZoneMeteoStation"
+    },
+    {
+     "name": "knight",
+     "floor": "1",
+     "x": -574.95,
+     "z": 129.46,
+     "alt": -44.02,
+     "zone": "ZoneMeteoStation"
+    },
+    {
+     "name": "partisan",
+     "bossId": "6575d9d8945bf78edd04c42b",
+     "floor": "1",
+     "x": -265.69,
+     "z": 36.59,
+     "zone": null,
+     "legacy": true
+    }
+   ]
+  },
+  "reserve": {
+   "points": [
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": 31.49,
+     "z": -146.81,
+     "alt": -12.23,
+     "zone": "ZoneRailStrorage"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": -104.22,
+     "z": 33.83,
+     "alt": -14.5,
+     "zone": "ZoneSubCommand"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": -86.14,
+     "z": 21.38,
+     "alt": -14.4,
+     "zone": "ZoneSubCommand"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": -90.44,
+     "z": 14.51,
+     "alt": -14.51,
+     "zone": "ZoneSubCommand"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": 226.31,
+     "z": 31.42,
+     "alt": -6.83,
+     "zone": "ZoneRailStrorage"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": -82.44,
+     "z": 28.9,
+     "alt": -14.26,
+     "zone": "ZoneSubCommand"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": -10.27,
+     "z": -186.01,
+     "alt": -7.04,
+     "zone": "ZoneRailStrorage"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": 197.06,
+     "z": 42,
+     "alt": -6.33,
+     "zone": "ZoneRailStrorage"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": 23.48,
+     "z": -128.25,
+     "alt": -5.11,
+     "zone": "ZoneRailStrorage"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": -83.86,
+     "z": 44.85,
+     "alt": -6.82,
+     "zone": "ZoneSubCommand"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": 140.34,
+     "z": 22.31,
+     "alt": -10.8,
+     "zone": "ZoneRailStrorage"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": -6.03,
+     "z": -182.43,
+     "alt": -6.96,
+     "zone": "ZoneRailStrorage"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": 249.14,
+     "z": -28.23,
+     "alt": -6.45,
+     "zone": "ZoneRailStrorage"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": -117.59,
+     "z": 58.74,
+     "alt": -14.59,
+     "zone": "ZoneSubCommand"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": 41.44,
+     "z": -110.21,
+     "alt": -12.23,
+     "zone": "ZoneRailStrorage"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": -5.97,
+     "z": -180.04,
+     "alt": -7,
+     "zone": "ZoneRailStrorage"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": 126.44,
+     "z": 45.43,
+     "alt": -6.77,
+     "zone": "ZoneRailStrorage"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": 104.76,
+     "z": 12.85,
+     "alt": -7.01,
+     "zone": "ZoneRailStrorage"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": -7.28,
+     "z": -183.43,
+     "alt": -7.04,
+     "zone": "ZoneRailStrorage"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": -105.64,
+     "z": 21.84,
+     "alt": -14.5,
+     "zone": "ZoneSubCommand"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": -99.94,
+     "z": 17.43,
+     "alt": -14.51,
+     "zone": "ZoneSubCommand"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": 33.37,
+     "z": -142.63,
+     "alt": -12.23,
+     "zone": "ZoneRailStrorage"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": -85.14,
+     "z": 36.95,
+     "alt": -14.5,
+     "zone": "ZoneSubCommand"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": -89.81,
+     "z": 17.2,
+     "alt": -14.47,
+     "zone": "ZoneSubCommand"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": -94.91,
+     "z": 3.42,
+     "alt": -14.75,
+     "zone": "ZoneSubCommand"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": 102.42,
+     "z": 3.07,
+     "alt": -7.01,
+     "zone": "ZoneRailStrorage"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": 248.83,
+     "z": -18.01,
+     "alt": -6.02,
+     "zone": "ZoneRailStrorage"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": 102.75,
+     "z": -5.48,
+     "alt": -6.92,
+     "zone": "ZoneRailStrorage"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": 47.26,
+     "z": -93.33,
+     "alt": -12.08,
+     "zone": "ZoneRailStrorage"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": 248.31,
+     "z": -32.88,
+     "alt": -6.47,
+     "zone": "ZoneRailStrorage"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": 255.05,
+     "z": -42.14,
+     "alt": -6.41,
+     "zone": "ZoneRailStrorage"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": 176.25,
+     "z": 40.8,
+     "alt": -5.94,
+     "zone": "ZoneRailStrorage"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": -39.17,
+     "z": -174.54,
+     "alt": -7,
+     "zone": "ZoneRailStrorage"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": -255.55,
+     "z": -5.03,
+     "alt": -5.25,
+     "zone": "ZoneBarrack"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": 137.17,
+     "z": -231.95,
+     "alt": -6.51,
+     "zone": "ZoneSubStorage"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": 146.04,
+     "z": -230.53,
+     "alt": -6.85,
+     "zone": "ZoneSubStorage"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": 73.38,
+     "z": -38.34,
+     "alt": -15.5,
+     "zone": "ZoneSubStorage"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": -62.3,
+     "z": 37.87,
+     "alt": -7.02,
+     "zone": "ZoneBarrack"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": 58.35,
+     "z": -155.19,
+     "alt": -12.23,
+     "zone": "ZoneSubStorage"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": -143.15,
+     "z": -131.07,
+     "alt": -6.87,
+     "zone": "ZonePTOR2"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": 45.35,
+     "z": -196.34,
+     "alt": -0.79,
+     "zone": "ZoneSubStorage"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": -74.08,
+     "z": 27.01,
+     "alt": -6.82,
+     "zone": "ZoneBarrack"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": 169.48,
+     "z": -238.08,
+     "alt": -6.85,
+     "zone": "ZoneSubStorage"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": -174.14,
+     "z": 1.2,
+     "alt": -6.88,
+     "zone": "ZoneBarrack"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": -35.44,
+     "z": -34.11,
+     "alt": -7.04,
+     "zone": "ZoneBarrack"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": 243.13,
+     "z": -88.11,
+     "alt": -7.09,
+     "zone": "ZoneBarrack"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": -268.49,
+     "z": 17.05,
+     "alt": -6.35,
+     "zone": "ZoneBarrack"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": 62.91,
+     "z": 58.24,
+     "alt": -6.71,
+     "zone": "ZoneBarrack"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": 230.42,
+     "z": -117.53,
+     "alt": -6.85,
+     "zone": "ZoneBarrack"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": -154.14,
+     "z": -9.22,
+     "alt": -6.17,
+     "zone": "ZoneBarrack"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": 19.88,
+     "z": 8.48,
+     "alt": -6.89,
+     "zone": "ZoneBarrack"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": -168.39,
+     "z": 62.46,
+     "alt": -6.31,
+     "zone": "ZoneBarrack"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": -11.76,
+     "z": 170.05,
+     "alt": 19.02,
+     "zone": "ZoneBarrack"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": 217.32,
+     "z": -172.02,
+     "alt": -6.91,
+     "zone": "ZoneBarrack"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": 39.72,
+     "z": -188.59,
+     "alt": -0.21,
+     "zone": "ZoneSubStorage"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": -149.91,
+     "z": -10.41,
+     "alt": -6.18,
+     "zone": "ZoneBarrack"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": -11.23,
+     "z": 168.13,
+     "alt": 19.02,
+     "zone": "ZoneBarrack"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": 83.17,
+     "z": -123.12,
+     "alt": -12.22,
+     "zone": "ZoneSubStorage"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": 240.93,
+     "z": -94.94,
+     "alt": -7.05,
+     "zone": "ZoneBarrack"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": -163.12,
+     "z": -6.84,
+     "alt": -6.17,
+     "zone": "ZoneBarrack"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": 216.72,
+     "z": -176.89,
+     "alt": -6.87,
+     "zone": "ZoneBarrack"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": -52.99,
+     "z": 40.57,
+     "alt": -6.82,
+     "zone": "ZoneBarrack"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": 189.99,
+     "z": -97.79,
+     "alt": -6.68,
+     "zone": "ZoneBarrack"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": 219.21,
+     "z": -173.99,
+     "alt": -6.91,
+     "zone": "ZoneBarrack"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": 121.97,
+     "z": -120.28,
+     "alt": -12.25,
+     "zone": "ZoneSubStorage"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": 141.04,
+     "z": -223.09,
+     "alt": -6.5,
+     "zone": "ZoneSubStorage"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": -75.67,
+     "z": 186.87,
+     "alt": 21.23,
+     "zone": "ZoneBarrack"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": 225.13,
+     "z": -122.95,
+     "alt": -6.85,
+     "zone": "ZoneBarrack"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": 1.84,
+     "z": -40,
+     "alt": -6.93,
+     "zone": "ZoneBarrack"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": -29.71,
+     "z": -12.45,
+     "alt": -6.75,
+     "zone": "ZoneBarrack"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": -140.16,
+     "z": -35.54,
+     "alt": -6.96,
+     "zone": "ZoneBarrack"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": 30.67,
+     "z": -153.95,
+     "alt": -12.23,
+     "zone": "ZoneSubStorage"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": 66.2,
+     "z": -176.23,
+     "alt": -9.53,
+     "zone": "ZoneSubStorage"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": -6.52,
+     "z": -19.16,
+     "alt": -6.72,
+     "zone": "ZoneBarrack"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": -136.37,
+     "z": 41.58,
+     "alt": -14.63,
+     "zone": "ZoneBarrack"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": 35.91,
+     "z": -189.65,
+     "alt": -0.26,
+     "zone": "ZoneSubStorage"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": -153.22,
+     "z": 52.2,
+     "alt": -6.94,
+     "zone": "ZoneBarrack"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": 218.03,
+     "z": -175.68,
+     "alt": -6.91,
+     "zone": "ZoneBarrack"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": -118.6,
+     "z": -3.04,
+     "alt": -6.94,
+     "zone": "ZoneBarrack"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": 38.57,
+     "z": -184.23,
+     "alt": -0.54,
+     "zone": "ZoneSubStorage"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": 138.82,
+     "z": -229.27,
+     "alt": -6.8,
+     "zone": "ZoneSubStorage"
+    },
+    {
+     "name": "glukhar",
+     "floor": "1",
+     "x": 163.01,
+     "z": -166.4,
+     "alt": -5.11,
+     "zone": "ZoneSubStorage"
+    }
+   ]
+  },
+  "interchange": {
+   "points": [
+    {
+     "name": "killa",
+     "floor": "1",
+     "x": 281.22,
+     "z": 2.11,
+     "alt": 21.41,
+     "zone": "ZoneGoshan"
+    },
+    {
+     "name": "killa",
+     "floor": "1",
+     "x": 490.49,
+     "z": 189.8,
+     "alt": 30.53,
+     "zone": "ZoneOLI"
+    },
+    {
+     "name": "killa",
+     "floor": "1",
+     "x": 515.67,
+     "z": 107.53,
+     "alt": 25.33,
+     "zone": "ZoneOLI"
+    },
+    {
+     "name": "killa",
+     "floor": "1",
+     "x": 507.28,
+     "z": 148.5,
+     "alt": 25.64,
+     "zone": "ZoneOLI"
+    },
+    {
+     "name": "killa",
+     "floor": "1",
+     "x": -26.28,
+     "z": 81.58,
+     "alt": 21.46,
+     "zone": "ZoneOLI"
+    },
+    {
+     "name": "killa",
+     "floor": "1",
+     "x": 515.75,
+     "z": 105.78,
+     "alt": 25.33,
+     "zone": "ZoneOLI"
+    },
+    {
+     "name": "killa",
+     "floor": "1",
+     "x": 488.69,
+     "z": 189.31,
+     "alt": 30.87,
+     "zone": "ZoneOLI"
+    },
+    {
+     "name": "killa",
+     "floor": "1",
+     "x": 264.68,
+     "z": -1.16,
+     "alt": 21.34,
+     "zone": "ZoneGoshan"
+    },
+    {
+     "name": "killa",
+     "floor": "1",
+     "x": 515.12,
+     "z": 132.94,
+     "alt": 25.23,
+     "zone": "ZoneOLI"
+    },
+    {
+     "name": "killa",
+     "floor": "1",
+     "x": 423.63,
+     "z": 169.7,
+     "alt": 27.14,
+     "zone": "ZoneOLI"
+    },
+    {
+     "name": "killa",
+     "floor": "1",
+     "x": 424.4,
+     "z": 171.55,
+     "alt": 27.48,
+     "zone": "ZoneOLI"
+    },
+    {
+     "name": "killa",
+     "floor": "1",
+     "x": -55.03,
+     "z": -200.54,
+     "alt": 27.12,
+     "zone": "ZoneCenterBot"
+    },
+    {
+     "name": "killa",
+     "floor": "1",
+     "x": -28.28,
+     "z": 74.65,
+     "alt": 21.52,
+     "zone": "ZoneOLI"
+    },
+    {
+     "name": "killa",
+     "floor": "1",
+     "x": -26.55,
+     "z": 75.45,
+     "alt": 21.52,
+     "zone": "ZoneOLI"
+    },
+    {
+     "name": "killa",
+     "floor": "1",
+     "x": 515.2,
+     "z": 131.19,
+     "alt": 25.23,
+     "zone": "ZoneOLI"
+    },
+    {
+     "name": "killa",
+     "floor": "1",
+     "x": 252.91,
+     "z": 15.58,
+     "alt": 21.48,
+     "zone": "ZoneGoshan"
+    },
+    {
+     "name": "killa",
+     "floor": "1",
+     "x": 507.36,
+     "z": 146.75,
+     "alt": 25.64,
+     "zone": "ZoneOLI"
+    },
+    {
+     "name": "killa",
+     "floor": "1",
+     "x": -30.02,
+     "z": 81.77,
+     "alt": 21.46,
+     "zone": "ZoneOLI"
+    },
+    {
+     "name": "killa",
+     "floor": "1",
+     "x": 59.08,
+     "z": -90.85,
+     "alt": 36.63,
+     "zone": "ZoneIDEA"
+    },
+    {
+     "name": "killa",
+     "floor": "1",
+     "x": -26.48,
+     "z": 81.68,
+     "alt": 21.52,
+     "zone": "ZoneOLI"
+    },
+    {
+     "name": "killa",
+     "floor": "1",
+     "x": -51.92,
+     "z": -204.13,
+     "alt": 27.12,
+     "zone": "ZoneCenterBot"
+    },
+    {
+     "name": "killa",
+     "floor": "1",
+     "x": 242.69,
+     "z": 94.02,
+     "alt": 19.91,
+     "zone": "ZoneGoshan"
+    },
+    {
+     "name": "killa",
+     "floor": "1",
+     "x": 280.98,
+     "z": 28.06,
+     "alt": 21.37,
+     "zone": "ZoneGoshan"
+    },
+    {
+     "name": "killa",
+     "floor": "1",
+     "x": -35.65,
+     "z": -194.56,
+     "alt": 27.3,
+     "zone": "ZoneCenterBot"
+    },
+    {
+     "name": "tagilla",
+     "floor": "1",
+     "x": -65.83,
+     "z": -275.62,
+     "alt": 27.27,
+     "zone": "ZoneTagilla"
+    },
+    {
+     "name": "tagilla",
+     "floor": "1",
+     "x": 6.96,
+     "z": -238.91,
+     "alt": 27.12,
+     "zone": "ZoneTagilla"
+    },
+    {
+     "name": "tagilla",
+     "floor": "1",
+     "x": -70.54,
+     "z": -286.79,
+     "alt": 27.12,
+     "zone": "ZoneTagilla"
+    },
+    {
+     "name": "tagilla",
+     "floor": "1",
+     "x": -70.47,
+     "z": -261.67,
+     "alt": 27.12,
+     "zone": "ZoneTagilla"
+    }
+   ]
+  },
+  "streets-of-tarkov": {
+   "points": [
+    {
+     "name": "kollontay",
+     "floor": "1",
+     "x": -155.72,
+     "z": -58.13,
+     "alt": 0.66,
+     "zone": "ZoneClimova"
+    },
+    {
+     "name": "kollontay",
+     "floor": "1",
+     "x": -175.04,
+     "z": 105.13,
+     "alt": 1.16,
+     "zone": "ZoneMvd"
+    },
+    {
+     "name": "kollontay",
+     "floor": "1",
+     "x": -249.92,
+     "z": 232.53,
+     "alt": 2.31,
+     "zone": "ZoneMvd"
+    },
+    {
+     "name": "kollontay",
+     "floor": "1",
+     "x": -158.92,
+     "z": -27.77,
+     "alt": 0.65,
+     "zone": "ZoneClimova"
+    },
+    {
+     "name": "kollontay",
+     "floor": "1",
+     "x": -162.72,
+     "z": 180.07,
+     "alt": 3.14,
+     "zone": "ZoneMvd"
+    },
+    {
+     "name": "kollontay",
+     "floor": "1",
+     "x": -254.2,
+     "z": 149.63,
+     "alt": 2.99,
+     "zone": "ZoneMvd"
+    },
+    {
+     "name": "kollontay",
+     "floor": "1",
+     "x": -147.26,
+     "z": -66.35,
+     "alt": 0.64,
+     "zone": "ZoneClimova"
+    },
+    {
+     "name": "kollontay",
+     "floor": "1",
+     "x": -153.62,
+     "z": -64.64,
+     "alt": 0.68,
+     "zone": "ZoneClimova"
+    },
+    {
+     "name": "kollontay",
+     "floor": "1",
+     "x": -208.55,
+     "z": 187.38,
+     "alt": 3.42,
+     "zone": "ZoneMvd"
+    },
+    {
+     "name": "kollontay",
+     "floor": "1",
+     "x": -253.99,
+     "z": 125.36,
+     "alt": 2.99,
+     "zone": "ZoneMvd"
+    },
+    {
+     "name": "kollontay",
+     "floor": "1",
+     "x": -258.28,
+     "z": 140.75,
+     "alt": 2.32,
+     "zone": "ZoneMvd"
+    },
+    {
+     "name": "kollontay",
+     "floor": "1",
+     "x": -149.47,
+     "z": -65.26,
+     "alt": 5.14,
+     "zone": "ZoneClimova"
+    },
+    {
+     "name": "kollontay",
+     "floor": "1",
+     "x": -136.07,
+     "z": -71.29,
+     "alt": 0.64,
+     "zone": "ZoneClimova"
+    },
+    {
+     "name": "kaban",
+     "floor": "1",
+     "x": 85.81,
+     "z": 348.52,
+     "alt": 5.38,
+     "zone": "ZoneCarShowroom"
+    },
+    {
+     "name": "kaban",
+     "floor": "1",
+     "x": 78.04,
+     "z": 286.17,
+     "alt": 2.8,
+     "zone": "ZoneCarShowroom"
+    },
+    {
+     "name": "kaban",
+     "floor": "1",
+     "x": 76.33,
+     "z": 288.37,
+     "alt": 2.78,
+     "zone": "ZoneCarShowroom"
+    },
+    {
+     "name": "kaban",
+     "floor": "1",
+     "x": 101.45,
+     "z": 312.85,
+     "alt": 5.04,
+     "zone": "ZoneCarShowroom"
+    },
+    {
+     "name": "kaban",
+     "floor": "1",
+     "x": 101,
+     "z": 271.17,
+     "alt": 2.68,
+     "zone": "ZoneCarShowroom"
+    },
+    {
+     "name": "kaban",
+     "floor": "1",
+     "x": 81.4,
+     "z": 297.38,
+     "alt": 2.73,
+     "zone": "ZoneCarShowroom"
+    },
+    {
+     "name": "kaban",
+     "floor": "1",
+     "x": 89.82,
+     "z": 314.92,
+     "alt": 2.71,
+     "zone": "ZoneCarShowroom"
+    },
+    {
+     "name": "kaban",
+     "floor": "1",
+     "x": 101.47,
+     "z": 290.25,
+     "alt": 2.68,
+     "zone": "ZoneCarShowroom"
+    },
+    {
+     "name": "kaban",
+     "floor": "1",
+     "x": 71.82,
+     "z": 266.43,
+     "alt": 2.68,
+     "zone": "ZoneCarShowroom"
+    },
+    {
+     "name": "kaban",
+     "floor": "1",
+     "x": 82.27,
+     "z": 266.36,
+     "alt": 2.78,
+     "zone": "ZoneCarShowroom"
+    },
+    {
+     "name": "kaban",
+     "floor": "1",
+     "x": 95.92,
+     "z": 306.48,
+     "alt": 2.68,
+     "zone": "ZoneCarShowroom"
+    }
+   ]
+  },
+  "the-labyrinth": {
+   "points": [
+    {
+     "name": "shadow-of-tagilla",
+     "bossId": "6575da159e27f4a85e081131",
+     "floor": "1",
+     "x": -4.84,
+     "z": 19.3,
+     "zone": null,
+     "legacy": true
+    }
+   ]
+  },
+  "icebreaker": {
+   "points": [
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": -0.14,
+     "z": -75.23,
+     "alt": 16.15,
+     "zone": "BotZoneStern"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": 2.17,
+     "z": -22.1,
+     "alt": 15.72,
+     "zone": "BotZoneEngineHide"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": 11.63,
+     "z": -65.58,
+     "alt": 21.09,
+     "zone": "BotZoneSternTop"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": 2.34,
+     "z": -69.37,
+     "alt": 15.97,
+     "zone": "BotZoneStern"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": -9.82,
+     "z": -14.7,
+     "alt": 18.42,
+     "zone": "BotZoneEngineHide"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": -3.23,
+     "z": -21.54,
+     "alt": 15.72,
+     "zone": "BotZoneEngineHide"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": -9.82,
+     "z": -19.05,
+     "alt": 18.42,
+     "zone": "BotZoneEngineHide"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": 6.09,
+     "z": -72.38,
+     "alt": 15.97,
+     "zone": "BotZoneStern"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": -0.39,
+     "z": -21.36,
+     "alt": 17.04,
+     "zone": "BotZoneEngineHide"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": 0.68,
+     "z": -78.33,
+     "alt": 16.09,
+     "zone": "BotZoneStern"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": 6.27,
+     "z": 29.84,
+     "alt": 34.57,
+     "zone": "BotZoneInside_t4"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": -10.56,
+     "z": 16.85,
+     "alt": 21.07,
+     "zone": "BotZoneOutside_t3"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": -1.83,
+     "z": -22.58,
+     "alt": 15.72,
+     "zone": "BotZoneEngineHide"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": 9.4,
+     "z": -19.36,
+     "alt": 18.42,
+     "zone": "BotZoneEngineHide"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": -6.99,
+     "z": -16.65,
+     "alt": 10.27,
+     "zone": "BotZoneEngineHide"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": -1.76,
+     "z": 37.2,
+     "alt": 34.68,
+     "zone": "BotZoneInside_t4"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": -11.17,
+     "z": 13.7,
+     "alt": 21.07,
+     "zone": "BotZoneOutside_t3"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": -6.15,
+     "z": 36.22,
+     "alt": 34.58,
+     "zone": "BotZoneInside_t4"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": 3.27,
+     "z": -21.36,
+     "alt": 18.42,
+     "zone": "BotZoneEngineHide"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": -7.67,
+     "z": -68.16,
+     "alt": 21.11,
+     "zone": "BotZoneSternTop"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": -3.22,
+     "z": -22.58,
+     "alt": 15.72,
+     "zone": "BotZoneEngineHide"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": 3.44,
+     "z": 36.76,
+     "alt": 34.57,
+     "zone": "BotZoneInside_t4"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": 3.15,
+     "z": -21.79,
+     "alt": 15.72,
+     "zone": "BotZoneEngineHide"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": -1.53,
+     "z": -69.02,
+     "alt": 15.98,
+     "zone": "BotZoneStern"
+    },
+    {
+     "name": "the-wedge",
+     "floor": "1",
+     "x": 3.41,
+     "z": 37.05,
+     "alt": 23.77,
+     "zone": "BotZoneRoomsFour"
+    },
+    {
+     "name": "the-wedge",
+     "floor": "1",
+     "x": -3.65,
+     "z": 37.14,
+     "alt": 26.47,
+     "zone": "BotZoneRoomsFour"
+    },
+    {
+     "name": "the-wedge",
+     "floor": "1",
+     "x": -1.86,
+     "z": 43.09,
+     "alt": 23.77,
+     "zone": "BotZoneRoomsFour"
+    },
+    {
+     "name": "the-wedge",
+     "floor": "1",
+     "x": -6.7,
+     "z": 31.2,
+     "alt": 26.53,
+     "zone": "BotZoneRoomsFour"
+    },
+    {
+     "name": "the-wedge",
+     "floor": "1",
+     "x": 3.62,
+     "z": 37.14,
+     "alt": 26.47,
+     "zone": "BotZoneRoomsFour"
+    },
+    {
+     "name": "the-wedge",
+     "floor": "1",
+     "x": 3.86,
+     "z": 48.77,
+     "alt": 23.77,
+     "zone": "BotZoneRoomsFour"
+    },
+    {
+     "name": "the-wedge",
+     "floor": "1",
+     "x": 2.02,
+     "z": 43.39,
+     "alt": 23.77,
+     "zone": "BotZoneRoomsFour"
+    },
+    {
+     "name": "the-wedge",
+     "floor": "1",
+     "x": -2.02,
+     "z": 42.95,
+     "alt": 23.77,
+     "zone": "BotZoneRoomsFour"
+    },
+    {
+     "name": "the-wedge",
+     "floor": "1",
+     "x": 6.43,
+     "z": 45.21,
+     "alt": 23.77,
+     "zone": "BotZoneRoomsFour"
+    },
+    {
+     "name": "the-wedge",
+     "floor": "1",
+     "x": -2.69,
+     "z": 26.93,
+     "alt": 23.78,
+     "zone": "BotZoneRoomsFour"
+    },
+    {
+     "name": "the-wedge",
+     "floor": "1",
+     "x": -2.69,
+     "z": 37.05,
+     "alt": 23.77,
+     "zone": "BotZoneRoomsFour"
+    },
+    {
+     "name": "the-wedge",
+     "floor": "1",
+     "x": -1.48,
+     "z": 48.26,
+     "alt": 23.77,
+     "zone": "BotZoneRoomsFour"
+    },
+    {
+     "name": "the-wedge",
+     "floor": "1",
+     "x": 3.21,
+     "z": 26.93,
+     "alt": 23.77,
+     "zone": "BotZoneRoomsFour"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": -2.52,
+     "z": 39.05,
+     "alt": 18.37,
+     "zone": "BotZoneFront2"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": -11.7,
+     "z": 44.67,
+     "alt": 15.72,
+     "zone": "BotZoneKorrDown1"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": 0.91,
+     "z": 29.05,
+     "alt": 18.38,
+     "zone": "BotZoneRoom_Eng"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": -0.17,
+     "z": 27.32,
+     "alt": 18.37,
+     "zone": "BotZoneRoom_Eng"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": -11.61,
+     "z": 43.35,
+     "alt": 15.72,
+     "zone": "BotZoneKorrDown1"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": 0.43,
+     "z": 26.77,
+     "alt": 15.67,
+     "zone": "BotZoneRoom_Eng"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": -0.6,
+     "z": 38.7,
+     "alt": 15.67,
+     "zone": "BotZoneFront2"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": -1.63,
+     "z": 26.44,
+     "alt": 15.67,
+     "zone": "BotZoneRoom_Eng"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": 2.77,
+     "z": 37.43,
+     "alt": 15.67,
+     "zone": "BotZoneKorrDown1"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": -3.99,
+     "z": 47.58,
+     "alt": 15.67,
+     "zone": "BotZoneKorrDown1"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": 8.52,
+     "z": 31.46,
+     "alt": 18.42,
+     "zone": "BotZoneKorrDown1"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": 6.77,
+     "z": 32.75,
+     "alt": 18.42,
+     "zone": "BotZoneKorrDown1"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": -4.47,
+     "z": 36.78,
+     "alt": 18.37,
+     "zone": "BotZoneFront2"
+    },
+    {
+     "name": "rogue",
+     "floor": "1",
+     "x": 3.13,
+     "z": 43.55,
+     "alt": 15.77,
+     "zone": "BotZoneKorrDown1"
+    },
+    {
+     "name": "knight",
+     "bossId": "65764e1e2bc38ef78e076489",
+     "floor": "-1",
+     "x": 5.77,
+     "z": 23.9,
+     "zone": null,
+     "legacy": true
+    }
+   ]
+  },
+  "terminal": {
+   "points": [
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": 21.77,
+     "z": -353.93,
+     "alt": -60.42,
+     "zone": "Zone1BD1PortAmbush1"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": 290.68,
+     "z": -298.15,
+     "alt": -60.28,
+     "zone": "Zone1BD1HangarAmbush11"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": -73.28,
+     "z": 190.63,
+     "alt": -60.25,
+     "zone": "Zone2BDPort28"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": 20.01,
+     "z": -347.09,
+     "alt": -60.43,
+     "zone": "Zone1BD1PortAmbush1"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": -1.34,
+     "z": -313.31,
+     "alt": -60.39,
+     "zone": "Zone1BD1PortAmbush1"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": -6.75,
+     "z": 202.57,
+     "alt": -60.41,
+     "zone": "Zone2BDPort28"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": -181.16,
+     "z": 293.24,
+     "alt": -60.43,
+     "zone": "Zone2BDPort31"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": -122.53,
+     "z": 198.49,
+     "alt": -60.44,
+     "zone": "Zone2BDPort31"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": 189.5,
+     "z": -41.32,
+     "alt": -60.4,
+     "zone": "Zone2BDWarehouse18"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": 292.25,
+     "z": -308.54,
+     "alt": -60.28,
+     "zone": "Zone1BD1HangarAmbush11"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": 182.8,
+     "z": -34.28,
+     "alt": -60.4,
+     "zone": "Zone2BDWarehouse18"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": 275.63,
+     "z": -170.16,
+     "alt": -60.28,
+     "zone": "Zone1BD1HangarAmbush11"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": -85.97,
+     "z": 396.53,
+     "alt": -60.42,
+     "zone": "Zone2BDPort30"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": 281.62,
+     "z": -189.55,
+     "alt": -60.2,
+     "zone": "Zone1BD1HangarAmbush11"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": 210.25,
+     "z": 40.09,
+     "alt": -60.46,
+     "zone": "Zone2BDWarehouse18"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": 176.65,
+     "z": -34.7,
+     "alt": -60.4,
+     "zone": "Zone2BDWarehouse18"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": -372.02,
+     "z": 328.86,
+     "alt": -60.37,
+     "zone": "Zone2BDPort32"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": 274.13,
+     "z": -218.77,
+     "alt": -60.29,
+     "zone": "Zone1BD1HangarAmbush11"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": -176.67,
+     "z": 299.22,
+     "alt": -60.38,
+     "zone": "Zone2BDPort31"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": -134.63,
+     "z": 199.42,
+     "alt": -60.29,
+     "zone": "Zone2BDPort31"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": 269.26,
+     "z": -171.18,
+     "alt": -60.2,
+     "zone": "Zone1BD1HangarAmbush11"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": 273.96,
+     "z": -266.98,
+     "alt": -60.33,
+     "zone": "Zone1BD1HangarAmbush11"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": -124.84,
+     "z": 206.57,
+     "alt": -60.41,
+     "zone": "Zone2BDPort31"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": -12.73,
+     "z": 235.84,
+     "alt": -59.37,
+     "zone": "Zone2BDPort28"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": 197.77,
+     "z": 43.54,
+     "alt": -60.46,
+     "zone": "Zone2BDWarehouse18"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": -77.78,
+     "z": 197.92,
+     "alt": -60.41,
+     "zone": "Zone2BDPort28"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": -60.99,
+     "z": 181.9,
+     "alt": -60.39,
+     "zone": "Zone2BDPort28"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": 283.71,
+     "z": -171.78,
+     "alt": -60.2,
+     "zone": "Zone1BD1HangarAmbush11"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": -88.06,
+     "z": 406.08,
+     "alt": -60.42,
+     "zone": "Zone2BDPort30"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": 211,
+     "z": 29.23,
+     "alt": -60.46,
+     "zone": "Zone2BDWarehouse18"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": -349.68,
+     "z": 337.85,
+     "alt": -60.37,
+     "zone": "Zone2BDPort32"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": -361.26,
+     "z": 326.29,
+     "alt": -60.37,
+     "zone": "Zone2BDPort32"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": 20.38,
+     "z": -348.46,
+     "alt": -60.22,
+     "zone": "Zone1BD1PortAmbush1"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": 3.25,
+     "z": 204.67,
+     "alt": -60.41,
+     "zone": "Zone2BDPort28"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": 279.23,
+     "z": -304.18,
+     "alt": -60.28,
+     "zone": "Zone1BD1HangarAmbush11"
+    },
+    {
+     "name": "black-div",
+     "floor": "1",
+     "x": -77.19,
+     "z": 400.29,
+     "alt": -60.42,
+     "zone": "Zone2BDPort30"
+    },
+    {
+     "name": "af",
+     "floor": "1",
+     "x": -18.77,
+     "z": -113.26,
+     "alt": -60.25,
+     "zone": "Zone2VSRFPassMiddle15"
+    },
+    {
+     "name": "af",
+     "floor": "1",
+     "x": 9.07,
+     "z": -212.48,
+     "alt": -51.84,
+     "zone": "Zone1VSRFSnipeRoofPort2"
+    },
+    {
+     "name": "af",
+     "floor": "1",
+     "x": 175.52,
+     "z": 237.56,
+     "alt": -61.53,
+     "zone": "Zone2VSRFColumns22"
+    },
+    {
+     "name": "af",
+     "floor": "1",
+     "x": -289.44,
+     "z": 58.89,
+     "alt": -61.36,
+     "zone": "Zone2VSRFExit33"
+    },
+    {
+     "name": "af",
+     "floor": "1",
+     "x": -295.58,
+     "z": 58.77,
+     "alt": -61.35,
+     "zone": "Zone2VSRFExit33"
+    },
+    {
+     "name": "af",
+     "floor": "1",
+     "x": 132.38,
+     "z": 235.45,
+     "alt": -60.32,
+     "zone": "Zone2VSRFColumns22"
+    },
+    {
+     "name": "af",
+     "floor": "1",
+     "x": 132.29,
+     "z": 235.79,
+     "alt": -60.37,
+     "zone": "Zone2VSRFColumns22"
+    },
+    {
+     "name": "af",
+     "floor": "1",
+     "x": 141.07,
+     "z": 247.79,
+     "alt": -60.37,
+     "zone": "Zone2VSRFColumns22"
+    },
+    {
+     "name": "af",
+     "floor": "1",
+     "x": 133.81,
+     "z": -392.25,
+     "alt": -60.46,
+     "zone": "Zone1VSRF1Spawn3"
+    },
+    {
+     "name": "af",
+     "floor": "1",
+     "x": 197.76,
+     "z": -365.84,
+     "alt": -60.05,
+     "zone": "Zone1VSRF1Spawn3"
+    },
+    {
+     "name": "af",
+     "floor": "1",
+     "x": -299.12,
+     "z": 71.11,
+     "alt": -61.35,
+     "zone": "Zone2VSRFExit33"
+    },
+    {
+     "name": "af",
+     "floor": "1",
+     "x": -283.41,
+     "z": 60.15,
+     "alt": -61.36,
+     "zone": "Zone2VSRFExit33"
+    },
+    {
+     "name": "af",
+     "floor": "1",
+     "x": 129.74,
+     "z": 231.99,
+     "alt": -60.32,
+     "zone": "Zone2VSRFColumns22"
+    },
+    {
+     "name": "af",
+     "floor": "1",
+     "x": -14.54,
+     "z": -147.06,
+     "alt": -60.24,
+     "zone": "Zone2VSRFPassMiddle15"
+    },
+    {
+     "name": "af",
+     "floor": "1",
+     "x": 129.73,
+     "z": 241.1,
+     "alt": -60.37,
+     "zone": "Zone2VSRFColumns22"
+    },
+    {
+     "name": "af",
+     "floor": "1",
+     "x": 168.71,
+     "z": -213.27,
+     "alt": -60.27,
+     "zone": "Zone1VSRFStoreAmbush10"
+    },
+    {
+     "name": "af",
+     "floor": "1",
+     "x": 173.28,
+     "z": 198.57,
+     "alt": -61.53,
+     "zone": "Zone2VSRFColumns22"
+    },
+    {
+     "name": "af",
+     "floor": "1",
+     "x": 20.16,
+     "z": -211.72,
+     "alt": -51.84,
+     "zone": "Zone1VSRFSnipeRoofPort2"
+    },
+    {
+     "name": "af",
+     "floor": "1",
+     "x": -279.93,
+     "z": 60.53,
+     "alt": -61.4,
+     "zone": "Zone2VSRFExit33"
+    },
+    {
+     "name": "af",
+     "floor": "1",
+     "x": -282.19,
+     "z": 76.52,
+     "alt": -61.36,
+     "zone": "Zone2VSRFExit33"
+    },
+    {
+     "name": "af",
+     "floor": "1",
+     "x": 164.72,
+     "z": -218,
+     "alt": -60.25,
+     "zone": "Zone1VSRFStoreAmbush10"
+    },
+    {
+     "name": "af",
+     "floor": "1",
+     "x": 87.59,
+     "z": 133.89,
+     "alt": -60.26,
+     "zone": "Zone2VSRFColumns22"
+    },
+    {
+     "name": "af",
+     "floor": "1",
+     "x": 139.67,
+     "z": 228.56,
+     "alt": -60.32,
+     "zone": "Zone2VSRFColumns22"
+    },
+    {
+     "name": "af",
+     "floor": "1",
+     "x": 135.53,
+     "z": -387.87,
+     "alt": -60.02,
+     "zone": "Zone1VSRF1Spawn3"
+    },
+    {
+     "name": "af",
+     "floor": "1",
+     "x": 136.63,
+     "z": -402.66,
+     "alt": -60.45,
+     "zone": "Zone1VSRF1Spawn3"
+    },
+    {
+     "name": "af",
+     "floor": "1",
+     "x": 82.36,
+     "z": 140.64,
+     "alt": -60.3,
+     "zone": "Zone2VSRFColumns22"
+    }
+   ]
+  },
+  "the-lab": {
+   "points": [
+    {
+     "name": "raider",
+     "floor": "-1",
+     "x": -262.57,
+     "z": -330.62,
+     "alt": 0.05,
+     "zone": "BotZoneBasement"
+    },
+    {
+     "name": "raider",
+     "floor": "-1",
+     "x": -191.66,
+     "z": -321.19,
+     "alt": -4.05,
+     "zone": "BotZoneBasement"
+    },
+    {
+     "name": "raider",
+     "floor": "2",
+     "x": -116.09,
+     "z": -339.41,
+     "alt": 0.06,
+     "zone": "BotZoneFloor2"
+    },
+    {
+     "name": "raider",
+     "floor": "-1",
+     "x": -263.36,
+     "z": -392.01,
+     "alt": 0.06,
+     "zone": "BotZoneBasement"
+    },
+    {
+     "name": "raider",
+     "floor": "2",
+     "x": -134.36,
+     "z": -341.1,
+     "alt": 4.23,
+     "zone": "BotZoneFloor2"
+    },
+    {
+     "name": "raider",
+     "floor": "-1",
+     "x": -257.96,
+     "z": -385.45,
+     "alt": 0.05,
+     "zone": "BotZoneBasement"
+    },
+    {
+     "name": "raider",
+     "floor": "-1",
+     "x": -262.57,
+     "z": -356.57,
+     "alt": 0.05,
+     "zone": "BotZoneBasement"
+    },
+    {
+     "name": "raider",
+     "floor": "-1",
+     "x": -259.55,
+     "z": -336.33,
+     "alt": 0.05,
+     "zone": "BotZoneBasement"
+    },
+    {
+     "name": "raider",
+     "floor": "-1",
+     "x": -219.66,
+     "z": -389.03,
+     "alt": -4.01,
+     "zone": "BotZoneBasement"
+    },
+    {
+     "name": "raider",
+     "floor": "-1",
+     "x": -279.68,
+     "z": -352.99,
+     "alt": 0.1,
+     "zone": "BotZoneBasement"
+    },
+    {
+     "name": "raider",
+     "floor": "2",
+     "x": -240.57,
+     "z": -418.96,
+     "alt": 0.07,
+     "zone": "BotZoneFloor2"
+    },
+    {
+     "name": "raider",
+     "floor": "-1",
+     "x": -259.84,
+     "z": -350.63,
+     "alt": 0.2,
+     "zone": "BotZoneBasement"
+    },
+    {
+     "name": "raider",
+     "floor": "-1",
+     "x": -191.66,
+     "z": -324.25,
+     "alt": -4.03,
+     "zone": "BotZoneBasement"
+    },
+    {
+     "name": "raider",
+     "floor": "2",
+     "x": -198.31,
+     "z": -340.15,
+     "alt": -5.05,
+     "zone": "BotZoneFloor2"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": -213.12,
+     "z": -378.75,
+     "alt": 0.05,
+     "zone": "BotZoneFloor1"
+    },
+    {
+     "name": "raider",
+     "floor": "-1",
+     "x": -140.56,
+     "z": -416.76,
+     "alt": -4.05,
+     "zone": "BotZoneBasement"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": -202.23,
+     "z": -393.88,
+     "alt": 0.05,
+     "zone": "BotZoneFloor1"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": -158.61,
+     "z": -253.28,
+     "alt": 1.45,
+     "zone": "BotZoneFloor1"
+    },
+    {
+     "name": "raider",
+     "floor": "-1",
+     "x": -279.61,
+     "z": -365.45,
+     "alt": 0.05,
+     "zone": "BotZoneBasement"
+    },
+    {
+     "name": "raider",
+     "floor": "2",
+     "x": -218.17,
+     "z": -419.99,
+     "alt": 0.05,
+     "zone": "BotZoneFloor2"
+    },
+    {
+     "name": "raider",
+     "floor": "2",
+     "x": -170.1,
+     "z": -370.67,
+     "alt": 0.05,
+     "zone": "BotZoneFloor2"
+    },
+    {
+     "name": "raider",
+     "floor": "-1",
+     "x": -219.55,
+     "z": -387.95,
+     "alt": -4.01,
+     "zone": "BotZoneBasement"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": -156.94,
+     "z": -418.27,
+     "alt": 0.05,
+     "zone": "BotZoneFloor1"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": -182.72,
+     "z": -253.56,
+     "alt": 1.49,
+     "zone": "BotZoneFloor1"
+    },
+    {
+     "name": "raider",
+     "floor": "-1",
+     "x": -185.68,
+     "z": -359.07,
+     "alt": 0.05,
+     "zone": "BotZoneBasement"
+    },
+    {
+     "name": "raider",
+     "floor": "-1",
+     "x": -265.67,
+     "z": -340.56,
+     "alt": 0.05,
+     "zone": "BotZoneBasement"
+    },
+    {
+     "name": "raider",
+     "floor": "2",
+     "x": -240.88,
+     "z": -423.22,
+     "alt": 0.08,
+     "zone": "BotZoneFloor2"
+    },
+    {
+     "name": "raider",
+     "floor": "2",
+     "x": -239.7,
+     "z": -423.27,
+     "alt": 0.05,
+     "zone": "BotZoneFloor2"
+    },
+    {
+     "name": "raider",
+     "floor": "2",
+     "x": -206.27,
+     "z": -290.98,
+     "alt": 1.45,
+     "zone": "BotZoneFloor2"
+    },
+    {
+     "name": "raider",
+     "floor": "2",
+     "x": -231.64,
+     "z": -286.69,
+     "alt": 0.1,
+     "zone": "BotZoneFloor2"
+    },
+    {
+     "name": "raider",
+     "floor": "-1",
+     "x": -279.23,
+     "z": -349.23,
+     "alt": 0.07,
+     "zone": "BotZoneBasement"
+    },
+    {
+     "name": "raider",
+     "floor": "2",
+     "x": -198.31,
+     "z": -322.68,
+     "alt": -4.05,
+     "zone": "BotZoneFloor2"
+    },
+    {
+     "name": "raider",
+     "floor": "-1",
+     "x": -255.63,
+     "z": -376.37,
+     "alt": 4.17,
+     "zone": "BotZoneBasement"
+    },
+    {
+     "name": "raider",
+     "floor": "2",
+     "x": -161.77,
+     "z": -365.29,
+     "alt": 0.12,
+     "zone": "BotZoneFloor2"
+    },
+    {
+     "name": "raider",
+     "floor": "-1",
+     "x": -116.24,
+     "z": -402.39,
+     "alt": -4.05,
+     "zone": "BotZoneBasement"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": -226.68,
+     "z": -279.62,
+     "alt": 0.1,
+     "zone": "BotZoneFloor1"
+    },
+    {
+     "name": "raider",
+     "floor": "2",
+     "x": -116.01,
+     "z": -336.38,
+     "alt": 0.05,
+     "zone": "BotZoneFloor2"
+    },
+    {
+     "name": "raider",
+     "floor": "-1",
+     "x": -275.79,
+     "z": -350.33,
+     "alt": 0.14,
+     "zone": "BotZoneBasement"
+    },
+    {
+     "name": "raider",
+     "floor": "-1",
+     "x": -127.77,
+     "z": -382.27,
+     "alt": 4.15,
+     "zone": "BotZoneBasement"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": -178.15,
+     "z": -415.29,
+     "alt": 0.05,
+     "zone": "BotZoneFloor1"
+    },
+    {
+     "name": "raider",
+     "floor": "2",
+     "x": -115.16,
+     "z": -318.04,
+     "alt": -4.05,
+     "zone": "BotZoneFloor2"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": -184.6,
+     "z": -416.46,
+     "alt": 0.05,
+     "zone": "BotZoneFloor1"
+    },
+    {
+     "name": "raider",
+     "floor": "2",
+     "x": -197.46,
+     "z": -295.52,
+     "alt": 4.17,
+     "zone": "BotZoneFloor2"
+    },
+    {
+     "name": "raider",
+     "floor": "-1",
+     "x": -275.25,
+     "z": -381.1,
+     "alt": 0.05,
+     "zone": "BotZoneBasement"
+    },
+    {
+     "name": "raider",
+     "floor": "2",
+     "x": -198.31,
+     "z": -346.48,
+     "alt": -5.05,
+     "zone": "BotZoneFloor2"
+    },
+    {
+     "name": "raider",
+     "floor": "-1",
+     "x": -266.02,
+     "z": -346.12,
+     "alt": 0.07,
+     "zone": "BotZoneBasement"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": -152.83,
+     "z": -252.35,
+     "alt": 1.45,
+     "zone": "BotZoneFloor1"
+    },
+    {
+     "name": "raider",
+     "floor": "-1",
+     "x": -169.7,
+     "z": -295.89,
+     "alt": -4.04,
+     "zone": "BotZoneBasement"
+    },
+    {
+     "name": "raider",
+     "floor": "2",
+     "x": -244.8,
+     "z": -414.79,
+     "alt": -4.04,
+     "zone": "BotZoneFloor2"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": -116.4,
+     "z": -256.52,
+     "alt": 0,
+     "zone": "BotZoneFloor1"
+    },
+    {
+     "name": "raider",
+     "floor": "2",
+     "x": -117.23,
+     "z": -335.66,
+     "alt": 4.1,
+     "zone": "BotZoneFloor2"
+    },
+    {
+     "name": "raider",
+     "floor": "2",
+     "x": -207.06,
+     "z": -295.16,
+     "alt": 4.15,
+     "zone": "BotZoneFloor2"
+    },
+    {
+     "name": "raider",
+     "floor": "-1",
+     "x": -253.56,
+     "z": -376.29,
+     "alt": 4.15,
+     "zone": "BotZoneBasement"
+    },
+    {
+     "name": "raider",
+     "floor": "2",
+     "x": -208.02,
+     "z": -297.85,
+     "alt": 4.15,
+     "zone": "BotZoneFloor2"
+    },
+    {
+     "name": "raider",
+     "floor": "-1",
+     "x": -260.29,
+     "z": -390.58,
+     "alt": 0.05,
+     "zone": "BotZoneBasement"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": -118.06,
+     "z": -258.19,
+     "alt": 0.01,
+     "zone": "BotZoneFloor1"
+    },
+    {
+     "name": "raider",
+     "floor": "2",
+     "x": -119.39,
+     "z": -363.96,
+     "alt": 4.15,
+     "zone": "BotZoneFloor2"
+    },
+    {
+     "name": "raider",
+     "floor": "-1",
+     "x": -141.91,
+     "z": -416.67,
+     "alt": -4.05,
+     "zone": "BotZoneBasement"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": -172.95,
+     "z": -253.33,
+     "alt": 0.08,
+     "zone": "BotZoneFloor1"
+    },
+    {
+     "name": "raider",
+     "floor": "2",
+     "x": -209.89,
+     "z": -297.27,
+     "alt": 4.15,
+     "zone": "BotZoneFloor2"
+    },
+    {
+     "name": "raider",
+     "floor": "2",
+     "x": -248.42,
+     "z": -281.79,
+     "alt": 4.16,
+     "zone": "BotZoneFloor2"
+    },
+    {
+     "name": "raider",
+     "floor": "2",
+     "x": -174.89,
+     "z": -368.54,
+     "alt": 0.05,
+     "zone": "BotZoneFloor2"
+    },
+    {
+     "name": "raider",
+     "floor": "1",
+     "x": -205.29,
+     "z": -390.55,
+     "alt": 0.05,
+     "zone": "BotZoneFloor1"
+    }
+   ]
   }
+ },
+ "_unmatched": {
+  "factory/cultist-priest": {
+   "count": 1,
+   "zones": []
+  },
+  "customs/猎人之路 - 愤怒守望者": {
+   "count": 1,
+   "zones": []
+  },
+  "lighthouse/猎人之路 - 管理者": {
+   "count": 2,
+   "zones": []
+  },
+  "interchange/挑衅": {
+   "count": 4,
+   "zones": []
+  },
+  "ground-zero/cultist-priest": {
+   "count": 1,
+   "zones": []
+  }
+ },
+ "_keptOld": [
+  "customs",
+  "woods",
+  "lighthouse",
+  "shoreline",
+  "the-labyrinth",
+  "icebreaker"
+ ],
+ "_legacyBosses": {
+  "customs": [
+   "knight",
+   "partisan"
+  ],
+  "woods": [
+   "partisan"
+  ],
+  "lighthouse": [
+   "knight",
+   "partisan",
+   "zryachiy"
+  ],
+  "shoreline": [
+   "partisan"
+  ],
+  "the-labyrinth": [
+   "shadow-of-tagilla"
+  ],
+  "icebreaker": [
+   "knight"
+  ]
+ }
 }

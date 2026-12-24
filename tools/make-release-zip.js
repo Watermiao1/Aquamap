@@ -21,8 +21,10 @@
  * - Node 22 自带 `zlib.crc32` + `deflateRawSync`，写一个最小 zip 写入器只有一百多行，
  *   格式固定、可审计，也不会因为依赖升级而突然改变产物字节。
  *
- * 产出的 zip 用 **deflate** 压缩；`resources/app.asar` 本身已是压缩过的归档，
- * 再压收益很小，但仍按统一规则处理（体积只多几十字节）。
+ * 产出的 zip 对程序文件用 **deflate level 9** 压缩。早期误把 `.exe/.dll/.asar`
+ * 也当成“已压缩格式”直接 store，结果 Paddle 的 950MB onedir 几乎原样进包，
+ * 最终 zip 达到 1.24GB。实际上 PE 二进制、ASAR、JSON/JS 都有明显压缩空间；
+ * 只有 webp/png/jpg/mp4/woff2 这类本身已压缩的素材才直接存储。
  *
  * ## 用法
  *
@@ -105,11 +107,12 @@ function writeZip(files, outFile, opts = {}) {
       const { abs, rel } = files[i];
       const data = fs.readFileSync(abs);
       const nameBuf = Buffer.from(rel, 'utf8');
-      // 小于 1KB 的已压缩格式（webp/png 等）直接 store，省下压缩开销；其余用 deflate
-      const isPrecompressed = /\.(webp|png|jpg|jpeg|gif|mp4|woff2?|asar|pak|dll|exe|zip)$/i.test(rel);
+      // 只跳过确实已压缩的媒体/字体；EXE、DLL、ASAR、PAK 都要压。
+      // 以前把它们列进 store 是 1.24GB 包的主要来源。
+      const isPrecompressed = /\.(webp|png|jpg|jpeg|gif|mp4|woff2?|zip|7z|gz|br)$/i.test(rel);
       const useDeflate = !isPrecompressed && data.length > 1024;
       const body = useDeflate
-        ? zlib.deflateRawSync(data, { level: 6 })
+        ? zlib.deflateRawSync(data, { level: zlib.constants.Z_BEST_COMPRESSION })
         : data;
       const method = useDeflate ? 8 : 0;
       const crc = zlib.crc32(data) >>> 0;

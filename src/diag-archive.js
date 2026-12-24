@@ -6,7 +6,9 @@
  * ## 要解决的问题
  *
  * 用户报"黑屏"，我们手上能翻的东西只有三处，而且都不可靠：
- *   1. `Aquamap_data\app.log` —— 512KB 一到就整体清空，越接近崩溃越容易被自己清掉；
+ *   1. `Aquamap_data\app.log` —— 以前 512KB 一到就整体清空，越接近崩溃越容易被自己清掉
+ *      （2026-12-09 起改成按天滚到 `logs/`、保留 5 天，不再整体清空；归档仍然保留，
+ *      因为它是"崩溃那一次"的唯一快照）；
  *   2. `%ProgramData%\AquaMap\chromium-debug.log` —— 只记录**浏览器进程**，
  *      GPU/viz 子进程的 `Check failed` 全在 PID 文件里；
  *   3. `%ProgramData%\AquaMap\chromium-child\<PID>` —— 名字是 PID，
@@ -164,7 +166,7 @@ function archiveRunEvidence(opts = {}) {
     }
     fs.mkdirSync(dir, { recursive: true });
   } catch (e) {
-    log(`[diag] 归档目录建不出来（${destRoot}）：${(e && e.message) || e}`);
+    log(`[诊断] 无法创建归档目录（${destRoot}）：${(e && e.message) || e}`);
     return result;
   }
 
@@ -192,7 +194,7 @@ function archiveRunEvidence(opts = {}) {
 
   // 6) summary.txt：人（和我）最先看的那一页
   const summary = [];
-  summary.push('# 淼图 Aqua Map 诊断摘要');
+  summary.push('# 淼图 AquaMap 诊断摘要');
   summary.push(`归档时间：${new Date().toISOString()}`);
   summary.push(`来源 app.log：${opts.appLog}（${appSize} 字节）`);
   summary.push(`Chromium：${opts.chromiumLog || '(未配置)'}`);
@@ -222,7 +224,7 @@ function archiveRunEvidence(opts = {}) {
     fs.writeFileSync(path.join(dir, 'summary.txt'), summary.join('\n') + '\n');
     added.push('summary.txt');
   } catch (e) {
-    log(`[diag] 摘要写入失败：${(e && e.message) || e}`);
+    log(`[诊断] 写入摘要失败：${(e && e.message) || e}`);
   }
 
   result.files = added;
@@ -231,7 +233,7 @@ function archiveRunEvidence(opts = {}) {
 
   // 7) 只留最近 N 份，更早的直接删
   result.pruned = pruneArchives(destRoot, limits.keepRuns);
-  log(`[diag] 已归档上次运行证据 → ${path.basename(dir)}：${added.join(', ') || '(空)'}`
+  log(`[诊断] 已归档上次运行记录 → ${path.basename(dir)}：${added.join('、') || '空'}`
     + `，共 ${Math.round(result.bytes / 1024)}KB`
     + (result.pruned.length ? `；清理旧归档 ${result.pruned.length} 份` : ''));
   return result;

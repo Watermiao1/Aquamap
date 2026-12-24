@@ -125,9 +125,9 @@ test('D2 数据前提：油料快车同一个目标有 4 个可完成地点', ()
 
 // ── 最左优先 / 花瓶误识别（用户 2026-11-14 截图 + "应该优先搜最左侧的文字"）──
 test('E1 OCR 引擎：查价路径按文本框 x 排序，任务截图路径保持原顺序', () => {
-  assert.match(py, /def _ocr_image\(img, scale=None, prefer_left=False\):/, '没有 prefer_left 开关');
+  assert.match(py, /def _ocr_lines\(img, scale=None, prefer_left=False\):/, '没有 prefer_left 开关');
   assert.match(py, /boxes = res\.get\("rec_boxes", None\)/, '没读 rec_boxes');
-  assert.match(py, /pairs\.sort\(key=lambda p: \(p\[0\], p\[1\]\)\)/, '没按 x 坐标升序');
+  assert.match(py, /found\.sort\(key=lambda r:.*?r\["box"\]\[0\]/, '没按 x 坐标升序');
   assert.match(py, /return _ocr_image\(img, SCALE, prefer_left=True\)/, '查价 recognize() 没开最左优先');
   assert.match(py, /return _ocr_image\(img\)\s*$/m, 'recognize_file 必须保持原顺序（不带 prefer_left）');
 });

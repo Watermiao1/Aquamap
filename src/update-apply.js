@@ -35,6 +35,7 @@
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
+const crypto = require('crypto');
 
 /** 更新时绝不覆盖/删除的目录名与文件名（相对程序根目录） */
 const PROTECTED = [
@@ -229,7 +230,147 @@ function buildPlan(stagingDir, targetDir) {
   }
 }
 
+/**
+ * 增量包的替换计划（用户 2026-12-01）。
+ *
+ * **不能复用 buildPlan()**：那个函数把"staging 里没有的旧文件"全列进 remove。
+ * 补丁 zip 里只有变化的文件 —— 直接套 buildPlan 会把 950MB 的 paddle_ocr、
+ * 410MB 的 data 全删掉。所以补丁计划完全由 manifest 说了算：
+ *
+ *   write  = manifest.files（只写这些）
+ *   remove = manifest.remove（只删这些）
+ *
+ * 两道校验，缺一不可：
+ *   ① 补丁内容：staging 里每个文件的 SHA256 必须等于 manifest 里的 sha256（防传坏/被篡改）；
+ *   ② 旧版基线：目标目录里对应文件的 SHA256 必须等于 manifest 里的 expect
+ *      （防用户装的根本不是这个旧版本 / 手改过程序文件）。任一不符就整份拒绝，
+ *      调用方退回全量 zip 重下 —— 宁可多下 1.2GB，也不能把半新半旧的目录交给用户。
+ *
+ * ③ 块级补丁（2026-12-12）：manifest 里的 `patch.blob` 是"旧文件 + 差异块"，
+ *    先在暂存目录把它还原成完整新文件（校验 newSize 与 sha256），再交给更新器
+ *    按普通文件写。这样 exe 这类 180MB 的大文件只传几 KB 的差异块。
+ *
+ * @param {string} stagingDir 已解压的补丁目录（含 patch-manifest.json）
+ * @param {string} targetDir  程序目录
+ * @param {object} manifest
+ */
+function applyBlockPatch(oldPath, blobPath, blocks, newSize) {
+  if (!Array.isArray(blocks) || !blocks.length) throw new Error('bad-blocks');
+  if (!Number.isFinite(newSize) || newSize < 0) throw new Error('bad-size');
+  const tmp = `${oldPath}.blockpatch-${process.pid}.tmp`;
+  fs.copyFileSync(oldPath, tmp);
+  const blobFd = fs.openSync(blobPath, 'r');
+  const out = fs.openSync(tmp, 'r+');
+  try {
+    let pos = 0;
+    for (const b of blocks) {
+      const off = Number(b && b.offset);
+      const len = Number(b && b.length);
+      if (!Number.isFinite(off) || !Number.isFinite(len) || off < 0 || len <= 0) throw new Error('bad-block');
+      const buf = Buffer.allocUnsafe(len);
+      const got = fs.readSync(blobFd, buf, 0, len, pos);
+      if (got !== len) throw new Error('blob-truncated');
+      pos += len;
+      fs.writeSync(out, buf, 0, len, off);
+    }
+    if (fs.fstatSync(out).size !== newSize) fs.ftruncateSync(out, newSize);
+  } catch (e) {
+    try { fs.closeSync(out); } catch {}
+    try { fs.rmSync(tmp, { force: true }); } catch {}
+    throw e;
+  } finally {
+    try { fs.closeSync(out); } catch {}
+    fs.closeSync(blobFd);
+  }
+  return tmp;
+}
+
+function buildPatchPlan(stagingDir, targetDir, manifest) {
+  try {
+    if (!manifest || manifest.format !== 1) return { ok: false, error: 'bad-manifest' };
+    if (!Array.isArray(manifest.files) || !Array.isArray(manifest.remove)) {
+      return { ok: false, error: 'bad-manifest' };
+    }
+    const sha = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+    const safeRel = (raw) => {
+      const rel = String(raw || '');
+      if (!rel || path.isAbsolute(rel) || /^[a-zA-Z]:/.test(rel)) throw new Error('bad-path:' + rel);
+      const norm = path.posix.normalize(rel.replace(/\\/g, '/'));
+      if (norm.startsWith('..') || norm.includes('/../') || isProtected(norm)) {
+        throw new Error('unsafe-path:' + rel);
+      }
+      return norm;
+    };
+
+    const write = [];
+    for (const f of manifest.files) {
+      const rel = safeRel(f.path);
+      const src = path.join(stagingDir, rel);
+
+      // 块级补丁（2026-12-12）：包里没有完整文件，只有差异块。
+      // 拿用户目录里的旧文件还原 → 校验 → 落到暂存目录，后面流程完全不用改。
+      if (f.patch && f.patch.blob) {
+        const expect = String(f.expect || '').toLowerCase();
+        const cur = path.join(targetDir, rel);
+        if (!expect || !fs.existsSync(cur)) return { ok: false, error: 'version-mismatch-missing:' + rel };
+        if (sha(cur) !== expect) return { ok: false, error: 'version-mismatch:' + rel };
+        const blobRel = safeRel(f.patch.blob);
+        const blobPath = path.join(stagingDir, blobRel);
+        if (!fs.existsSync(blobPath)) return { ok: false, error: 'patch-blob-missing:' + rel };
+        if (f.patch.sha256 && sha(blobPath) !== String(f.patch.sha256).toLowerCase()) {
+          return { ok: false, error: 'patch-blob-corrupt:' + rel };
+        }
+        let tmp = '';
+        try {
+          tmp = applyBlockPatch(cur, blobPath, f.patch.blocks, Number(f.patch.newSize));
+        } catch (e) {
+          return { ok: false, error: 'patch-rebuild-failed:' + rel };
+        }
+        if (sha(tmp) !== String(f.sha256 || '').toLowerCase()) {
+          try { fs.rmSync(tmp, { force: true }); } catch {}
+          return { ok: false, error: 'patch-rebuild-corrupt:' + rel };
+        }
+        fs.mkdirSync(path.dirname(src), { recursive: true });
+        fs.copyFileSync(tmp, src);
+        try { fs.rmSync(tmp, { force: true }); } catch {}
+        write.push(rel);
+        continue;
+      }
+
+      if (!fs.existsSync(src)) return { ok: false, error: 'patch-file-missing:' + rel };
+      const got = sha(src);
+      if (got !== String(f.sha256 || '').toLowerCase()) {
+        return { ok: false, error: 'patch-file-corrupt:' + rel };
+      }
+      const expect = String(f.expect || '').toLowerCase();
+      if (expect) {
+        const cur = path.join(targetDir, rel);
+        // expect 有值说明旧版里本来就有这个文件；现在找不到 = 不是同一个旧版本
+        if (!fs.existsSync(cur)) return { ok: false, error: 'version-mismatch-missing:' + rel };
+        if (sha(cur) !== expect) return { ok: false, error: 'version-mismatch:' + rel };
+      }
+      write.push(rel);
+    }
+    const remove = manifest.remove.map(safeRel);
+
+    return {
+      ok: true,
+      plan: {
+        version: manifest.to || null,
+        stagingDir,
+        targetDir,
+        write,
+        remove,
+        keep: PROTECTED.slice(),
+        createdAt: new Date().toISOString(),
+      },
+    };
+  } catch (e) {
+    return { ok: false, error: (e && e.message) || 'patch-plan-failed' };
+  }
+}
+
 module.exports = {
   PROTECTED, isProtected, readZipEntries, extractEntry,
-  extractTo, buildPlan,
+  extractTo, buildPlan, buildPatchPlan, applyBlockPatch,
 };

@@ -1,0 +1,297 @@
+{
+ "_note": "剧情（storyline）收藏需求。数据源 eftarkov.com/collection 的服务端渲染卡片。**need / firNeed 是把所有转生等级累加后的总数**（卢布 800,250,000 = 2~5 转各 25 万 + 6 转 8 亿），只能当\"剧情要不要它 / 要不要 FIR\"的信号，真实数量看 data/storylines.json 的 step.items[].count。",
+ "_source": "https://www.eftarkov.com/collection",
+ "fetchedAt": "2026-12-08T11:22:18.968Z",
+ "items": {
+  "5449016a4bdc2d6f028b456f": {
+   "name": "卢布",
+   "fir": false,
+   "firNeed": 0,
+   "need": 800250000,
+   "requiresFir": false,
+   "prestigeLevels": [
+    2,
+    3,
+    4,
+    5,
+    6
+   ]
+  },
+  "5696686a4bdc2da3298b456a": {
+   "name": "美元",
+   "fir": false,
+   "firNeed": 0,
+   "need": 1008000,
+   "requiresFir": false,
+   "prestigeLevels": [
+    2,
+    3,
+    4,
+    5,
+    6
+   ]
+  },
+  "5e023d34e8a400319a28ed44": {
+   "name": "7.62x54r 7bt1",
+   "fir": false,
+   "firNeed": 0,
+   "need": 200,
+   "requiresFir": false,
+   "prestigeLevels": []
+  },
+  "5c06779c86f77426e00dd782": {
+   "name": "电线",
+   "fir": false,
+   "firNeed": 0,
+   "need": 1,
+   "requiresFir": true,
+   "prestigeLevels": []
+  },
+  "5734779624597737e04bf329": {
+   "name": "cpu风扇",
+   "fir": false,
+   "firNeed": 0,
+   "need": 3,
+   "requiresFir": true,
+   "prestigeLevels": []
+  },
+  "59faff1d86f7746c51718c9c": {
+   "name": "实体比特币 0.2btc",
+   "fir": false,
+   "firNeed": 0,
+   "need": 40,
+   "requiresFir": false,
+   "prestigeLevels": [
+    6
+   ]
+  },
+  "590a3b0486f7743954552bdb": {
+   "name": "印制电路板 电路板",
+   "fir": true,
+   "firNeed": 5,
+   "need": 3,
+   "requiresFir": true,
+   "prestigeLevels": [
+    3,
+    4,
+    5,
+    6
+   ]
+  },
+  "5c06782b86f77426df5407d2": {
+   "name": "电容",
+   "fir": false,
+   "firNeed": 0,
+   "need": 1,
+   "requiresFir": true,
+   "prestigeLevels": []
+  },
+  "5d0378d486f77420421a5ff4": {
+   "name": "军用电源滤波器 滤波器",
+   "fir": false,
+   "firNeed": 0,
+   "need": 3,
+   "requiresFir": false,
+   "prestigeLevels": []
+  },
+  "590c621186f774138d11ea29": {
+   "name": "加密u盘 u盘",
+   "fir": false,
+   "firNeed": 0,
+   "need": 1,
+   "requiresFir": true,
+   "prestigeLevels": [
+    5
+   ]
+  },
+  "590c2e1186f77425357b6124": {
+   "name": "一套工具 工具",
+   "fir": true,
+   "firNeed": 2,
+   "need": 1,
+   "requiresFir": true,
+   "prestigeLevels": [
+    3,
+    4,
+    5,
+    6
+   ]
+  },
+  "62a0a16d0b9d3c46de5b6e97": {
+   "name": "军用闪存装置 军用闪存",
+   "fir": false,
+   "firNeed": 0,
+   "need": 2,
+   "requiresFir": true,
+   "prestigeLevels": [
+    5,
+    6
+   ]
+  },
+  "5c05300686f7746dce784e5d": {
+   "name": "vpx闪存模块 vpx",
+   "fir": false,
+   "firNeed": 0,
+   "need": 1,
+   "requiresFir": true,
+   "prestigeLevels": [
+    5
+   ]
+  },
+  "5c052fb986f7746b2101e909": {
+   "name": "uhf rfid固定式读取器 rfidr",
+   "fir": false,
+   "firNeed": 0,
+   "need": 1,
+   "requiresFir": true,
+   "prestigeLevels": []
+  },
+  "5c05308086f7746b2101e90b": {
+   "name": "virtex可编程处理器 virtex",
+   "fir": false,
+   "firNeed": 0,
+   "need": 1,
+   "requiresFir": true,
+   "prestigeLevels": []
+  },
+  "57347baf24597738002c6178": {
+   "name": "内存条 内存",
+   "fir": false,
+   "firNeed": 0,
+   "need": 5,
+   "requiresFir": true,
+   "prestigeLevels": []
+  },
+  "590a358486f77429692b2790": {
+   "name": "可充电电池 充电电池",
+   "fir": true,
+   "firNeed": 3,
+   "need": 0,
+   "requiresFir": true,
+   "prestigeLevels": [
+    3,
+    4,
+    5,
+    6
+   ]
+  },
+  "69bb424e99f3fda8f107247d": {
+   "name": "memento 服务器内存模块",
+   "fir": true,
+   "firNeed": 4,
+   "need": 0,
+   "requiresFir": true,
+   "prestigeLevels": []
+  },
+  "573477e124597737dd42e191": {
+   "name": "电脑cpu cpu",
+   "fir": false,
+   "firNeed": 0,
+   "need": 2,
+   "requiresFir": true,
+   "prestigeLevels": []
+  },
+  "69bb41c03b5fb75517065960": {
+   "name": "ultralink 卫星通讯模块",
+   "fir": true,
+   "firNeed": 3,
+   "need": 0,
+   "requiresFir": true,
+   "prestigeLevels": []
+  },
+  "590c392f86f77444754deb29": {
+   "name": "固态硬盘 ssd",
+   "fir": false,
+   "firNeed": 0,
+   "need": 1,
+   "requiresFir": true,
+   "prestigeLevels": [
+    6
+   ]
+  },
+  "69bb4203f94327bc0f0230cd": {
+   "name": "ibx gigachad 加密处理器",
+   "fir": true,
+   "firNeed": 2,
+   "need": 0,
+   "requiresFir": true,
+   "prestigeLevels": []
+  },
+  "5672cb124bdc2d1a0f8b4568": {
+   "name": "五号电池 aa电池",
+   "fir": false,
+   "firNeed": 0,
+   "need": 2,
+   "requiresFir": false,
+   "prestigeLevels": []
+  },
+  "5b44d22286f774172b0c9de8": {
+   "name": "bnti kirasa-n（胸甲-n）防弹衣 kirasa-n",
+   "fir": false,
+   "firNeed": 0,
+   "need": 1,
+   "requiresFir": false,
+   "prestigeLevels": []
+  },
+  "6389c8c5dbfd5e4b95197e6b": {
+   "name": "terragroup \"蓝色文件夹\" 材料 蓝色文件夹",
+   "fir": false,
+   "firNeed": 0,
+   "need": 1,
+   "requiresFir": false,
+   "prestigeLevels": []
+  },
+  "67ee7680562d5057e60ccc3a": {
+   "name": "terragroup 集团公寓钥匙 tg公寓",
+   "fir": false,
+   "firNeed": 0,
+   "need": 1,
+   "requiresFir": false,
+   "prestigeLevels": []
+  },
+  "5c1d0dc586f7744baf2e7b79": {
+   "name": "实验室钥匙卡·绿 绿卡",
+   "fir": false,
+   "firNeed": 0,
+   "need": 1,
+   "requiresFir": false,
+   "prestigeLevels": []
+  },
+  "577e1c9d2459773cd707c525": {
+   "name": "打印纸 纸",
+   "fir": false,
+   "firNeed": 0,
+   "need": 1,
+   "requiresFir": false,
+   "prestigeLevels": []
+  },
+  "56742c324bdc2d150f8b456d": {
+   "name": "损坏的gphone gphone",
+   "fir": false,
+   "firNeed": 0,
+   "need": 1,
+   "requiresFir": false,
+   "prestigeLevels": []
+  },
+  "67c031b79320f644db06f456": {
+   "name": "空白 rfid 钥匙卡",
+   "fir": false,
+   "firNeed": 0,
+   "need": 1,
+   "requiresFir": false,
+   "prestigeLevels": [
+    6
+   ]
+  },
+  "68e96180901b9b10270f1eed": {
+   "name": "邪教受害者公寓钥匙 受害者",
+   "fir": false,
+   "firNeed": 0,
+   "need": 1,
+   "requiresFir": false,
+   "prestigeLevels": [
+    5
+   ]
+  }
+ }
+}

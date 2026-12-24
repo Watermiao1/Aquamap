@@ -32,6 +32,14 @@ const LOCK_TYPE_TEXT = {
 const VEHICLE_KEY_RE = /(车钥匙|后备箱|卡车|轿车|货车|越野车|快递车|驾驶室|SMW|Merin)/i;
 
 /**
+ * 保险箱 / 箱子类的钥匙：上游把它们的锁点也标成 `trunk`，但那不是车尾箱，
+ * 是 USEC 小屋保险箱、别墅保险箱这类容器（用户 2026-12-06：「少了很多保险和箱子的钥匙位置，
+ * 比如在度假村的 USEC 灯塔二号保险箱钥匙」）。这些关联是准的，不能跟车尾箱一起砍掉。
+ * （和 renderer/common/lock-key.js 的 SAFE_KEY_RE 逐字一致）
+ */
+const SAFE_KEY_RE = /(保险箱|保险柜|储物箱|箱子|行李箱|safe|case|stash)/i;
+
+/**
  * 钥匙名里出现的地图关键词 -> 该图 key（和 renderer/common/lock-key.js 的 KEY_NAME_MAP_HINTS 逐字一致）。
  * 挡"名字点名了某张图、锁却挂在别的图"的错挂 —— 实测（用户 2026-11-15）：
  * 海关 198.9, -1.8, -146.2 那扇 door 锁挂的是工厂紧急出口钥匙，而这把钥匙只开工厂的门。
@@ -60,13 +68,17 @@ const KEY_NAME_MAP_HINTS = [
  */
 function trustLockKey(lockType, keyName, mapKey) {
   const name = String(keyName || '');
-  if (mapKey) {
+  const isTrunk = String(lockType) === 'trunk';
+  const isSafe = SAFE_KEY_RE.test(name);
+  // 保险箱/箱子被上游错标成 trunk：名称里的地名（比如「USEC灯塔二号保险箱钥匙」
+  // 出现在街区的锁上）是这个体系的命名习惯，不是错挂证据，这类不做名称-地图检查。
+  if (mapKey && !(isTrunk && isSafe)) {
     for (const [re, key] of KEY_NAME_MAP_HINTS) {
       if (re.test(name) && String(mapKey) !== key) return false;
     }
   }
-  if (String(lockType) !== 'trunk') return true;
-  return VEHICLE_KEY_RE.test(name);
+  if (!isTrunk) return true;
+  return VEHICLE_KEY_RE.test(name) || isSafe;
 }
 
 function lockTypeText(t) {

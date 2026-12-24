@@ -33,15 +33,16 @@ test('clockText：HH:MM，空值/非法值给空串', () => {
   assert.strictEqual(clockText('不是时间'), '');
 });
 
-test('主进程：数据时间优先取上游 updated，拿不到才退回 fetchedAt', () => {
+test('主进程：浮窗小字优先显示本地价格快照时间，上游 updated 放悬停提示', () => {
   // 2026-11-23 起：dump 在 worker 里解析，fetchedAt 跟着结果一起回来
   const warm = main.slice(main.indexOf('function warmEconIndex('), main.indexOf('function ensureEconIndex('));
   assert.match(warm, /econFetchedAt = msg\.fetchedAt \|\| null;/, '没从 worker 结果里记 fetchedAt');
-  // 2026-11-25 用户要求：浮窗显示的是 tarkov.dev 那条数据的真实更新时间（p.<mode>.updated），
-  // 不是我们本地抓取的 fetchedAt —— 两者能差好几个小时。拿不到上游时间才退回抓取时间。
+  // 上游 2.6.9：单件 p.<mode>.updated 可能几小时不刷新，小字改为本地价格快照时间；
+  // 上游单件时间仍保留在 priceUpstreamAt，由 atHtml 的悬停提示展示。
   assert.match(main, /const upAt = \(payload\.match && payload\.match\.updated\) \|\| null;/, '没取上游 updated');
-  assert.match(main, /payload\.priceAt = upAt \|\| econFetchedAt;/, 'payload 没带上游时间优先、抓取时间兜底');
-  assert.match(main, /payload\.priceClock = clockText\(upAt \|\| econFetchedAt\);/, 'payload 没带 priceClock');
+  assert.match(main, /payload\.priceAt = econFetchedAt \|\| upAt \|\| null;/, 'payload 没先取本地快照时间、再兜底上游时间');
+  assert.match(main, /payload\.priceClock = clockText\(payload\.priceAt\);/, 'payload 没带 priceClock');
+  assert.match(main, /payload\.priceUpstreamAt = upAt;/, '悬停提示丢了上游单件更新时间');
 });
 
 test('浮窗：小时间挂在「跳蚤价」后面，样式不抢眼也不撑高', () => {

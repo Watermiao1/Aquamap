@@ -14,20 +14,64 @@ const fs = require('fs');
 const path = require('path');
 
 let DATA = null;
+/** getTask() 的 id 索引（按 tasks 数组引用 + 长度失效，见 getTask 注释） */
+let ID_INDEX = null;
+/** 重名任务里被去掉的 id -> 保留下来的 id（旧勾选靠它折回来，不会凭空消失） */
+let ID_ALIAS = {};
+
+/**
+ * 同一任务在数据里偶尔会有两个 id（实测 9 组：纺织业 - 1/2、人靠衣装 - 1/2、
+ * 新起点 ×4 等），任务栏就会出现两行一模一样的。按**任务名**保留第一条，
+ * 其余 id 记进 alias —— getTask 和渲染层的旧勾选都能折回主任务。
+ *
+ * 不去改 data/quests-dump.json：那是 fetch-quests.js 的生成物，重抓一遍就回来了；
+ * 在加载处去重，源数据和玩家存档都不用动。
+ */
+function dedupTasks(tasks) {
+  const seen = new Map();
+  const alias = {};
+  const out = [];
+  for (const t of Array.isArray(tasks) ? tasks : []) {
+    if (!t || typeof t !== 'object') continue;
+    const key = String(t.name || '').trim() || ('#' + String(t.id || ''));
+    const first = seen.get(key);
+    if (first) {
+      if (t.id) alias[String(t.id)] = first.id;
+      continue;
+    }
+    seen.set(key, t);
+    out.push(t);
+  }
+  return { tasks: out, alias };
+}
 
 function load(dumpPath) {
-  const raw = JSON.parse(fs.readFileSync(dumpPath, 'utf-8'));
-  const tasks = Array.isArray(raw.tasks) ? raw.tasks : [];
-  const traders = Array.isArray(raw.traders) ? raw.traders : [];
+  return loadFrom(JSON.parse(fs.readFileSync(dumpPath, 'utf-8')));
+}
+
+/**
+ * 用**已经解析好**的 dump 对象建立数据。
+ *
+ * 为什么要这个入口：main.js 有两处（`ensureQuestTasks` / `mergedQuests`）自己
+ * `JSON.parse` 一份再合并补录，如果这里再 `load(path)` 读一遍盘，就变成读两次、
+ * 而且两份数据各自带一份补录 —— 按 id 查得到查不到全看运气。
+ * 直接灌同一份对象，`questsData` 和主进程看到的任务库才是同一个。
+ */
+function loadFrom(raw) {
+  const dedup = dedupTasks(raw && raw.tasks);
+  const tasks = dedup.tasks;
+  ID_ALIAS = dedup.alias;
+  const traders = Array.isArray(raw && raw.traders) ? raw.traders : [];
   DATA = {
-    fetchedAt: raw.fetchedAt || null,
-    source: raw.source || null,
-    attribution: raw.attribution || null,
+    fetchedAt: (raw && raw.fetchedAt) || null,
+    source: (raw && raw.source) || null,
+    attribution: (raw && raw.attribution) || null,
     traders,
-    maps: raw.maps || {},
+    maps: (raw && raw.maps) || {},
     tasks,
     stats: stats(tasks),
   };
+  ID_INDEX = null;   // 换了一份数据，id 索引作废（getTask 也会自查，这里图个明确）
   return DATA;
 }
 
@@ -54,6 +98,32 @@ function stats(tasks) {
 function get() {
   if (!DATA) throw new Error('quests data not loaded');
   return DATA;
+}
+
+/**
+ * 按 id 查单个任务。
+ *
+ * **为什么单独加这个**（2026-12-11 查出来的）：`get()` 是"取整份数据"，不收参数。
+ * 但 main.js 里有两处写成了 `questsData.get(id)` 当作按 id 查：
+ *   - `questNameOf()` → 拿到的是整份数据，`DATA.name` 恒为 undefined，**任务名永远是空串**
+ *     （转生检测按任务名找新手任务，于是一直找不到）；
+ *   - `known = !!questsData.get(id)` → 整份数据恒为真，**「未收录的任务 id」这条诊断永远不打**。
+ * 后者最要命：游戏发了新任务的通知、我们库里没有，事件被渲染层的 `known` 集合静默丢掉，
+ * 而本该指出原因的日志一个字都没有 —— 用户只能问"为什么没有读取任务"。
+ *
+ * 索引按 `tasks` 数组引用做失效判断：load() 换数组、applyQuestsOverlay() 往同一个数组里
+ * 追加/修改，都能自动重建，不用调用方记得手动刷新。
+ */
+function getTask(id) {
+  if (!DATA || !id) return null;
+  id = ID_ALIAS[String(id)] || id;   // 被去掉的重复 id 折到主任务
+  const tasks = DATA.tasks || [];
+  if (!ID_INDEX || ID_INDEX.tasks !== tasks || ID_INDEX.size !== tasks.length) {
+    const m = new Map();
+    for (const t of tasks) if (t && t.id) m.set(String(t.id).toLowerCase(), t);
+    ID_INDEX = { tasks, size: tasks.length, map: m };
+  }
+  return ID_INDEX.map.get(String(id).toLowerCase()) || null;
 }
 
 function isLoaded() {
@@ -146,6 +216,17 @@ function applyQuestsOverlay(dump, dataDir) {
   } catch {
     // 补录数据坏了就当没有，别影响主任务库
   }
+  // loadFrom 去重时会复制 tasks 数组，所以这里 push 到 dump.tasks 的补录任务
+  // 不会自动出现在已经建好的 DATA / ID_INDEX 里 —— 手动同步一次。
+  // （ensureQuestsLoaded 的顺序是 overlay 在前、loadFrom 在后，正常运行不受影响；
+  //   但调用方顺序反过来时就靠这里兜住，别让补录任务变成"未收录"。）
+  if (DATA && DATA.tasks !== dump.tasks && applied > 0) {
+    const d = dedupTasks(dump.tasks);
+    ID_ALIAS = d.alias;
+    DATA.tasks = d.tasks;
+    ID_INDEX = null;
+  }
+
   return { applied, patched, skipped, total: (dump.tasks || []).length };
 }
 
@@ -154,4 +235,4 @@ function nameKey(name) {
   return String(name == null ? '' : name).replace(/\s+/g, '');
 }
 
-module.exports = { load, get, isLoaded, summary, applyQuestsOverlay };
+module.exports = { load, loadFrom, get, getTask, isLoaded, summary, applyQuestsOverlay, dedupTasks };

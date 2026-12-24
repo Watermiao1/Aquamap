@@ -48,7 +48,7 @@ function createAutoShow(opts = {}) {
       const next = Boolean(v);
       if (next === enabled) return;
       enabled = next;
-      log(`自动开图：${next ? '开' : '关'}`);
+      log(`[自动开图] 自动开关：${next ? '开启' : '关闭'}`);
       // 关掉时把状态复位，重新打开后仍能从下一条日志正常触发
       if (!next) phase = 'idle';
     },
@@ -70,7 +70,7 @@ function createAutoShow(opts = {}) {
       if (ev.type === 'matching-start' || ev.type === 'matching-completed') {
         if (phase !== 'idle') return null; // 同一局的重复行 / 已经在局内
         phase = 'matching';
-        log(`自动开图：识别到${ev.type === 'matching-start' ? '开始匹配' : '匹配完成（1.3.0.1 无开始匹配行）'}`);
+        log(`[自动开图] 识别到${ev.type === 'matching-start' ? '开始匹配' : '匹配完成（游戏日志里没有开始匹配行）'}`);
         return 'show';
       }
       if (ev.type === 'game-started') {
@@ -83,20 +83,20 @@ function createAutoShow(opts = {}) {
       if (ev.type === 'transit') {
         inTransit = true;
         phase = 'matching';   // 新图马上要来
-        log('自动开图：识别到转移（transit），保持地图打开');
+        log('[自动开图] 识别到转移，保持地图打开');
         return 'show';
       }
       if (ev.type === 'profile-selected') {
         if (inTransit) {
           inTransit = false;
           phase = 'matching';
-          log('自动开图：转移途中的 profile-selected，忽略（不收地图）');
+          log('[自动开图] 转移途中的选角记录，忽略（不收起地图）');
           return null;
         }
         // 只有"本来在局内/在匹配"才算结束；启动游戏、换档案时的这一行不能当成打完
         if (phase === 'idle') return null;
         phase = 'idle';
-        log('自动开图：识别到本局结束，收起地图');
+        log('[自动开图] 识别到本局结束，收起地图');
         return 'minimize';
       }
       return null;

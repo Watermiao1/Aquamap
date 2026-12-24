@@ -30,6 +30,7 @@ const { execFileSync, spawn } = require('child_process');
 const ROOT = path.join(__dirname, '..');
 const { buildEconIndex } = require(path.join(ROOT, 'src', 'econ-index.js'));
 const { matchItems } = require(path.join(ROOT, 'src', 'item-match.js'));
+const { rankOcrItems } = require(path.join(ROOT, 'src', 'ocr-ranker.js'));
 const { ocrLineCandidates, sliceOcrText, sliceIsSpecific, createWidthProbe } = require(path.join(ROOT, 'src', 'ocr-width-scan.js'));
 
 // ── 参数 ────────────────────────────────────────────────────────────────
@@ -114,7 +115,20 @@ function matchLikeMain(rawText, availW = 450) {
       bestGuess = { count: n, r, len: slice.length, text: slice };
     }
   }
-  if (bestGuess) return { items: bestGuess.r.items, text: bestGuess.text, path: 'bestGuess' };
+  // 和 main.js 同序：精确规则没有唯一结果，再做带置信度的模糊召回；
+  // 候选接近时只列出来让人点，基准里不算“自动认对”，也不算“认错”。
+  const ranked = rankOcrItems(idx.byText, rawText);
+  if (ranked.decision === 'auto' && ranked.candidates.length) {
+    const top = ranked.candidates[0];
+    return { items: [top.item], candidates: ranked.candidates, text: top.phrase, path: `rank:auto:${f(top.score, 2)}` };
+  }
+  if (ranked.decision === 'ambiguous' && ranked.candidates.length) {
+    return { items: [], candidates: ranked.candidates, text: rawText, path: 'rank:pick' };
+  }
+  if (bestGuess && bestGuess.r.items.length === 1) return { items: bestGuess.r.items, text: bestGuess.text, path: 'bestGuess' };
+  if (bestGuess && bestGuess.r.items.length > 1) {
+    return { items: [], candidates: bestGuess.r.items.map((item) => ({ item })), text: bestGuess.text, path: 'exact:pick' };
+  }
   return { items: [], text: rawText, path: 'miss' };
 }
 
@@ -217,6 +231,45 @@ function benchMatch() {
   return { perCall: fs2.avg, keyCount: KEY_COUNT };
 }
 
+// ── ①b 模糊召回：把名字中间一个字认错，量“自动认对 / 请人点选 / 自动认错” ──
+function benchRank() {
+  const items = pickItems(N).filter((it) => it && it.name && it.name.length >= 6);
+  const rows = [];
+  for (let i = 0; i < items.length; i += 1) {
+    const it = items[i];
+    const chars = [...it.name];
+    let at = Math.floor(chars.length * 0.6);
+    while (at < chars.length && !/[A-Za-z0-9\u3400-\u9fff]/.test(chars[at])) at += 1;
+    if (at >= chars.length) at = chars.length - 1;
+    chars[at] = /[A-Za-z0-9]/.test(chars[at]) ? 'X' : '错';
+    const text = chars.join('');
+    const t0 = now();
+    const r = rankOcrItems(idx.byText, text);
+    const ms = now() - t0;
+    const got = r.candidates[0] && r.candidates[0].item;
+    const same = !!got && (got.id === it.id || got.name === it.name);
+    rows.push({
+      want: it.name, text, decision: r.decision, got: got && got.name, ms,
+      autoOk: r.decision === 'auto' && same,
+      autoWrong: r.decision === 'auto' && !same,
+      pick: r.decision === 'ambiguous',
+      top3: r.candidates.slice(0, 3).some((x) => x.item && (x.item.id === it.id || x.item.name === it.name)),
+    });
+  }
+  const autoOk = rows.filter((r) => r.autoOk).length;
+  const autoWrong = rows.filter((r) => r.autoWrong).length;
+  const pick = rows.filter((r) => r.pick).length;
+  const top3 = rows.filter((r) => r.top3).length;
+  const s = stat(rows.map((r) => r.ms));
+  console.log(`\n=== ①b 模糊召回（${rows.length} 件，确定性制造一个 OCR 错字）===`);
+  console.log(`  自动认对 ${autoOk}  自动认错 ${autoWrong}  转为点选 ${pick}  前三含正确项 ${top3}/${rows.length}`);
+  console.log(`  耗时 avg ${f(s.avg, 1)}ms  p95 ${f(s.p95, 1)}ms（只在精确匹配没有唯一结果时调用）`);
+  for (const r of rows.filter((x) => x.autoWrong).slice(0, 5)) {
+    console.log(`  自动错例：${r.want} → ${r.text} → ${r.got}`);
+  }
+  return { autoWrong, top3: top3 / rows.length };
+}
+
 // ── ② 引擎基准（只测速度）───────────────────────────────────────────────
 async function benchOcr() {
   const exe = path.join(ROOT, 'paddle_ocr', 'paddle_ocr.exe');
@@ -293,6 +346,7 @@ async function benchE2E() {
       ok: !!got && (got.id === it.id || sameName),
       dupName: sameName && got.id !== it.id,
       wrong: !!got && got.id !== it.id && !sameName,
+      candidateOk: !got && Array.isArray(m.candidates) && m.candidates.some((x) => x.item && (x.item.id === it.id || x.item.name === it.name)),
       tOcr, tMatch, path: m.path,
     });
   }
@@ -301,9 +355,10 @@ async function benchE2E() {
   const ok = rows.filter((r) => r.ok).length;
   const wrong = rows.filter((r) => r.wrong).length;
   const miss = rows.length - ok - wrong;
+  const candidateOk = rows.filter((r) => r.candidateOk).length;
   const sOcr = stat(rows.map((r) => r.tOcr));
   const sMatch = stat(rows.map((r) => r.tMatch));
-  console.log(`  认对 ${ok}/${rows.length}（${f((ok / rows.length) * 100, 1)}%）  认错 ${wrong}  未识别 ${miss}`);
+  console.log(`  自动认对 ${ok}/${rows.length}（${f((ok / rows.length) * 100, 1)}%）  认错 ${wrong}  待点选 ${miss}（其中候选含正确项 ${candidateOk}）`);
   console.log(`  引擎 avg ${f(sOcr.avg, 0)}ms  p95 ${f(sOcr.p95, 0)}ms`);
   console.log(`  匹配 avg ${f(sMatch.avg)}ms  p95 ${f(sMatch.p95)}ms`);
   console.log(`  一次查价合计 avg ${f(sOcr.avg + sMatch.avg, 0)}ms  → 匹配占 ${f((sMatch.avg / (sOcr.avg + sMatch.avg)) * 100, 2)}%`);
@@ -351,6 +406,7 @@ function benchHot(hotSize = 200) {
   const t0 = now();
   console.log(`载入 economy-dump：${f(now() - t0, 0)}ms（${idx.items.length} 件物品，${KEY_COUNT} 个索引 key）`);
   const m = (STAGE === 'all' || STAGE === 'match') ? benchMatch() : null;
+  const rr = (STAGE === 'all' || STAGE === 'rank') ? benchRank() : null;
   const h = (STAGE === 'all' || STAGE === 'hot') ? benchHot() : null;
   const o = (STAGE === 'all' || STAGE === 'ocr') ? await benchOcr() : null;
   const e = (STAGE === 'all' || STAGE === 'e2e') ? await benchE2E() : null;
@@ -360,4 +416,5 @@ function benchHot(hotSize = 200) {
     console.log(`  一次查价 ≈ 引擎 ${f(o.warm, 0)}ms + 匹配 ${f(m.perCall)}ms = ${f(total, 0)}ms`);
     console.log(`  匹配占 ${f((m.perCall / total) * 100, 2)}%`);
   }
+  if (rr && rr.autoWrong === 0) console.log(`\n模糊召回自动错选为 0，前三候选召回 ${f(rr.top3 * 100, 1)}%。`);
 })();

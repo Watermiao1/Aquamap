@@ -30,6 +30,56 @@ function parsePaddleResponse(raw) {
 }
 
 /**
+ * F3 查价的结构化响应。
+ *
+ * 老协议只有文字，没法判断哪个框更像 tooltip 标题，也不知道某一行是
+ * PaddleOCR 有把握还是蒙出来的。新助手回答 `d x y w h` 时在哨兵前放一段
+ * 单行 JSON：
+ *   { version:1, width:450, height:45,
+ *     lines:[{ text:'...', score:0.987, box:[x1,y1,x2,y2] }, ...] }
+ *
+ * box 已由 Python 换算回原始截取区域的物理像素。这里做严格清洗，
+ * 坏掉的一条文本不能把整次查价弄崩；老版助手回了 OCR_ERROR 时返回 null，
+ * 调用方会继续走原来的纯文字协议。
+ */
+function parseOcrDetailResponse(raw) {
+  const body = String(raw == null ? '' : raw).split(END_MARK)[0].trim();
+  if (!body || body.startsWith('OCR_ERROR')) return null;
+  let parsed;
+  try { parsed = JSON.parse(body); } catch { return null; }
+  if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.lines)) return null;
+
+  const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const lines = [];
+  for (const row of parsed.lines) {
+    if (!row || typeof row.text !== 'string') continue;
+    const text = row.text.trim();
+    if (!text) continue;
+    const scoreRaw = num(row.score);
+    const score = scoreRaw == null ? null : Math.max(0, Math.min(1, scoreRaw));
+    let box = null;
+    if (Array.isArray(row.box) && row.box.length === 4) {
+      const b = row.box.map(num);
+      if (b.every((v) => v != null)) box = b;
+    }
+    lines.push({ text, score, box });
+  }
+  return {
+    version: 1,
+    width: num(parsed.width) || 0,
+    height: num(parsed.height) || 0,
+    lines,
+  };
+}
+
+/** 结构化结果按行还原成原协议使用的纯文本（供现有精确匹配与弹窗回显复用）。 */
+function ocrDetailText(detail) {
+  if (!detail || !Array.isArray(detail.lines)) return null;
+  const lines = detail.lines.map((x) => String(x && x.text || '').trim()).filter(Boolean);
+  return lines.length ? lines.join('\n') : null;
+}
+
+/**
  * 这次累积的输出是否已经收到完整的一条响应（出现了哨兵）。
  * 没有哨兵的旧版 exe 靠调用方的静默兜底收尾。
  */
@@ -37,4 +87,4 @@ function hasEndMark(raw) {
   return String(raw == null ? '' : raw).includes(END_MARK);
 }
 
-module.exports = { END_MARK, parsePaddleResponse, hasEndMark };
+module.exports = { END_MARK, parsePaddleResponse, parseOcrDetailResponse, ocrDetailText, hasEndMark };

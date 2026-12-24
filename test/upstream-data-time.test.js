@@ -37,11 +37,14 @@ test('资料库来源页：数据时间用上游时间', () => {
   assert.ok(!/d\.fetchedAt/.test(block), '来源页不该再直接用 fetchedAt');
 });
 
-test('OCR 查价：priceSummary 带 updated，payload 优先用上游时间', () => {
+test('OCR 查价：显示本地价格快照时间，上游 updated 留在悬停提示', () => {
   const ps = mainSrc.slice(mainSrc.indexOf('function priceSummary('), mainSrc.indexOf('function traderName('));
   assert.match(ps, /updated:\s*\(p && p\.updated\)/, 'priceSummary 没带上游 updated');
   const at = mainSrc.indexOf('payload.priceAt =');
   const block = mainSrc.slice(at - 400, at + 200);
-  assert.match(block, /payload\.match\.updated|upAt/, 'OCR 浮窗没用上游时间');
-  assert.match(block, /upAt \|\| econFetchedAt/, '没有"上游时间优先、抓取时间兜底"');
+  assert.match(block, /payload\.match\.updated|upAt/, 'OCR 浮窗没保留上游时间');
+  // 上游 2.6.9：单件 updated 可能几小时不动，浮窗小字改为本地价格快照时间；
+  // 单件上游时间仍放在 priceUpstreamAt / 悬停提示，不丢失。
+  assert.match(block, /payload\.priceAt = econFetchedAt \|\| upAt/, '浮窗没有优先显示本地快照时间');
+  assert.match(block, /payload\.priceUpstreamAt = upAt/, '悬停提示丢了上游单件更新时间');
 });
