@@ -42,6 +42,7 @@
     "changelog": "node tools/make-changelog.js",
     "make:icon": "node tools/make-icon.js",
     "dist": "electron-builder --win dir --publish never",
+    "dist:nsis": "electron-builder --win nsis --x64 --publish never",
     "dist:dir": "electron-builder --win dir --publish never",
     "dist:ci": "electron-builder --win dir --publish never",
     "dist:zip": "node tools/make-release-zip.js",
@@ -112,6 +113,7 @@
       }
     ],
     "npmRebuild": false,
+    "compression": "maximum",
     "win": {
       "target": [
         {
@@ -123,6 +125,17 @@
       ],
       "icon": "build/icon.png",
       "artifactName": "AquaMap-${version}-win-x64.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "AquaMap-${version}-Setup-win-x64.${ext}"
     }
   },
   "dependencies": {

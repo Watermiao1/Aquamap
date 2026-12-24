@@ -93,9 +93,11 @@ PaddleOCR 本身会返回每行文字、识别置信度和文本框位置。旧�
 
 ### 已构建版本
 
-请从本 Fork 的 [Releases](https://github.com/liusu514/aquamap-ocr-room/releases) 或 [Actions 构建记录](https://github.com/liusu514/aquamap-ocr-room/actions/workflows/build.yml) 获取 Windows x64 目录版。下载后解压到固定目录，再运行 **淼图-Aqua Map.exe**。
+请从本 Fork 的 [Releases](https://github.com/liusu514/aquamap-ocr-room/releases) 或 [Actions 构建记录](https://github.com/liusu514/aquamap-ocr-room/actions/workflows/build.yml) 获取 Windows x64 发布包。
 
-只有本 Fork 新构建的包才包含本文描述的 OCR 与房间重构；上游旧版本不包含这些改动。
+推荐下载 **AquaMap-<版本>-Setup-win-x64.exe**：它是 NSIS 安装程序，会对 Electron 和 Paddle 原生文件做集中压缩，下载完安装一次即可，之后正常启动，不会每次解包。目录版 zip 继续提供，主要供免安装使用和自动更新；它把不少 EXE/DLL 以已压缩格式直接存放，下载体积会明显大于安装程序。
+
+只有本 Fork 新构建的包才包含本文描述的 OCR、房间和后台运行修复；上游旧版本不包含这些改动。
 
 ### Windows 源码运行
 

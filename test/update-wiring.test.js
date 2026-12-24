@@ -106,12 +106,15 @@ test('打包：更新器 exe 被带进安装包，且路径与 main.js 的查找
     'main.js 查找路径与 extraResources 的 to 不一致');
 });
 
-test('打包：只发目录版（dir），portable 配置已移除', () => {
+test('打包：目录版供自动更新，NSIS 安装程序供下载，旧 portable 配置已移除', () => {
   const targets = (PKG.build.win.target || []).map((t) => t.target);
   assert.deepStrictEqual(targets, ['dir'], '应该只打 dir，自动更新依赖目录结构');
   assert.ok(!PKG.build.portable, 'build.portable 配置不该还留着');
   assert.strictEqual(PKG.scripts['dist'], 'electron-builder --win dir --publish never');
   assert.ok(typeof PKG.scripts['dist:zip'] === 'string', '缺少 dist:zip 脚本');
+  assert.ok(typeof PKG.scripts['dist:nsis'] === 'string', '缺少 dist:nsis 脚本');
+  assert.ok(PKG.build.nsis && PKG.build.nsis.oneClick === false, '缺一次性安装程序配置');
+  assert.match(PKG.build.nsis.artifactName, /Setup-win-x64/, '安装程序文件名没有与目录版区分');
   assert.ok(!PKG.scripts['dist:portable'], 'dist:portable 脚本可以留着做兼容，但不能是主要发布路径');
 });
 
@@ -122,7 +125,9 @@ test('CI：先编更新器、再打 app、最后出 zip 与 SHA256', () => {
   const iApp = CI.indexOf('npm run dist');
   assert.ok(iUpd > 0 && iApp > iUpd, '更新器必须在 electron-builder 之前编好');
   assert.ok(CI.includes('node tools/make-release-zip.js'), 'CI 没出 zip');
-  assert.ok(CI.includes('sha256sum *.zip > SHA256SUMS.txt'), 'CI 没生成 SHA256SUMS.txt');
+  assert.ok(CI.includes('npm run dist:nsis'), 'CI 没构建 NSIS 安装程序');
+  assert.ok(CI.includes('Setup-win-x64.exe" release/'), 'CI 没把安装程序复制进发布资产');
+  assert.ok(CI.includes('sha256sum *.zip *.exe > SHA256SUMS.txt'), 'CI 没生成两个产物的 SHA256SUMS.txt');
   // SHA256 必须进 Release 正文 —— 自动更新的完整性校验靠它
   assert.ok(/SHA=\$\(sha256sum/.test(CI), 'Release 正文里没有写 SHA256');
   assert.ok(CI.includes('AQUAMAP_UPDATE_REPO'), 'CI 没给更新源传仓库名');
