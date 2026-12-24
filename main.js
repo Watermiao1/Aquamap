@@ -2674,13 +2674,13 @@ function detectGameDirs() {
 // 两个键共用同一套注册/回滚/广播逻辑：新键注册不上时把旧键接回去，
 // 否则用户改错一次，这个功能就整个没了，还得自己去翻 settings.json。
 const HOTKEY_SLOTS = {
-  ocrHotkey: { label: 'OCR 查价', now: null, extra: [], prevWant: null, err: null, mode: null },      // 当前真正注册成功的键（null = 没注册上）
-  autoShotHotkey: { label: '自动截图开关', now: null, extra: [], prevWant: null, err: null, mode: null },
-  miniHotkey: { label: '小地图开关', now: null, extra: [], prevWant: null, err: null, mode: null },
-  bigMapHotkey: { label: '大地图', now: null, extra: [], prevWant: null, err: null, mode: null },
-  miniSizeUpHotkey: { label: '雷达变大', now: null, extra: [], prevWant: null, err: null, mode: null },
-  miniSizeDownHotkey: { label: '雷达变小', now: null, extra: [], prevWant: null, err: null, mode: null },
-  fitnessMacroHotkey: { label: '自动健身宏', now: null, extra: [], prevWant: null, err: null, mode: null },
+  ocrHotkey: { label: 'OCR 查价', now: null, extra: [], prevWant: null, err: null },      // 当前真正注册成功的键（null = 没注册上）
+  autoShotHotkey: { label: '自动截图开关', now: null, extra: [], prevWant: null, err: null },
+  miniHotkey: { label: '小地图开关', now: null, extra: [], prevWant: null, err: null },
+  bigMapHotkey: { label: '大地图', now: null, extra: [], prevWant: null, err: null },
+  miniSizeUpHotkey: { label: '雷达变大', now: null, extra: [], prevWant: null, err: null },
+  miniSizeDownHotkey: { label: '雷达变小', now: null, extra: [], prevWant: null, err: null },
+  fitnessMacroHotkey: { label: '自动健身宏', now: null, extra: [], prevWant: null, err: null },
 };
 
 /**
