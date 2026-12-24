@@ -20,6 +20,15 @@ npm run changelog -- --from v2.1.0 --to HEAD       # 指定区间
 
 > 下一个版本的工作批次记在这里。
 
+### 2026-12-23 主窗口最小化后雷达停更、F3 不响应
+
+- **用户反馈**：朋友使用原版，笔记本接外接显示器且内屏熄灭；Aquamap 最小化到任务栏后小地图不更新，F3 识物也不能用，只有把主页面重新拉到前台才恢复。
+- **根因一**：雷达和 OCR 两个独立浮窗都保留 Electron 默认的 `backgroundThrottling`。主窗口最小化使整个应用进入后台后，IPC 引发的雷达重绘与 F3 结果页刷新都会被 Chromium 降频或暂停；大地图早已单独关闭节流，雷达与 OCR 浮窗漏了。
+- **根因二**：F3 默认交 uiohook 观察，但塔科夫 Raw Input 下只有 Aquamap 自己是前台窗口时才收得到。代码注释要求大地图和识物都使用游戏前台时的系统热键，实际 `SYSTEM_HOTKEY_NAMES` 只包含大地图，漏了 OCR。
+- **修法**：雷达、OCR 虚线框、OCR 结果浮窗分别设置 `backgroundThrottling: false`，不放开无关窗口；F3 在 uiohook 模式继续保留“鼠标未锁定才响应”，游戏前台时额外动态注册系统级 F3，离开游戏释放并同步登记状态，避免与低级钩子重复触发。用户自配的 Ctrl+Alt+Q 等组合热键仍保持永久注册。
+- **息屏关系**：笔记本内屏熄灭/外接屏本身不是根因；它只是让玩家必须把主程序最小化，从而稳定暴露了后台节流与 F3 Raw Input 的缺口。
+- **验证**：`letter-hotkey / autoshot-hotkey / bigmap / mini-hotkey / input-hook / ocr-overlay-focus / ocr-price-none / room-ui / update-wiring / about-page` 共 89 项通过，覆盖系统热键接线、鼠标锁定判断、防重复触发、三个浮窗关闭节流及启动图不误改。仍需 Windows 外接屏真机复测最小化后的持续刷新。
+
 ### 2026-12-23 修正重构后遗留的跨平台旧断言
 
 - **Windows CI 反馈**：完整单测在 OCR 浮窗与托盘静态断言处失败；本机完整测试也找到最左优先的旧正则仍匹配重构前变量名。

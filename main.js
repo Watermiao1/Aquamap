@@ -2674,13 +2674,13 @@ function detectGameDirs() {
 // 两个键共用同一套注册/回滚/广播逻辑：新键注册不上时把旧键接回去，
 // 否则用户改错一次，这个功能就整个没了，还得自己去翻 settings.json。
 const HOTKEY_SLOTS = {
-  ocrHotkey: { label: 'OCR 查价', now: null, extra: [], prevWant: null, err: null },      // 当前真正注册成功的键（null = 没注册上）
-  autoShotHotkey: { label: '自动截图开关', now: null, extra: [], prevWant: null, err: null },
-  miniHotkey: { label: '小地图开关', now: null, extra: [], prevWant: null, err: null },
-  bigMapHotkey: { label: '大地图', now: null, extra: [], prevWant: null, err: null },
-  miniSizeUpHotkey: { label: '雷达变大', now: null, extra: [], prevWant: null, err: null },
-  miniSizeDownHotkey: { label: '雷达变小', now: null, extra: [], prevWant: null, err: null },
-  fitnessMacroHotkey: { label: '自动健身宏', now: null, extra: [], prevWant: null, err: null },
+  ocrHotkey: { label: 'OCR 查价', now: null, extra: [], prevWant: null, err: null, mode: null },      // 当前真正注册成功的键（null = 没注册上）
+  autoShotHotkey: { label: '自动截图开关', now: null, extra: [], prevWant: null, err: null, mode: null },
+  miniHotkey: { label: '小地图开关', now: null, extra: [], prevWant: null, err: null, mode: null },
+  bigMapHotkey: { label: '大地图', now: null, extra: [], prevWant: null, err: null, mode: null },
+  miniSizeUpHotkey: { label: '雷达变大', now: null, extra: [], prevWant: null, err: null, mode: null },
+  miniSizeDownHotkey: { label: '雷达变小', now: null, extra: [], prevWant: null, err: null, mode: null },
+  fitnessMacroHotkey: { label: '自动健身宏', now: null, extra: [], prevWant: null, err: null, mode: null },
 };
 
 /**
@@ -2698,8 +2698,12 @@ function applyHotkey(name, input, defaultAccel, action) {
   for (const acc of [slot.now, ...(slot.extra || [])]) {
     if (acc) { try { globalShortcut.unregister(acc); } catch {} }
   }
+  // 上次若是“游戏前台动态登记”的系统热键，先归还台账；否则换成同一个 F3
+  // 时 sync 会以为仍登记着，跳过重新注册。
+  if (systemHotkeyLive.get(name)) systemHotkeyLive.set(name, false);
   slot.now = null;
   slot.extra = [];
+  slot.mode = null;
   clearLetterHotkey(name);   // 这个槽位以前若是字母监听，一并清掉
 
   // 单个字母/数字：**不能**用 globalShortcut —— 它会把键全局吞掉，用户在浏览器、
@@ -2713,10 +2717,11 @@ function applyHotkey(name, input, defaultAccel, action) {
   // 在游戏里**收不到按键**（实测：只有本软件窗口是焦点时才响应）。
   // 大地图必须在游戏里能用 → 它走 globalShortcut（系统级热键，Raw Input 拦不住）。
   // 代价是 M/F8 这类键被全局接管 —— 它们不是打字键，影响比 F2 小得多。
-  const needSystemHotkey = SYSTEM_HOTKEY_NAMES.includes(name);
+  const needSystemHotkey = name === 'bigMapHotkey';
   if (uiohook && /^([A-Za-z0-9]|F([1-9]|1[0-2]))$/.test(want) && !needSystemHotkey) {
     registerLetterHotkey(name, want, action);
     slot.now = want;
+    slot.mode = 'hook';
     slot.err = null;
     return;
   }
@@ -2741,6 +2746,7 @@ function applyHotkey(name, input, defaultAccel, action) {
     }
     if (!one) continue;
     ok = true;
+    slot.mode = 'global';
     if (!slot.now) slot.now = acc;
     else slot.extra.push(acc);
   }
@@ -2755,6 +2761,7 @@ function applyHotkey(name, input, defaultAccel, action) {
       try {
         if (globalShortcut.register(prev, action)) { slot.now = prev; ok = true; slot.err = null; }
       } catch {}
+      if (ok) slot.mode = 'global';
     }
   }
   slot.prevWant = want;
@@ -4710,6 +4717,30 @@ async function gameForegroundForHotkey() {
   }
 }
 
+/**
+ * 游戏前台时由系统热键调的 OCR 入口。保留低级钩子路径原有的“鼠标未锁定才响应”：
+ * inventory 里悬停物品时鼠标已解锁；战斗视角锁定时误按 F3 不该弹查价框。
+ * 查询失败或卡住时仍触发，与 handleLetterHotkey 的兜底一致。
+ */
+function triggerOcrFromSystemHotkey() {
+  let settled = false;
+  let timer = null;
+  const settle = (go, why) => {
+    if (settled) return;
+    settled = true;
+    if (timer) clearTimeout(timer);
+    appLog(`[system-hotkey] ocrHotkey ${go ? '触发' : '放行'}（${why}）`);
+    if (go) { try { triggerOcrPrice(); } catch {} }
+  };
+  timer = setTimeout(() => settle(true, '锁定判断超时，直接触发'), 600);
+  Promise.resolve(mouseLockedForHotkey()).then((locked) => {
+    if (settled) return;
+    if (locked === true) return settle(false, '鼠标锁定');
+    if (locked === false) return settle(true, '鼠标未锁定');
+    settle(true, '锁定状态未知，直接触发');
+  }).catch(() => settle(true, '判断出错，直接触发'));
+}
+
 /** keydown 里调用：命中字母热键就判断"游戏是否锁着鼠标"再触发 */
 function handleLetterHotkey(e) {
   if (!letterHotkeys.size) return;
@@ -4719,6 +4750,9 @@ function handleLetterHotkey(e) {
   if (!ch) return;
   const entry = letterHotkeys.get(ch);
   if (!entry) return;
+  // 游戏前台时 F3 已由系统级热键接管。若低级钩子也收到了同一个键，
+  // 不能再跑第二轮，否则一次按键会排两次 OCR。
+  if (entry.name === 'ocrHotkey' && systemHotkeyLive.get('ocrHotkey')) return;
   const now = Date.now();
   if (now - entry.lastAt < 400) return;   // 按住时的系统重复，只认第一次
   entry.lastAt = now;
@@ -6036,9 +6070,10 @@ async function mouseLockedNow() {
 // 塔科夫用 Raw Input，uiohook 这种低级键盘钩子**在游戏里收不到按键** ——
 // 实测：只有本软件窗口是焦点时才响应。大地图和识物都必须能在游戏里按，所以都走系统热键。
 // 代价是 globalShortcut 会全局吞键，因此按前台状态动态注册/注销（切出去就还回去）。
-const SYSTEM_HOTKEY_NAMES = ['bigMapHotkey'];
+const SYSTEM_HOTKEY_NAMES = ['bigMapHotkey', 'ocrHotkey'];
 const SYSTEM_HOTKEY_ACTIONS = {
   bigMapHotkey: () => toggleBigMap(true),
+  ocrHotkey: () => triggerOcrFromSystemHotkey(),
 };
 const systemHotkeyLive = new Map();   // name -> 当前是否已注册
 let systemHotkeyTimer = null;
@@ -6057,6 +6092,9 @@ async function syncSystemHotkeysForForeground() {
       const slot = HOTKEY_SLOTS[name];
       const accel = slot && slot.now;
       if (!accel) continue;
+      // OCR 的默认单键/F 键由 uiohook 接收，游戏前台时再补一层系统热键。
+      // 用户自配 Ctrl+Alt+Q 这类组合时 applyHotkey 已经永久注册，不能在这里注销。
+      if (name === 'ocrHotkey' && slot.mode !== 'hook') continue;
       if ((systemHotkeyLive.get(name) || false) === want) continue;
       try {
         if (want) {
@@ -6214,7 +6252,9 @@ function createMiniWindow(reason = 'startup') {
     // 建窗那一瞬间把窗口亮出来并抢一次焦点 —— 玩家看到的就是"进局时游戏突然掉焦、
     // 回来输入法变成中文"。
     show: false,
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
+    // 主窗口最小化到任务栏后，独立雷达仍要持续刷新。默认的后台节流会把
+    // IPC 引发的重绘降频/暂停，表现就是“程序不拉起来小地图就不更新”。
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
   });
   miniWin.setIgnoreMouseEvents(false);
   miniIgnoreMouse = false;
@@ -6357,7 +6397,8 @@ function ensureOcrBoxWin() {
     frame: false, transparent: !boxOpaque, resizable: false, movable: false,
     skipTaskbar: true, alwaysOnTop: true, hasShadow: false, focusable: false,
     backgroundColor: boxOpaque ? '#0b0e13' : '#00000000',
-    webPreferences: { contextIsolation: true, nodeIntegration: false },
+    // 虚线框在最小化时也会出现；它是无脚本的数据页，但同样不能吃后台节流。
+    webPreferences: { contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
   });
   ocrBoxWin.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(
     `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
@@ -6528,7 +6569,9 @@ function showOcrPriceWin(payload) {
     frame: false, transparent: popupTransparent, resizable: false, movable: false,
     skipTaskbar: true, alwaysOnTop: true, hasShadow: false, focusable: true,
     backgroundColor: popupTransparent ? '#00000000' : '#0b0e13',
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
+    // F3 的结果页是另一条渲染进程。主窗口最小化时若开启默认节流，
+    // showInactive 后内容可能停在空白/旧内容，直到主窗口重新激活。
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
   });
   safeLoad(ocrPriceWin, 'app://renderer/ocr-price.html', '查价浮窗');
   try { ocrPriceWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }); } catch {}

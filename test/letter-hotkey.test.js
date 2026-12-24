@@ -57,3 +57,42 @@ test('uiohook 没加载时退回 globalShortcut（不至于热键全废）', () 
   const ap = main.slice(main.indexOf('function applyHotkey('), main.indexOf('function applyHotkey(') + 2000);
   assert.ok(ap.includes('if (uiohook &&'), '没判断 uiohook 是否可用');
 });
+
+test('识物在游戏前台时补充系统热键：Raw Input 下 F3 不依赖低级钩子', () => {
+  const main = read('main.js');
+  assert.match(main, /const SYSTEM_HOTKEY_NAMES = \['bigMapHotkey', 'ocrHotkey'\]/,
+    '游戏前台动态系统热键名单漏了 OCR');
+  assert.match(main, /SYSTEM_HOTKEY_ACTIONS = \{[\s\S]{0,180}?ocrHotkey: \(\) => triggerOcrFromSystemHotkey\(\)/,
+    'OCR 系统热键没有接到专用入口');
+  const action = main.slice(main.indexOf('function triggerOcrFromSystemHotkey('), main.indexOf('function handleLetterHotkey('));
+  assert.match(action, /mouseLockedForHotkey\(\)/, '系统热键路径没判断鼠标锁定');
+  assert.match(action, /locked === true\) return settle\(false/, '鼠标锁定时会误弹 OCR');
+  assert.match(action, /锁定判断超时，直接触发/, '锁定查询卡住时 F3 又会永久失灵');
+  const sync = main.slice(main.indexOf('async function syncSystemHotkeysForForeground()'), main.indexOf('async function toggleBigMap('));
+  assert.match(sync, /name === 'ocrHotkey' && slot\.mode !== 'hook'/, '组合热键会被错误注销');
+  assert.match(sync, /globalShortcut\.register\(accel, action\)/, '游戏前台没有真正注册系统热键');
+  assert.match(sync, /globalShortcut\.unregister\(accel\)/, '离开游戏后没释放系统热键');
+  const hook = main.slice(main.indexOf('function handleLetterHotkey('), main.indexOf('const inputHookReasons'));
+  assert.match(hook, /entry\.name === 'ocrHotkey' && systemHotkeyLive\.get\('ocrHotkey'\)/, '钩子与系统热键可能重复触发两次 OCR');
+});
+
+test('热键模式有台账：uiohook 与永久 globalShortcut 能区分，换键时先归还动态登记', () => {
+  const main = read('main.js');
+  const apply = main.slice(main.indexOf('function applyHotkey('), main.indexOf('function applyOcrHotkey('));
+  assert.match(apply, /if \(systemHotkeyLive\.get\(name\)\) systemHotkeyLive\.set\(name, false\)/, '换键前没归还系统热键台账');
+  assert.match(apply, /slot\.mode = 'hook'/, 'uiohook 模式没记账');
+  assert.match(apply, /slot\.mode = 'global'/, 'globalShortcut 模式没记账');
+});
+
+test('小地图与两个 OCR 浮窗独立运行：显式关闭后台节流', () => {
+  const main = read('main.js');
+  const mini = main.slice(main.indexOf('function createMiniWindow('), main.indexOf('// 资料库窗口'));
+  const box = main.slice(main.indexOf('function ensureOcrBoxWin('), main.indexOf('function hideOcrBox('));
+  const price = main.slice(main.indexOf('function showOcrPriceWin('), main.indexOf('function ocrPriceHtml('));
+  assert.match(mini, /backgroundThrottling: false/, '小地图最小化后会被 Chromium 降频');
+  assert.match(box, /backgroundThrottling: false/, 'OCR 虚线框会停在旧帧');
+  assert.match(price, /backgroundThrottling: false/, 'F3 结果浮窗会停在空白/旧内容');
+  // 只给真正要后台刷新的窗口关；启动图不能顺带改成常驻全速。
+  const splash = main.slice(main.indexOf('function createSplashWindow('), main.indexOf('function createMainWindow('));
+  assert.ok(!/backgroundThrottling: false/.test(splash), '启动图被误设成后台不节流');
+});
