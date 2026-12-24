@@ -25,7 +25,7 @@ npm run changelog -- --from v2.1.0 --to HEAD       # 指定区间
 - **用户反馈**：“一点几个 G，本来网就不好……还是压缩吧，稍微压的小一点。”确认不做安装器，继续发解压即用的 zip。
 - **根因**：`tools/make-release-zip.js` 把 `.exe/.dll/.asar/.pak` 也列入 store，导致 Paddle 约 950MB 的 onedir 运行时几乎原样进入下载包；第一版产物为 1.24GB。原生二进制和 ASAR 并不是不可压缩格式。
 - **修法**：只对 webp/png/jpg/mp4/woff2/zip 等确实已压缩的素材 store；EXE、DLL、ASAR、PAK、JS/JSON/模型全部使用 deflate level 9。仍保持现有 zip 目录结构和自动更新协议，不增加安装步骤，也不改应用运行方式。
-- **验证**：新增 `release-zip-compression.test.js`，真实写 ZIP 后解析 local header，确认 EXE/DLL/ASAR 使用 method 8 且压缩到原始体积 20% 以下，WebP 保持 method 0；最终下载体积以 Windows CI 产物为准。
+- **验证**：新增 `release-zip-compression.test.js`，真实写 ZIP 后解析 local header，确认 EXE/DLL/ASAR 使用 method 8 且压缩到原始体积 20% 以下，WebP 保持 method 0。Windows CI 实测产物从 **1,237,986,159 字节（约 1.24GB）降到 858,625,244 字节（约 819MiB）**，减少约 379MB / 30.6%；自动更新、解压目录结构和启动方式均未改变。
 
 ### 2026-12-23 主窗口最小化后雷达停更、F3 不响应
 
