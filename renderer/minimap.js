@@ -28,6 +28,55 @@ window.__miniDebug = () => ({
   saved: detail ? miniScales.get(detail.id) : null,
 });
 let detail = null;
+
+/**
+ * 正在进行的换图（`{ id, promise }`）。
+ *
+ * **为什么需要**（用户 2026-12-11：「日志里面一直在弹 [scale] mini setMap …」）：
+ * `applyState` 是 async，被 `api.onState` 连续调用时会有好几个同时在跑；
+ * 而 `detail` 要 `await getDetail()` **之后**才赋值 —— 于是这一批调用全都满足
+ * `detail.id !== s.mapId`，各跑一遍 `view.setMap()`。实测 40ms 内同一张图 setMap 了 10 次
+ * （app.log 里一天 528 行 `[scale] setMap`），每次都重建整张 SVG + 几千个标记，
+ * 顺带把渲染层卡成长任务（`[卡顿] 渲染层长任务 1256ms`）。
+ * 现在同一次换图只做一份，并发调用一起 await 它。
+ * @type {{id:string, promise:Promise<void>}|null}
+ */
+let mapLoad = null;
+
+/**
+ * 把某张图装进雷达视图（加载 detail / SVG / 瓦片目录 + setMap）。
+ * 已经装好就直接返回；正在装就复用同一份 promise。
+ */
+function ensureMapLoaded(mapId) {
+  if (detail && detail.id === mapId) return Promise.resolve();
+  if (mapLoad && mapLoad.id === mapId) return mapLoad.promise;
+  const promise = (async () => {
+    const d = await getDetail(mapId);
+    if (!d) return;
+    panOffset.x = 0; // 换图（新一局）：上一张图的偏移没有意义，回到居中
+    panOffset.y = 0;
+    let svgText = null;
+    if (d.svgPath) {
+      const file = d.svgPath.split('/').pop();
+      try { svgText = await (await fetch(`app://data/maps/${file}`)).text(); } catch {}
+    }
+    await view.setMap(d, svgText, { tileDirs: await tileDirsFor(mapId) });
+    // 转移点文字要用中文目的地（不然雷达上只剩"前往"两个字）
+    view.setMapNames(await mapNamesDictionary());
+    // 换图（新一局）：旧图的玩家位置/偏移在新图上没有意义，一并清掉，
+    // 视野回到这张图**上次调过的倍率**；没调过就用标准视野（55m 半径铺满）。
+    view.clearPlayer();
+    // **到这里才认为"这张图就绪"**：提前赋值会让并发进来的那次在 setMap 还没跑完时
+    // 就去 setPlayer，画到半张图上。
+    detail = d;
+    // 这张图有用户记录就用记录（并进入"手动倍率优先"，定位不再按半径覆盖）；
+    // 没记录就按标准视野，定位时照常按半径铺满圆盘。
+    miniScaleManual = miniScales.get(detail.id) != null;
+    centerOnMap(miniScales.get(detail.id));
+  })().finally(() => { if (mapLoad && mapLoad.id === mapId) mapLoad = null; });
+  mapLoad = { id: mapId, promise };
+  return promise;
+}
 // 标准视野：55 米铺满圆盘（用户 2026-11-15 删掉了「显示半径(米)」设置 —— 它没起作用，
 // 而且有滚轮缩放就够了）。这里固定成常量，不再跟配置走。
 const RADIUS_M = 55;
@@ -61,16 +110,6 @@ let mapNames = null;
 const panOffset = { x: 0, y: 0 };
 // 最近一次「新定位」事件的 positionAt：主进程每处理一张新截图都会刷新它（坐标没变也会换）
 let lastPositionAt = null;
-
-// 赛季文件刷点（版本活动找东西）：离线快照，主窗口与小地图都标出来
-let seasonData = null;
-const seasonReady = (async () => {
-  try {
-    seasonData = await (await fetch('app://data/season-documents.json')).json();
-  } catch {
-    seasonData = null;
-  }
-})();
 
 // maps-dump.json 只加载一次：雷达每次换图都会 getDetail，反复 fetch+parse 6MB
 // 会白白吃掉几十 MB 临时内存（游戏本身吃内存，这里不能跟着浪费）
@@ -290,6 +329,9 @@ async function applyState(s) {
     view.setMarkerScale(s.config.markerScale || 1);
     // 图例里单独调的倍率，雷达上也跟着（主窗口和雷达是同一个 MapView 类）
     view.setMarkerGroupScales(s.config.markerGroupScales || null);
+    // 目标物品（用户 2026-12-09：「小地图也看不到」）：雷达和主窗口用同一份清单，
+    // 命中点位画「散落物资图标 + 虚线圈」，圆盘外的由 #renderWantedMarks 自己裁掉。
+    view.setWantedItems(s.config.wantedItems || []);
     view.setMarkerSizeLimits(s.config.markerMinSize, s.config.markerMaxSize);
     view.setLabelScale(s.config.labelScale || 1);
     // 任务点：同一份勾选状态 + 同一套透明度（主地图上什么样，雷达上就什么样）。
@@ -325,28 +367,9 @@ async function applyState(s) {
     miniRotate = nextRotate;                         // 恒为 false = 固定地图方向
   }
   if (!detail || detail.id !== s.mapId) {
-    detail = await getDetail(s.mapId);
-    if (!detail) return;
-    panOffset.x = 0; // 换图（新一局）：上一张图的偏移没有意义，回到居中
-    panOffset.y = 0;
-    let svgText = null;
-    if (detail.svgPath) {
-      const file = detail.svgPath.split('/').pop();
-      try { svgText = await (await fetch(`app://data/maps/${file}`)).text(); } catch {}
-    }
-    await view.setMap(detail, svgText, { tileDirs: await tileDirsFor(s.mapId) });
-    // 转移点文字要用中文目的地（不然雷达上只剩"前往"两个字）
-    view.setMapNames(await mapNamesDictionary());
-    // 赛季文件刷点（离线快照）：小地图上也标出来，找文件时不用切回主窗口
-    await seasonReady;
-    if (seasonData) view.setSeasonDocuments(seasonData, detail.id);
-    // 换图（新一局）：旧图的玩家位置/偏移在新图上没有意义，一并清掉，
-    // 视野回到这张图**上次调过的倍率**；没调过就用标准视野（55m 半径铺满）。
-    view.clearPlayer();
-    // 这张图有用户记录就用记录（并进入"手动倍率优先"，定位不再按半径覆盖）；
-    // 没记录就按标准视野，定位时照常按半径铺满圆盘。
-    miniScaleManual = miniScales.get(detail.id) != null;
-    centerOnMap(miniScales.get(detail.id));
+    await ensureMapLoaded(s.mapId);
+    // 加载失败（这张图没有 detail）：后面的定位/标注都别画了
+    if (!detail || detail.id !== s.mapId) return;
   }
   // 勾选的任务点：换图或勾选变了才重算（与主窗口画的是同一批）
   await maybeSyncQuests(detail.id);
@@ -422,6 +445,23 @@ async function applyState(s) {
 
 api.onState((s) => applyState(s));
 api.getState().then((s) => applyState(s));
+
+/**
+ * 大地图收起后由主进程踢一脚：强制再排一帧。
+ *
+ * 之前只靠 `visibilitychange` + 主进程 `webContents.invalidate()`，但：
+ *   - 小地图窗口被大地图**遮挡**时 `document.hidden` 仍是 false，事件不来；
+ *   - `invalidate()` 只重画像素，碰不到 `MapView#requestRender` 那个卡死的 rAF 哨兵。
+ * 于是画面永久停在遮挡前那一帧（用户 2026-12-13 复报）。这里让渲染层自己
+ * `view.invalidate()`，把被暂停的 rAF 续上；_raf 超时作废那层保护作为第二道保险。
+ */
+api.onMiniForceRepaint((reason) => {
+  try {
+    view.invalidate();
+    const why = { 'idle-release': '常驻超时', 'resident-hide': '常驻隐藏', closed: '关闭窗口', 'window-closed': '窗口已关闭' }[reason] || reason;
+    api.logToApp(`[小地图] 大地图收起后强制重绘一帧（${why}）`);
+  } catch {}
+});
 
 /**
  * 窗口大小变了（设置里的「雷达窗口大小」）：

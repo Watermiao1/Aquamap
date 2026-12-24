@@ -22,7 +22,6 @@ export const LIVE_FIELDS = [
   { sel: '#set-logs', path: 'logsPath', kind: 'str' },
   { sel: '#set-shots', path: 'screenshotsPath', kind: 'str' },
   // ---- 定位与显示 ----
-  { sel: '#set-auto-zoom', path: 'autoZoom', kind: 'bool' },
   { sel: '#set-offfloor', path: 'offFloorStyle', kind: 'str' },
   { sel: '#set-auto-floor', path: 'autoFloor', kind: 'bool' },
   { sel: '#set-task-colors', path: 'quests.taskColors', kind: 'bool' },
@@ -50,6 +49,8 @@ export const LIVE_FIELDS = [
   { sel: '#set-mini-radar', path: 'miniRadar', kind: 'bool' },
   // 功能开关（用户 2026-11-26）：识物（含资料库刷新）、低性能模式
   { sel: '#set-ocr-enabled', path: 'ocrEnabled', kind: 'bool' },
+  // 功能开关（用户 2026-12-20）：勾上后全局键鼠钩子只在塔科夫运行时装
+  { sel: '#set-hook-only-when-game', path: 'hookOnlyWhenGameRunning', kind: 'bool' },
   { sel: '#set-mini', path: 'miniVisible', kind: 'bool' },
   // 小地图固定显示器（用户 2026-11-26）：空 = 跟随窗口位置
   { sel: '#set-mini-display', path: 'miniDisplayId', kind: 'str' },
@@ -58,6 +59,8 @@ export const LIVE_FIELDS = [
   { sel: '#set-mini-size-keys', path: 'miniSizeHotkeys', kind: 'bool' },
   // 大地图「仅在操作人物时打开」（用户 2026-11-25，默认关）
   // 2026-12-01 移除「仅在操作人物时打开大地图」：判定不可靠，用户要求去掉。
+  // 大地图总开关（用户 2026-12-21，默认开）：关掉后快捷键和顶栏按钮都不开图
+  { sel: '#set-bigmap-enabled', path: 'bigmapEnabled', kind: 'bool' },
   // 大地图常驻（用户 2026-12-01，默认关）：勾上后窗口不销毁，只 show/hide。
   // 实测按下到"地图可用" 371ms → 12ms，代价约 +200MB 渲染进程内存。
   { sel: '#set-bigmap-resident', path: 'bigmapResident', kind: 'bool' },
@@ -96,6 +99,10 @@ export const LIVE_FIELDS = [
 /** 设置页里"只做事、不写配置"的控件（选了目录、打开文件夹、按下按键捕获…） */
 export const LIVE_ACTIONS = [
   '#set-logs-pick', '#set-logs-open', '#set-shots-pick', '#set-shots-open',
+  // 「自动获取」日志目录开关（用户 2026-12-23）：只做事/调主进程探测，不直接写配置字段
+  '#set-logs-auto',
+  // 设置页「通过截图识别地址」（用户 2026-12-17）：只弹窗做事，不写配置
+  '#set-shots-ocr',
   '#set-autoshot-capture', '#set-autoshot-hotkey-capture', '#set-ocr-capture',
   '#set-mini-hotkey-capture',
   '#set-fitness-hotkey-capture', '#set-fitness-delays',
@@ -113,10 +120,14 @@ export const LIVE_ACTIONS = [
   // 注意不放进 LIVE_FIELDS：它们不是配置项，值应该由主进程的 update 状态推回来，
   // 而不是从界面上"读"一个值再存进 settings。
   '#upd-check', '#upd-download', '#upd-page',
+  // GPU 只读状态的「刷新」（用户 2026-12-21）：只重新读取，不写配置
+  '#gpu-refresh',
   // 「目录」卡片里的日志识别控件（用户 2026-12-01）：开关 / 重新读取 / 我转生了。
   // 开关本身写的是 quest.ui.logSync（任务栏那份的同一份状态），不是 settings 里的字段，
   // 所以只能登记成 action，不能进 LIVE_FIELDS。
   '#set-log-sync', '#set-log-refresh', '#set-log-prestige',
+  // 「我没转生」（用户 2026-12-02）：只做事（撤销切点 + 记下判断），不写 settings 字段
+  '#set-log-not-prestige',
 ];
 
 /** 一个控件该在哪个事件上即时生效 */
@@ -168,4 +179,25 @@ export function patchFor(field, el) {
 /** 按控件选择器找映射（找不到返回 null） */
 export function fieldOf(sel) {
   return LIVE_FIELDS.find((f) => f.sel === sel) || null;
+}
+
+/**
+ * 大地图快捷键输入框该显示什么。
+ *
+ * 优先用主进程回报的**注册状态**（`{accel}`，已经过 `normalizeAccelerator` 归一化），
+ * 其次才是配置快照里那份 —— 后者在"刚改完键、广播还没到"或"从没同步过"的时候是旧值，
+ * 照它回填就会把用户刚改的键盖回去（2026-12-11 用户：「改键后再打开设置，又会变回改之前的键」）。
+ *
+ * 为什么放在这个纯模块里：`renderer/map.js` 是入口，import 它就会跑整套 DOM 初始化，
+ * 测试没法只测这一条规则。放这儿能直接单测取值顺序。
+ *
+ * @param {{accel?:string}|null|undefined} st 主进程广播的注册状态
+ * @param {object|null|undefined} cfg 渲染层手里的配置快照
+ * @returns {string} 要显示在输入框里的键名（最后兜默认 M）
+ */
+export function bigMapHotkeyValue(st, cfg) {
+  const fromState = st && typeof st.accel === 'string' ? st.accel.trim() : '';
+  if (fromState) return fromState;
+  const fromCfg = cfg && typeof cfg.bigMapHotkey === 'string' ? cfg.bigMapHotkey.trim() : '';
+  return fromCfg || 'F7';
 }

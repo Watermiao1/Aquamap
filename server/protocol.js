@@ -187,6 +187,36 @@ function sanitizeAnno(msg) {
 }
 
 // ---------------------------------------------------------------------------
+// 右键标点（用户 2026-12-15：手机长按也算这种点，颜色跟队友走）
+// ---------------------------------------------------------------------------
+/**
+ * 一个"标点"：{map,x,z} 或 {clear:true}（取消）。
+ *
+ * 和位置(pos)分开传是有意的：位置每秒几帧，标点只在长按/右键那一刻发一次，
+ * 服务端也只做校验和转发，不解释"这个点是干什么用的"。
+ */
+function sanitizePin(msg, now = Date.now()) {
+  if (!msg || typeof msg !== 'object') return null;
+  const ts = num(msg.ts);
+  const at = ts === null ? now : Math.round(ts);
+  if (msg.clear === true) return { clear: true, ts: at };
+  const map = normMap(msg.map);
+  if (!map) return null;
+  const x = num(msg.x), z = num(msg.z);
+  if (x === null || z === null) return null;
+  const from = msg.from === 'phone' || msg.from === 'pc' ? msg.from : 'pc';
+  // 电脑右键标点是一条连续路径；手机长按单点（path 可省略）
+  let path = null;
+  if (Array.isArray(msg.path)) {
+    path = msg.path.slice(0, 200)
+      .filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.z))
+      .map((p) => ({ x: round2(p.x), z: round2(p.z) }));
+    if (!path.length) path = null;
+  }
+  return { map, x: round2(x), z: round2(z), from, ...(path ? { path } : {}), ts: at };
+}
+
+// ---------------------------------------------------------------------------
 // 勾选任务（"我勾选了哪些任务"，整份覆盖）
 // ---------------------------------------------------------------------------
 /**
@@ -244,6 +274,7 @@ module.exports = {
   parseFrame,
   sanitizePos,
   sanitizeAnno,
+  sanitizePin,
   sanitizeQuests,
   sanitizeStoredAnno,
   clampWidth,

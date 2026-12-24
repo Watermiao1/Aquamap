@@ -32,6 +32,29 @@ export function storyCascadeTargets(stepCount, pos, on) {
 }
 
 /**
+ * 当前该「勾选」的剧情步骤（用户 2026-12-21）：
+ *   「依旧是默认勾选已经做了的下一个条目，如果一个没做就不勾」
+ *
+ * 传进来的是按界面顺序排好的每步「是否已完成」。
+ * 找到最后一条已完成的步骤，它后面第一条（也就是第一步还没完成的）就是当前该勾选的；
+ * 一条都没完成（或者全部完成、没有下一条）就返回 -1，不勾任何一条。
+ * 级联完成保证已完成的一定是前缀，所以「最后一个已完成 + 1」= 第一条没完成的。
+ *
+ * @param {boolean[]} doneFlags 每个可见步骤是否已完成
+ * @returns {number} 当前该勾选步骤在可见列表里的下标；-1 = 不勾选
+ */
+export function storyActiveStepIndex(doneFlags) {
+  if (!Array.isArray(doneFlags)) return -1;
+  let lastDone = -1;
+  for (let i = 0; i < doneFlags.length; i++) {
+    if (doneFlags[i]) lastDone = i;
+  }
+  if (lastDone < 0) return -1;
+  const next = lastDone + 1;
+  return next < doneFlags.length ? next : -1;
+}
+
+/**
  * 把一步剧情的地图点位**按地图分组**（纯函数）。
  *
  * 用户 2026-11-20：「如果某个剧情任务是同个物品多个刷新点，直接显示全部的刷新点，

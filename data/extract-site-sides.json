@@ -1,0 +1,924 @@
+{
+ "_note": "撤离点\"谁能走\"以 eftarkov 网站为准（用户 2026-12-10）。按我们的撤离点原名索引，pmc/scav 来自网站 map-config 的 category_path；同一个门两边都能走时两个都是 true。没配上的点不写进来，渲染层退回上游 faction。合作与否则仍按名字里的「合作」判定。",
+ "_source": "https://www.eftarkov.com/map/<mapId> → <script id=\"map-config\"> markers[category_path]",
+ "fetchedAt": "2026-12-23T09:14:18.426Z",
+ "maps": {
+  "icebreaker": {
+   "byName": {
+    "直升机": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "直升机"
+     ]
+    }
+   }
+  },
+  "streets-of-tarkov": {
+   "byName": {
+    "倒塌的吊车": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "倒塌的吊车"
+     ]
+    },
+    "坠机现场": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "坠机现场"
+     ]
+    },
+    "受损的房屋": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "受损的房屋"
+     ]
+    },
+    "Cardinal公寓停车场": {
+     "pmc": false,
+     "scav": true,
+     "siteNames": [
+      "Cardinal公寓停车场"
+     ]
+    },
+    "墓穴入口": {
+     "pmc": false,
+     "scav": true,
+     "siteNames": [
+      "墓穴入口"
+     ]
+    },
+    "Pinewood地下室（合作撤离点）": {
+     "pmc": true,
+     "scav": true,
+     "siteNames": [
+      "Pinewood地下室（合作撤离点）",
+      "Pinewood地下室（合作撤离点）"
+     ]
+    },
+    "Klimov 商场撤离点": {
+     "pmc": false,
+     "scav": true,
+     "siteNames": [
+      "Klimov 商场撤离点"
+     ]
+    },
+    "升降梯": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "升降梯"
+     ]
+    },
+    "Klimov 大街（信号弹）": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "Klimov 大街（信号弹）"
+     ]
+    },
+    "Kamchatskaya大街拱门": {
+     "pmc": false,
+     "scav": true,
+     "siteNames": [
+      "Kamchatskaya大街拱门"
+     ]
+    },
+    "院子": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "院子"
+     ]
+    },
+    "通风管道": {
+     "pmc": false,
+     "scav": true,
+     "siteNames": [
+      "通风管道"
+     ]
+    },
+    "展览馆检查站": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "展览馆检查站"
+     ]
+    },
+    "走私者地下室入口": {
+     "pmc": true,
+     "scav": true,
+     "siteNames": [
+      "走私者地下室入口",
+      "走私者地下室入口"
+     ]
+    },
+    "污水河": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "污水河"
+     ]
+    },
+    "Primorsky大道出租车载具撤离点": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "Primorsky大道出租车载具撤离点"
+     ]
+    },
+    "下水道": {
+     "pmc": false,
+     "scav": true,
+     "siteNames": [
+      "下水道"
+     ]
+    }
+   }
+  },
+  "ground-zero": {
+   "byName": {
+    "Nakatani地下室楼梯": {
+     "pmc": true,
+     "scav": true,
+     "siteNames": [
+      "Nakatani地下室楼梯",
+      "Nakatani地下室楼梯"
+     ]
+    },
+    "Scav检查站（合作撤离点）": {
+     "pmc": true,
+     "scav": true,
+     "siteNames": [
+      "Scav检查站（合作撤离）",
+      "Scav检查站（合作撤离）"
+     ]
+    },
+    "Tartowers销售办公室": {
+     "pmc": true,
+     "scav": true,
+     "siteNames": [
+      "Tartowers销售办公室",
+      "Tartowers销售办公室"
+     ]
+    },
+    "Mira 大道（信号弹）": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "Mira 大道（信号弹）"
+     ]
+    },
+    "EMERCOM 检查站": {
+     "pmc": true,
+     "scav": true,
+     "siteNames": [
+      "Emercom 检查站",
+      "Emercom 检查站"
+     ]
+    },
+    "警方封锁线（载具撤离点）": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "警方封锁线（载具撤离点）"
+     ]
+    }
+   }
+  },
+  "customs": {
+   "byName": {
+    "老加油站": {
+     "pmc": true,
+     "scav": true,
+     "siteNames": [
+      "老加油站",
+      "老加油站"
+     ]
+    },
+    "十字路口": {
+     "pmc": true,
+     "scav": true,
+     "siteNames": [
+      "十字路口",
+      "十字路口"
+     ]
+    },
+    "行政区大门": {
+     "pmc": false,
+     "scav": true,
+     "siteNames": [
+      "行政区大门"
+     ]
+    },
+    "狙击手路障": {
+     "pmc": false,
+     "scav": true,
+     "siteNames": [
+      "狙击手路障"
+     ]
+    },
+    "地下室锅炉房（合作撤离）": {
+     "pmc": true,
+     "scav": true,
+     "siteNames": [
+      "地下室锅炉房（合作撤离）",
+      "地下室锅炉房（合作撤离）"
+     ]
+    },
+    "铁路通道（信号弹）": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "铁路通道（信号弹）"
+     ]
+    },
+    "通往港口的铁路": {
+     "pmc": false,
+     "scav": true,
+     "siteNames": [
+      "通往港口的铁路"
+     ]
+    },
+    "医疗楼外大门": {
+     "pmc": false,
+     "scav": true,
+     "siteNames": [
+      "医疗楼外大门"
+     ]
+    },
+    "ZB-1011": {
+     "pmc": true,
+     "scav": true,
+     "siteNames": [
+      "ZB-1011",
+      "ZB-1011"
+     ]
+    },
+    "Scav检查站": {
+     "pmc": false,
+     "scav": true,
+     "siteNames": [
+      "Scav检查站"
+     ]
+    },
+    "通往塔科夫的铁路": {
+     "pmc": false,
+     "scav": true,
+     "siteNames": [
+      "通往塔科夫的铁路"
+     ]
+    },
+    "拖车停车场": {
+     "pmc": true,
+     "scav": true,
+     "siteNames": [
+      "拖车停车场",
+      "拖车停车场"
+     ]
+    },
+    "宿舍载具撤离点": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "宿舍载具撤离点"
+     ]
+    },
+    "走私者的船": {
+     "pmc": true,
+     "scav": true,
+     "siteNames": [
+      "走私者的船",
+      "走私者的船"
+     ]
+    },
+    "ZB-013": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "ZB-1013"
+     ]
+    },
+    "走私者地堡 (ZB-1012)": {
+     "pmc": true,
+     "scav": true,
+     "siteNames": [
+      "走私者的地堡 (ZB-1012)",
+      "走私者的地堡 (ZB-1012)"
+     ]
+    },
+    "通往军事基地的铁路": {
+     "pmc": true,
+     "scav": true,
+     "siteNames": [
+      "通往储备站的铁路",
+      "通往储备站的铁路"
+     ]
+    }
+   }
+  },
+  "factory": {
+   "byName": {
+    "医疗帐篷大门": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "医疗帐篷大门"
+     ]
+    },
+    "地下室": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "地下室"
+     ]
+    },
+    "3号门": {
+     "pmc": true,
+     "scav": true,
+     "siteNames": [
+      "3号门",
+      "3号门"
+     ]
+    },
+    "走私者小道": {
+     "pmc": true,
+     "scav": true,
+     "siteNames": [
+      "走私者小道",
+      "走私者小道"
+     ]
+    },
+    "庭院大门": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "庭院大门"
+     ]
+    },
+    "监控地堡大门": {
+     "pmc": false,
+     "scav": true,
+     "siteNames": [
+      "监控地堡大门"
+     ]
+    },
+    "办公室窗户": {
+     "pmc": false,
+     "scav": true,
+     "siteNames": [
+      "办公室窗户"
+     ]
+    },
+    "0号门": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "0号门"
+     ]
+    }
+   }
+  },
+  "interchange": {
+   "byName": {
+    "铁路撤离点": {
+     "pmc": true,
+     "scav": true,
+     "siteNames": [
+      "铁路撤离点",
+      "铁路撤离点"
+     ]
+    },
+    "安全屋撤离点": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "安全屋撤离点"
+     ]
+    },
+    "Scav 营地（合作撤离点）": {
+     "pmc": true,
+     "scav": true,
+     "siteNames": [
+      "Scav 营地（合作撤离点）",
+      "Scav 营地（合作撤离点）"
+     ]
+    },
+    "河畔之路（信号弹）": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "河畔之路（信号弹）"
+     ]
+    },
+    "发电站载具撤离点": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "发电站载具撤离点"
+     ]
+    },
+    "走私者隧道": {
+     "pmc": true,
+     "scav": true,
+     "siteNames": [
+      "走私者隧道（暂不可用）",
+      "走私者隧道（暂不可用）"
+     ]
+    },
+    "EMERCOM 检查站": {
+     "pmc": true,
+     "scav": true,
+     "siteNames": [
+      "Emercom 检查点",
+      "Emercom 检查点"
+     ]
+    }
+   }
+  },
+  "the-lab": {
+   "byName": {
+    "库房大门": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "库房大门"
+     ]
+    },
+    "通风管道": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "通风管道"
+     ]
+    },
+    "货运电梯": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "货运电梯"
+     ]
+    },
+    "主电梯": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "主电梯"
+     ]
+    },
+    "停车场大门": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "停车场大门"
+     ]
+    },
+    "污水管道": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "污水管道"
+     ]
+    },
+    "医疗区电梯": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "医疗电梯"
+     ]
+    }
+   }
+  },
+  "lighthouse": {
+   "byName": {
+    "装甲列车": {
+     "pmc": true,
+     "scav": true,
+     "siteNames": [
+      "装甲列车",
+      "装甲列车"
+     ]
+    },
+    "南部大路": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "南部大路"
+     ]
+    },
+    "南部大路塌方处": {
+     "pmc": false,
+     "scav": true,
+     "siteNames": [
+      "南部大路塌方处"
+     ]
+    },
+    "通往海岸线的路": {
+     "pmc": true,
+     "scav": true,
+     "siteNames": [
+      "通往海岸线的路",
+      "通往海岸线的路"
+     ]
+    },
+    "山间小路": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "山间小路"
+     ]
+    },
+    "湖边小径": {
+     "pmc": true,
+     "scav": true,
+     "siteNames": [
+      "湖边小径",
+      "湖边小径"
+     ]
+    },
+    "北部检查站": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "北部检查站"
+     ]
+    },
+    "浮动码头下方的藏身处": {
+     "pmc": false,
+     "scav": true,
+     "siteNames": [
+      "浮动码头下方的藏身处"
+     ]
+    },
+    "洞穴Scav藏身处": {
+     "pmc": false,
+     "scav": true,
+     "siteNames": [
+      "洞穴Scav藏身处"
+     ]
+    },
+    "厂区大门": {
+     "pmc": false,
+     "scav": true,
+     "siteNames": [
+      "厂区大门"
+     ]
+    },
+    "隧道（合作撤离点）": {
+     "pmc": true,
+     "scav": true,
+     "siteNames": [
+      "隧道（合作撤离点）",
+      "隧道（合作撤离点）"
+     ]
+    },
+    "通往军事基地的载具撤离点": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "通往军事基地的载具撤离点"
+     ]
+    }
+   }
+  },
+  "reserve": {
+   "byName": {
+    "装甲列车": {
+     "pmc": true,
+     "scav": true,
+     "siteNames": [
+      "装甲列车",
+      "装甲列车"
+     ]
+    },
+    "加热管道": {
+     "pmc": false,
+     "scav": true,
+     "siteNames": [
+      "加热管道"
+     ]
+    },
+    "前往森林的路": {
+     "pmc": true,
+     "scav": true,
+     "siteNames": [
+      "前往森林的路",
+      "前往森林的路"
+     ]
+    },
+    "山边围墙缺口": {
+     "pmc": false,
+     "scav": true,
+     "siteNames": [
+      "山边围墙缺口"
+     ]
+    },
+    "峭壁斜坡": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "峭壁斜坡"
+     ]
+    },
+    "下水道检修孔": {
+     "pmc": true,
+     "scav": true,
+     "siteNames": [
+      "下水道检修孔",
+      "下水道检修孔"
+     ]
+    },
+    "D-2": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "D-2"
+     ]
+    },
+    "检查站围墙": {
+     "pmc": false,
+     "scav": true,
+     "siteNames": [
+      "检查站围墙"
+     ]
+    },
+    "地堡密闭门": {
+     "pmc": true,
+     "scav": true,
+     "siteNames": [
+      "地堡密闭门",
+      "地堡密闭门"
+     ]
+    },
+    "Scav之地（合作撤离点）": {
+     "pmc": true,
+     "scav": true,
+     "siteNames": [
+      "Scav之地（合作撤离点）",
+      "Scav之地（合作撤离点）"
+     ]
+    },
+    "库房密闭门": {
+     "pmc": false,
+     "scav": true,
+     "siteNames": [
+      "仓库密闭门"
+     ]
+    }
+   }
+  },
+  "shoreline": {
+   "byName": {
+    "攀岩者之路": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "攀岩者之路"
+     ]
+    },
+    "行政楼地下室": {
+     "pmc": false,
+     "scav": true,
+     "siteNames": [
+      "行政楼地下室"
+     ]
+    },
+    "隧道": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "隧道"
+     ]
+    },
+    "灯塔": {
+     "pmc": false,
+     "scav": true,
+     "siteNames": [
+      "灯塔"
+     ]
+    },
+    "走私者之路（合作撤离点）": {
+     "pmc": true,
+     "scav": true,
+     "siteNames": [
+      "走私者之路（合作撤离点）",
+      "走私者之路（合作撤离点）"
+     ]
+    },
+    "通往灯塔的路": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "通往灯塔的路"
+     ]
+    },
+    "被毁的道路": {
+     "pmc": false,
+     "scav": true,
+     "siteNames": [
+      "被毁的道路"
+     ]
+    },
+    "通往海关的路": {
+     "pmc": true,
+     "scav": true,
+     "siteNames": [
+      "通往海关的路",
+      "通往海关的路"
+     ]
+    },
+    "健身房东楼入口": {
+     "pmc": false,
+     "scav": true,
+     "siteNames": [
+      "健身房东楼入口"
+     ]
+    },
+    "铁路桥": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "铁路桥"
+     ]
+    },
+    "码头的船": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "码头的船"
+     ]
+    },
+    "山边地堡": {
+     "pmc": true,
+     "scav": true,
+     "siteNames": [
+      "山边地堡",
+      "山边地堡"
+     ]
+    },
+    "通往北方的路（载具撤离点）": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "通往北方的路（载具撤离点）"
+     ]
+    }
+   }
+  },
+  "woods": {
+   "byName": {
+    "ZB-016": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "ZB-016"
+     ]
+    },
+    "UN路障": {
+     "pmc": true,
+     "scav": true,
+     "siteNames": [
+      "UN路障",
+      "UN路障"
+     ]
+    },
+    "旧火车站": {
+     "pmc": false,
+     "scav": true,
+     "siteNames": [
+      "旧火车站"
+     ]
+    },
+    "Scav小屋": {
+     "pmc": false,
+     "scav": true,
+     "siteNames": [
+      "Scav小屋"
+     ]
+    },
+    "东部岩石": {
+     "pmc": false,
+     "scav": true,
+     "siteNames": [
+      "东部岩石"
+     ]
+    },
+    "山间仓库": {
+     "pmc": false,
+     "scav": true,
+     "siteNames": [
+      "山间仓库"
+     ]
+    },
+    "输电通道（信号弹）": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "输电通道（信号弹）"
+     ]
+    },
+    "郊区": {
+     "pmc": true,
+     "scav": true,
+     "siteNames": [
+      "郊区",
+      "郊区"
+     ]
+    },
+    "Scav地堡": {
+     "pmc": false,
+     "scav": true,
+     "siteNames": [
+      "Scav地堡"
+     ]
+    },
+    "RUAF路障": {
+     "pmc": false,
+     "scav": true,
+     "siteNames": [
+      "RUAF路障"
+     ]
+    },
+    "RUAF大门": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "RUAF大门"
+     ]
+    },
+    "ZB-014": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "ZB-014"
+     ]
+    },
+    "亡者之所": {
+     "pmc": false,
+     "scav": true,
+     "siteNames": [
+      "亡者之所"
+     ]
+    },
+    "友谊之桥（合作撤离）": {
+     "pmc": true,
+     "scav": true,
+     "siteNames": [
+      "友谊之桥（合作撤离）",
+      "友谊之桥（合作撤离）"
+     ]
+    },
+    "那艘船": {
+     "pmc": false,
+     "scav": true,
+     "siteNames": [
+      "那艘船"
+     ]
+    },
+    "前往塔科夫的铁路桥": {
+     "pmc": true,
+     "scav": true,
+     "siteNames": [
+      "前往塔科夫的铁路桥",
+      "前往塔科夫的铁路桥"
+     ]
+    },
+    "北部UN路障": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "北部UN路障"
+     ]
+    },
+    "大桥载具撤离点": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "大桥载具撤离点"
+     ]
+    }
+   }
+  },
+  "the-labyrinth": {
+   "byName": {
+    "向上通路": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "向上通路"
+     ]
+    },
+    "阿里阿德涅之线": {
+     "pmc": true,
+     "scav": false,
+     "siteNames": [
+      "阿里阿德涅之线"
+     ]
+    }
+   }
+  }
+ }
+}

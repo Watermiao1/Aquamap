@@ -89,8 +89,7 @@ function parseReports(html, meta = {}) {
   return out;
 }
 
-/** PVE 线上：这张图 2 小时内有上报就算（刷新机制和本地不一样，用户 2026-11-22） */
-// 用户 2026-11-26：只认「本图 + 一小时内」的三狗报告（本地/线上都算）
+/** PVE 线上：这张图 60 分钟内有人报过就算（用户 2026-12-21：本地看最近 3 条，线上看一小时内） */
 const ALERT_WINDOW_MIN = 60;
 
 /** 报告属于哪个范围（兼容 label 与 scope 两种写法） */
@@ -104,9 +103,9 @@ function scopeOf(r) {
 /**
  * 判断要不要提醒。
  *
- * 两条规则**分开算**（用户 2026-11-22）：
- *   - **本地**：三狗只轮换一张图，所以看"最近 3 条本地上报"里有没有这张图；
- *   - **线上**：因为预创建房间三狗会同时刷在多张图，所以只要这张图 **2 小时内**有人报过就算。
+ * 三狗逻辑（用户 2026-12-21）：
+ *   - **PVE 本地**：三狗只会在某一张图出现 —— 看"最近 3 条本地上报"里有没有本图（不限时间）；
+ *   - **PVE 线上**：可能同时刷在多张图 —— 看本图 **60 分钟内**有没有人报过（ALERT_WINDOW_MIN）。
  * 日志里分不清玩家开的是本地还是线上（`Session mode` 两边都是 Pve，`Local game matching`
  * 这种行时有时无），所以两条都判、命中任意一条就提醒，文案里写明是哪条规则命中的。
  *
@@ -125,12 +124,10 @@ function pickGoonAlert(reports, mapKey, opts = {}) {
   const local = all.filter((r) => scopeOf(r) === 'local');
   const online = all.filter((r) => scopeOf(r) === 'online');
 
-  // **只认「本图 + 一小时内」的报告**（用户 2026-11-26）：
-  // 原来的口径是「本地只看最近 3 条、线上看 120 分钟」—— 两套尺子，
-  // 本地那 3 条里可能有几小时前的旧报告。现在统一成 ALERT_WINDOW_MIN。
-  const inWindow = (r) => r.mapKey === mapKey && r.minutes != null && r.minutes <= ALERT_WINDOW_MIN;
-  const localHits = local.filter(inWindow);
-  const onlineHits = online.filter(inWindow);
+  // 用户 2026-12-21：恢复两套尺子 —— 本地只看最近 3 条本地上报里有没有本图（不看时间），
+  // 线上看本图 60 分钟内的报告（预创建房间，三狗可能同时在多张图）。
+  const localHits = local.slice(0, latest).filter((r) => r.mapKey === mapKey);
+  const onlineHits = online.filter((r) => r.mapKey === mapKey && r.minutes != null && r.minutes <= ALERT_WINDOW_MIN);
   const localCount = localHits.length;
   const onlineCount = onlineHits.length;
 

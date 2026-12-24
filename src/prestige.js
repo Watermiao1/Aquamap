@@ -8,8 +8,11 @@
  * 但**失败后重新接取不算转生**（用户 2026-11-23：这种任务不少）——
  * 只有"两次接取之间既没完成也没失败"的，才说明上一世的东西凭空没了。
  *
- * 切点（"这一世从什么时候开始"）：只有**六个新手任务出现两批以上**才自动定 —— 那才是转生的确凿证据，
- * 取最近一批的第一条。新手任务只有一批（说明重复只是"失败重接"）或一批都没有时，
+ * 切点（"这一世从什么时候开始"）：**六个新手任务出现两批以上**就自动定 —— 取最近一批的第一条。
+ * 日志不全时（用户 2026-12-20：转生后只接取前 6 个任务里的一个，旧世的新手任务记录丢了），
+ * 只要这一批新手任务前面还有该模式的旧任务记录（接取/完成/失败任意一条），也认它是新的一世：
+ * 那六个是一世里最先接到的任务，前面还有别的记录说明这批不可能是"从零开始"的第一世。
+ * 只有一批且前面没有任何旧记录（分不清是新号还是旧世丢光），或一批都没有时，
  * `at` 给 null、`source` 给 'single' / 'none'，让用户在弹窗里手动选时间。
  *
  * 用户也可以在弹窗里**手动选时间**覆盖这个切点（见 renderer 的 prestige-dialog）。
@@ -79,15 +82,19 @@ function groupBatches(hits) {
  * @returns {{
  *   prestige:boolean, at:number|null, source:'starter'|'single'|'none'|null,
  *   repeated:Array<{questId:string, name:string, count:number, lastAt:number}>,
- *   batches:number, count:number, names:string[]
+ *   batches:number, count:number, names:string[], prestiges:number[]
  * }}
  *   prestige=true 时 `at` 是"这一世的起点"（**毫秒**）：早于它的通知都属于上一世。
+ *   `prestiges` 是**历次**转生的时刻（升序，转生过 N 次就有 N 个），`at` 取最后一个。
  */
 function detectPrestige(events, names) {
   const nameOf = typeof names === 'function'
     ? (id) => names(id) || ''
     : (id) => (names && names[id]) || '';
-  const empty = { prestige: false, at: null, source: null, repeated: [], batches: 0, count: 0, names: [] };
+  const empty = {
+    prestige: false, at: null, source: null, repeated: [],
+    batches: 0, inferred: false, count: 0, names: [], prestiges: [],
+  };
 
   // 每个任务的**完整时间线**（接取/完成/失败都要），后面判断"这次重新接取有没有解释"
   const timeline = new Map();
@@ -107,8 +114,13 @@ function detectPrestige(events, names) {
     timeline.get(id).push({ dt, kind });
   }
   const allStarts = [];
+  /** 该模式最早的一条任务记录（接取/完成/失败都算），用来判断"这批新手任务之前还有旧记录" */
+  let firstActivityAt = Infinity;
   for (const [id, arr] of timeline) {
-    for (const x of arr) if (x.kind === 'started') allStarts.push({ dt: x.dt, id });
+    for (const x of arr) {
+      if (x.dt < firstActivityAt) firstActivityAt = x.dt;
+      if (x.kind === 'started') allStarts.push({ dt: x.dt, id });
+    }
   }
   if (!allStarts.length) return empty;
 
@@ -137,12 +149,13 @@ function detectPrestige(events, names) {
       lastAt: firstUnexplained,   // 第一次"解释不了"的接取时间，最接近转生那一刻
     });
   }
-  if (!repeated.length) {
-    return { ...empty, count: allStarts.length, batches: 1, names: [] };
-  }
   repeated.sort((a, b) => a.lastAt - b.lastAt);
+  // **不要在这里提前 return**（用户 2026-12-20：日志不全时漏判转生）：
+  // 旧世的新手任务都"接过→完成→转生后重接"时会被上面的 explained 跳过，
+  // repeated 为空，但新手任务本身已经是两批了。早退会把批次计算整个跳过，返回 batches=1、
+  // source=null —— 明明有两批也认不出来。批次判断必须独立于 repeated。
 
-  // ② 切点：只有**六个新手任务出现两批以上**才敢自动定分界 —— 那才是转生的确凿证据。
+  // ② 切点：六个新手任务聚批。两批以上 —— 确凿证据。
   //
   // 为什么不一刀切"取新手任务最新一次"：实测日志里普通任务重复了 5 个（都是失败后重接），
   // 但六个新手任务**只有一批**。这时候"最新一次"就是这一世的起点，拿它当切点会把整段日志切掉。
@@ -151,14 +164,31 @@ function detectPrestige(events, names) {
   let at = null;
   let source = null;
   let batches = 0;
+  /** 日志不全推断出来的一世：只看到一批新手任务，但它前面还有旧任务记录 */
+  let inferred = false;
+  /** 历次转生的时刻（毫秒，升序）：第 2 批起，每一批的开头就是那一次转生的切点 */
+  let prestiges = [];
   if (starterHits.length) {
     const groups = groupBatches(starterHits);
     batches = groups.length;
     if (groups.length >= 2) {
-      at = groups[groups.length - 1][0].dt;
+      // **多次转生**（用户 2026-12-01）：3 批新手任务 = 转生过 2 次。
+      // 每一批的第一条就是那一次的"这一世起点"，全留下，弹窗里可以逐个选。
+      prestiges = groups.slice(1).map((g) => g[0].dt);
+      at = prestiges[prestiges.length - 1];   // 默认切最近一次：更早的那些都被它包住了
       source = 'starter';
+    } else if (firstActivityAt < groups[0][0].dt) {
+      // **日志不全**（用户 2026-12-20）：「转生后只接取前 6 个任务里的一个」也得认出来。
+      // 那六个是一世里最先接到的任务：这一批之前就有旧任务记录（接取/完成/失败任意一条），
+      // 说明它不是新号的第一世，而是转生后新的一世（旧世的新手任务记录丢了）。
+      // 切点取这批的第一条；没有更早的旧记录时不能这么推（新号也是只有一批）。
+      const start = groups[0][0].dt;
+      prestiges = [start];
+      at = start;
+      source = 'starter';
+      inferred = true;
     } else {
-      source = 'single';   // 新手任务只有一批：分不清哪次才是转生，不敢自动切
+      source = 'single';   // 新手任务只有一批，且前面没有任何旧记录：分不清哪次才是转生，不敢自动切
     }
   } else {
     source = 'none';
@@ -178,15 +208,17 @@ function detectPrestige(events, names) {
   // 新手任务重刷才是转生的定义性特征：真转生了必然重新接到那六个。
   // 代价是"转生后还没接新手任务"时漏判 —— 漏判只是任务列表多几条旧的，
   // 误判却可能让人去点「删除转生前日志」（不可恢复）。宁可漏。
-  const confirmed = batches >= 2;
+  const confirmed = batches >= 2 || inferred;
   return {
     prestige: confirmed,
     at: confirmed ? at : null,
     source,
     repeated: repeated.slice(0, 5),
     batches,
+    inferred,
     count: allStarts.length,
     names: [...used],
+    prestiges,
   };
 }
 

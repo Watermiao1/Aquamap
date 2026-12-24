@@ -1,0 +1,2211 @@
+{
+ "_note": "地图地名以 eftarkov 地图页的「地图标注」为准（用户 2026-12-17）。像素坐标用 tools/lib/eftarkov-coords.js 标定换算成世界坐标；floor_key 映射到我们的楼层名 layer，并给出该层高度区间 bottom/top（渲染层判层与「室内地名」分组用）。由 tools/fetch-eftarkov-labels.js 生成，不要手改。",
+ "_source": "eftarkov map-config 缓存（build/upstream/keys/map-<id>.json）category=地图标注",
+ "maps": {
+  "streets-of-tarkov": {
+   "id": "5714dc692459777137212e12",
+   "key": "streets-of-tarkov",
+   "count": 35,
+   "cal": {
+    "n": 46,
+    "med": 1.5
+   },
+   "labels": [
+    {
+     "text": "15号公寓",
+     "position": [
+      123,
+      225.5
+     ]
+    },
+    {
+     "text": "4S店",
+     "position": [
+      58.6,
+      291.9
+     ]
+    },
+    {
+     "text": "Klimov商场",
+     "position": [
+      -130.6,
+      -36.5
+     ]
+    },
+    {
+     "text": "不动产办公室",
+     "position": [
+      -51.8,
+      453.8
+     ]
+    },
+    {
+     "text": "停车场",
+     "position": [
+      236.2,
+      378.5
+     ],
+     "layer": "Underground",
+     "bottom": -5,
+     "top": 0
+    },
+    {
+     "text": "博物馆",
+     "position": [
+      249.3,
+      51.5
+     ]
+    },
+    {
+     "text": "咖啡店",
+     "position": [
+      40.4,
+      230.4
+     ]
+    },
+    {
+     "text": "大康科迪亚",
+     "position": [
+      229.8,
+      404.2
+     ]
+    },
+    {
+     "text": "学校",
+     "position": [
+      215.3,
+      127.7
+     ]
+    },
+    {
+     "text": "宠物医院",
+     "position": [
+      225.9,
+      174.2
+     ]
+    },
+    {
+     "text": "小康科迪亚",
+     "position": [
+      144.9,
+      372.5
+     ]
+    },
+    {
+     "text": "小黄楼",
+     "position": [
+      62.6,
+      344.2
+     ]
+    },
+    {
+     "text": "展览馆",
+     "position": [
+      242.7,
+      -62.1
+     ]
+    },
+    {
+     "text": "工地",
+     "position": [
+      202.9,
+      298.5
+     ]
+    },
+    {
+     "text": "废弃工厂",
+     "position": [
+      -112.9,
+      275.6
+     ]
+    },
+    {
+     "text": "松木酒店",
+     "position": [
+      -66.5,
+      107.1
+     ]
+    },
+    {
+     "text": "泰拉公寓",
+     "position": [
+      141.1,
+      -32.7
+     ]
+    },
+    {
+     "text": "泰拉办公室",
+     "position": [
+      56.5,
+      -66.3
+     ]
+    },
+    {
+     "text": "电影院",
+     "position": [
+      -169.9,
+      398.8
+     ]
+    },
+    {
+     "text": "白鲸餐厅",
+     "position": [
+      -39.8,
+      -53.2
+     ]
+    },
+    {
+     "text": "直升机",
+     "position": [
+      311.3,
+      421.5
+     ]
+    },
+    {
+     "text": "药店",
+     "position": [
+      92.7,
+      -280.5
+     ]
+    },
+    {
+     "text": "药店",
+     "position": [
+      -41.8,
+      336.8
+     ]
+    },
+    {
+     "text": "药店",
+     "position": [
+      39.6,
+      160.4
+     ]
+    },
+    {
+     "text": "警察局",
+     "position": [
+      -220.8,
+      134.3
+     ]
+    },
+    {
+     "text": "调解室",
+     "position": [
+      164.1,
+      149.2
+     ]
+    },
+    {
+     "text": "超市",
+     "position": [
+      -43.5,
+      156.6
+     ]
+    },
+    {
+     "text": "超市",
+     "position": [
+      -204.9,
+      184
+     ]
+    },
+    {
+     "text": "超市",
+     "position": [
+      154.4,
+      291.2
+     ]
+    },
+    {
+     "text": "超市",
+     "position": [
+      275.3,
+      383.6
+     ]
+    },
+    {
+     "text": "邮局",
+     "position": [
+      37.3,
+      117.1
+     ]
+    },
+    {
+     "text": "金融办公室",
+     "position": [
+      -174.4,
+      224.4
+     ]
+    },
+    {
+     "text": "银行",
+     "position": [
+      99,
+      -21.8
+     ]
+    },
+    {
+     "text": "银行",
+     "position": [
+      63.1,
+      234
+     ]
+    },
+    {
+     "text": "餐厅",
+     "position": [
+      45.4,
+      394.6
+     ]
+    }
+   ]
+  },
+  "ground-zero": {
+   "id": "653e6760052c01c1c805532f",
+   "key": "ground-zero",
+   "count": 9,
+   "cal": {
+    "n": 4,
+    "med": 0
+   },
+   "labels": [
+    {
+     "text": "Nakatani",
+     "position": [
+      -9.2,
+      319.9
+     ]
+    },
+    {
+     "text": "停车场",
+     "position": [
+      9.2,
+      -42
+     ]
+    },
+    {
+     "text": "国际酒店",
+     "position": [
+      105.7,
+      -108.7
+     ]
+    },
+    {
+     "text": "天际酒店",
+     "position": [
+      155.9,
+      28.6
+     ]
+    },
+    {
+     "text": "帝国大厦",
+     "position": [
+      32.3,
+      172.7
+     ]
+    },
+    {
+     "text": "泰拉集团",
+     "position": [
+      -45.1,
+      56.2
+     ]
+    },
+    {
+     "text": "融合大厦",
+     "position": [
+      143.6,
+      122.8
+     ]
+    },
+    {
+     "text": "资本大厦",
+     "position": [
+      159,
+      299.2
+     ]
+    },
+    {
+     "text": "酒商店",
+     "position": [
+      113.6,
+      30.7
+     ]
+    }
+   ]
+  },
+  "customs": {
+   "id": "56f40101d2720b2a4d8b45d6",
+   "key": "customs",
+   "count": 24,
+   "cal": {
+    "n": 33,
+    "med": 2.3
+   },
+   "labels": [
+    {
+     "text": "17号仓库",
+     "position": [
+      48.6,
+      -63.7
+     ]
+    },
+    {
+     "text": "3号仓库",
+     "position": [
+      393,
+      -100.4
+     ]
+    },
+    {
+     "text": "4号仓库",
+     "position": [
+      338,
+      -71.3
+     ]
+    },
+    {
+     "text": "6号仓库",
+     "position": [
+      567.6,
+      -75.6
+     ]
+    },
+    {
+     "text": "7号仓库",
+     "position": [
+      555.8,
+      -124.1
+     ]
+    },
+    {
+     "text": "仓储区",
+     "position": [
+      -282.5,
+      -141.2
+     ]
+    },
+    {
+     "text": "修车房",
+     "position": [
+      108.9,
+      -94.9
+     ]
+    },
+    {
+     "text": "停车场",
+     "position": [
+      240.9,
+      48.1
+     ]
+    },
+    {
+     "text": "化学品仓库",
+     "position": [
+      475.5,
+      -70.3
+     ]
+    },
+    {
+     "text": "大桥",
+     "position": [
+      -69,
+      5.3
+     ]
+    },
+    {
+     "text": "宿舍区",
+     "position": [
+      204.4,
+      152.2
+     ]
+    },
+    {
+     "text": "小卖部",
+     "position": [
+      17.7,
+      34
+     ]
+    },
+    {
+     "text": "情报楼",
+     "position": [
+      85.2,
+      -159.4
+     ]
+    },
+    {
+     "text": "拖车停车场",
+     "position": [
+      -209.6,
+      -225.7
+     ]
+    },
+    {
+     "text": "新加油站",
+     "position": [
+      409.6,
+      9.7
+     ]
+    },
+    {
+     "text": "新烂尾楼",
+     "position": [
+      203.4,
+      -134.3
+     ]
+    },
+    {
+     "text": "旧加油站",
+     "position": [
+      332.2,
+      -181.2
+     ]
+    },
+    {
+     "text": "检查站",
+     "position": [
+      582,
+      1
+     ]
+    },
+    {
+     "text": "油罐区",
+     "position": [
+      118.9,
+      3.9
+     ]
+    },
+    {
+     "text": "熊猫楼",
+     "position": [
+      277.7,
+      -49
+     ]
+    },
+    {
+     "text": "电塔",
+     "position": [
+      497.6,
+      104.8
+     ]
+    },
+    {
+     "text": "红厂房",
+     "position": [
+      -209.5,
+      -124.4
+     ]
+    },
+    {
+     "text": "老烂尾楼",
+     "position": [
+      204.7,
+      -17.5
+     ]
+    },
+    {
+     "text": "锅炉房",
+     "position": [
+      108.1,
+      -60.4
+     ]
+    }
+   ]
+  },
+  "factory": {
+   "id": "55f2d3fd4bdc2d5f408b4567",
+   "key": "factory",
+   "count": 19,
+   "cal": {
+    "n": 4,
+    "med": 1.8
+   },
+   "labels": [
+    {
+     "text": "0号门",
+     "position": [
+      -48.5,
+      55.4
+     ]
+    },
+    {
+     "text": "1号门",
+     "position": [
+      69.3,
+      -59.7
+     ]
+    },
+    {
+     "text": "2号门",
+     "position": [
+      43.7,
+      -48.9
+     ]
+    },
+    {
+     "text": "3号门",
+     "position": [
+      57.4,
+      48.2
+     ]
+    },
+    {
+     "text": "4号门",
+     "position": [
+      -19.1,
+      -43.2
+     ]
+    },
+    {
+     "text": "5号门",
+     "position": [
+      -30.1,
+      6.7
+     ]
+    },
+    {
+     "text": "办公区",
+     "position": [
+      20.4,
+      38.9
+     ]
+    },
+    {
+     "text": "办公区",
+     "position": [
+      17,
+      40.2
+     ],
+     "layer": "3rd Floor",
+     "bottom": 6,
+     "top": 10000
+    },
+    {
+     "text": "医疗帐篷",
+     "position": [
+      -19,
+      -29.5
+     ]
+    },
+    {
+     "text": "叉车区",
+     "position": [
+      18.5,
+      -26.8
+     ]
+    },
+    {
+     "text": "叉车房",
+     "position": [
+      67,
+      -44.1
+     ]
+    },
+    {
+     "text": "实验室",
+     "position": [
+      28.6,
+      -22
+     ],
+     "layer": "2nd Floor",
+     "bottom": 3,
+     "top": 6
+    },
+    {
+     "text": "平台",
+     "position": [
+      -6.6,
+      36.1
+     ]
+    },
+    {
+     "text": "更衣室",
+     "position": [
+      28.3,
+      39.9
+     ],
+     "layer": "2nd Floor",
+     "bottom": 3,
+     "top": 6
+    },
+    {
+     "text": "泵站",
+     "position": [
+      38.5,
+      -12
+     ]
+    },
+    {
+     "text": "洗手池",
+     "position": [
+      13.5,
+      39.7
+     ],
+     "layer": "2nd Floor",
+     "bottom": 3,
+     "top": 6
+    },
+    {
+     "text": "玻璃长廊",
+     "position": [
+      68,
+      -12
+     ]
+    },
+    {
+     "text": "锅炉",
+     "position": [
+      54.8,
+      5.6
+     ]
+    },
+    {
+     "text": "集装箱区",
+     "position": [
+      -19.7,
+      51
+     ]
+    }
+   ]
+  },
+  "interchange": {
+   "id": "5714dbc024597771384a510d",
+   "key": "interchange",
+   "count": 11,
+   "cal": {
+    "n": 14,
+    "med": 3.7
+   },
+   "labels": [
+    {
+     "text": "卡丁车",
+     "position": [
+      158,
+      -253.8
+     ]
+    },
+    {
+     "text": "发电站",
+     "position": [
+      -209.5,
+      -350.3
+     ]
+    },
+    {
+     "text": "红超",
+     "position": [
+      -118.1,
+      -41.5
+     ],
+     "layer": "2nd Floor",
+     "bottom": 25,
+     "top": 34
+    },
+    {
+     "text": "绿超",
+     "position": [
+      -11.2,
+      162.1
+     ],
+     "layer": "2nd Floor",
+     "bottom": 25,
+     "top": 34
+    },
+    {
+     "text": "绿超塔",
+     "position": [
+      206.3,
+      213.7
+     ]
+    },
+    {
+     "text": "舞台",
+     "position": [
+      180.7,
+      -36
+     ]
+    },
+    {
+     "text": "蓝超",
+     "position": [
+      -16.1,
+      -235
+     ],
+     "layer": "2nd Floor",
+     "bottom": 25,
+     "top": 34
+    },
+    {
+     "text": "蓝超塔",
+     "position": [
+      51.5,
+      -370.1
+     ]
+    },
+    {
+     "text": "走私者驻地",
+     "position": [
+      447.6,
+      175.3
+     ]
+    },
+    {
+     "text": "锤哥乐园",
+     "position": [
+      -159.5,
+      -155.9
+     ]
+    },
+    {
+     "text": "集装箱区",
+     "position": [
+      136.4,
+      269.7
+     ]
+    }
+   ]
+  },
+  "the-lab": {
+   "id": "5b0fc42d86f7744a585f9105",
+   "key": "the-lab",
+   "count": 81,
+   "cal": {
+    "n": 16,
+    "med": 0.9
+   },
+   "labels": [
+    {
+     "text": "1号铁通",
+     "position": [
+      -192.3,
+      -367.2
+     ],
+     "layer": "Technical",
+     "bottom": -10000,
+     "top": -0.9
+    },
+    {
+     "text": "2号铁通",
+     "position": [
+      -143.4,
+      -322.1
+     ],
+     "layer": "Technical",
+     "bottom": -10000,
+     "top": -0.9
+    },
+    {
+     "text": "3号铁通",
+     "position": [
+      -203,
+      -310.4
+     ],
+     "layer": "Technical",
+     "bottom": -10000,
+     "top": -0.9
+    },
+    {
+     "text": "AB办下",
+     "position": [
+      -170.8,
+      -403
+     ]
+    },
+    {
+     "text": "A办",
+     "position": [
+      -150.4,
+      -402.9
+     ],
+     "layer": "Second Level",
+     "bottom": 3,
+     "top": 10000
+    },
+    {
+     "text": "B办",
+     "position": [
+      -191,
+      -400.7
+     ],
+     "layer": "Second Level",
+     "bottom": 3,
+     "top": 10000
+    },
+    {
+     "text": "C办",
+     "position": [
+      -147.9,
+      -398.8
+     ]
+    },
+    {
+     "text": "U型房",
+     "position": [
+      -128.7,
+      -399.9
+     ],
+     "layer": "Second Level",
+     "bottom": 3,
+     "top": 10000
+    },
+    {
+     "text": "一线天",
+     "position": [
+      -244.8,
+      -279.9
+     ],
+     "layer": "Second Level",
+     "bottom": 3,
+     "top": 10000
+    },
+    {
+     "text": "主电梯",
+     "position": [
+      -282.4,
+      -333.6
+     ],
+     "layer": "Technical",
+     "bottom": -10000,
+     "top": -0.9
+    },
+    {
+     "text": "主电梯闸点",
+     "position": [
+      -272.8,
+      -363.4
+     ],
+     "layer": "Technical",
+     "bottom": -10000,
+     "top": -0.9
+    },
+    {
+     "text": "会议室",
+     "position": [
+      -210.6,
+      -304.9
+     ]
+    },
+    {
+     "text": "停车场",
+     "position": [
+      -233,
+      -405.9
+     ]
+    },
+    {
+     "text": "停车场闸点",
+     "position": [
+      -246.4,
+      -380
+     ],
+     "layer": "Second Level",
+     "bottom": 3,
+     "top": 10000
+    },
+    {
+     "text": "健身房",
+     "position": [
+      -237.8,
+      -302
+     ]
+    },
+    {
+     "text": "光柱",
+     "position": [
+      -232.1,
+      -342.6
+     ]
+    },
+    {
+     "text": "冷库",
+     "position": [
+      -205.3,
+      -303.6
+     ],
+     "layer": "Second Level",
+     "bottom": 3,
+     "top": 10000
+    },
+    {
+     "text": "冷库外廊",
+     "position": [
+      -194.6,
+      -301
+     ],
+     "layer": "Second Level",
+     "bottom": 3,
+     "top": 10000
+    },
+    {
+     "text": "加热站",
+     "position": [
+      -236.4,
+      -404.1
+     ],
+     "layer": "Technical",
+     "bottom": -10000,
+     "top": -0.9
+    },
+    {
+     "text": "北通",
+     "position": [
+      -259.4,
+      -385.7
+     ]
+    },
+    {
+     "text": "北通",
+     "position": [
+      -264.2,
+      -382.1
+     ],
+     "layer": "Technical",
+     "bottom": -10000,
+     "top": -0.9
+    },
+    {
+     "text": "医疗电梯",
+     "position": [
+      -111.5,
+      -343.8
+     ],
+     "layer": "Technical",
+     "bottom": -10000,
+     "top": -0.9
+    },
+    {
+     "text": "南通",
+     "position": [
+      -203,
+      -394.1
+     ]
+    },
+    {
+     "text": "厨房",
+     "position": [
+      -215.7,
+      -299.9
+     ],
+     "layer": "Second Level",
+     "bottom": 3,
+     "top": 10000
+    },
+    {
+     "text": "双开门",
+     "position": [
+      -118.6,
+      -329.7
+     ]
+    },
+    {
+     "text": "发光帐篷",
+     "position": [
+      -117.6,
+      -380.1
+     ]
+    },
+    {
+     "text": "发光帐篷",
+     "position": [
+      -117.7,
+      -382.6
+     ],
+     "layer": "Second Level",
+     "bottom": 3,
+     "top": 10000
+    },
+    {
+     "text": "发电机室",
+     "position": [
+      -222.1,
+      -301.4
+     ],
+     "layer": "Technical",
+     "bottom": -10000,
+     "top": -0.9
+    },
+    {
+     "text": "四开门",
+     "position": [
+      -137.7,
+      -334.5
+     ]
+    },
+    {
+     "text": "实验室",
+     "position": [
+      -92.3,
+      -436.1
+     ]
+    },
+    {
+     "text": "实验桌",
+     "position": [
+      -187.7,
+      -365.6
+     ]
+    },
+    {
+     "text": "小医疗房",
+     "position": [
+      -162,
+      -374.4
+     ]
+    },
+    {
+     "text": "小黑屋",
+     "position": [
+      -261.7,
+      -319.3
+     ]
+    },
+    {
+     "text": "工具间",
+     "position": [
+      -132.9,
+      -336.5
+     ]
+    },
+    {
+     "text": "库房",
+     "position": [
+      -170.5,
+      -264.8
+     ]
+    },
+    {
+     "text": "库房闸点",
+     "position": [
+      -170.4,
+      -281.1
+     ],
+     "layer": "Second Level",
+     "bottom": 3,
+     "top": 10000
+    },
+    {
+     "text": "总裁",
+     "position": [
+      -258.8,
+      -364.4
+     ],
+     "layer": "Second Level",
+     "bottom": 3,
+     "top": 10000
+    },
+    {
+     "text": "放电收集器",
+     "position": [
+      -164.7,
+      -342.5
+     ],
+     "layer": "Technical",
+     "bottom": -10000,
+     "top": -0.9
+    },
+    {
+     "text": "机房",
+     "position": [
+      -126.2,
+      -308.4
+     ]
+    },
+    {
+     "text": "机房内廊",
+     "position": [
+      -137.9,
+      -312
+     ],
+     "layer": "Second Level",
+     "bottom": 3,
+     "top": 10000
+    },
+    {
+     "text": "机房办",
+     "position": [
+      -130.7,
+      -282.6
+     ],
+     "layer": "Second Level",
+     "bottom": 3,
+     "top": 10000
+    },
+    {
+     "text": "机房外廊",
+     "position": [
+      -144.2,
+      -312.6
+     ],
+     "layer": "Second Level",
+     "bottom": 3,
+     "top": 10000
+    },
+    {
+     "text": "机械臂",
+     "position": [
+      -172,
+      -316.7
+     ]
+    },
+    {
+     "text": "机械臂",
+     "position": [
+      -157.7,
+      -316.3
+     ]
+    },
+    {
+     "text": "检票口",
+     "position": [
+      -202.2,
+      -343.1
+     ]
+    },
+    {
+     "text": "检票口",
+     "position": [
+      -200.9,
+      -342.6
+     ],
+     "layer": "Second Level",
+     "bottom": 3,
+     "top": 10000
+    },
+    {
+     "text": "武器房",
+     "position": [
+      -182.7,
+      -312.2
+     ]
+    },
+    {
+     "text": "污水管道",
+     "position": [
+      -130.7,
+      -270.6
+     ],
+     "layer": "Technical",
+     "bottom": -10000,
+     "top": -0.9
+    },
+    {
+     "text": "猫雕办",
+     "position": [
+      -232.2,
+      -342.8
+     ],
+     "layer": "Second Level",
+     "bottom": 3,
+     "top": 10000
+    },
+    {
+     "text": "生活区",
+     "position": [
+      -118.4,
+      -444.7
+     ]
+    },
+    {
+     "text": "离心发电机",
+     "position": [
+      -131.6,
+      -355.1
+     ],
+     "layer": "Technical",
+     "bottom": -10000,
+     "top": -0.9
+    },
+    {
+     "text": "紫卡",
+     "position": [
+      -265.5,
+      -318.5
+     ],
+     "layer": "Second Level",
+     "bottom": 3,
+     "top": 10000
+    },
+    {
+     "text": "红卡",
+     "position": [
+      -254.1,
+      -323.7
+     ],
+     "layer": "Second Level",
+     "bottom": 3,
+     "top": 10000
+    },
+    {
+     "text": "红蓝管道",
+     "position": [
+      -214.6,
+      -342.3
+     ],
+     "layer": "Technical",
+     "bottom": -10000,
+     "top": -0.9
+    },
+    {
+     "text": "经理办",
+     "position": [
+      -162.7,
+      -342.9
+     ],
+     "layer": "Second Level",
+     "bottom": 3,
+     "top": 10000
+    },
+    {
+     "text": "绿卡",
+     "position": [
+      -130.9,
+      -366.3
+     ],
+     "layer": "Second Level",
+     "bottom": 3,
+     "top": 10000
+    },
+    {
+     "text": "绿卡内廊",
+     "position": [
+      -117.6,
+      -363.9
+     ],
+     "layer": "Second Level",
+     "bottom": 3,
+     "top": 10000
+    },
+    {
+     "text": "绿卡外廊",
+     "position": [
+      -144.4,
+      -366.6
+     ],
+     "layer": "Second Level",
+     "bottom": 3,
+     "top": 10000
+    },
+    {
+     "text": "绿旋",
+     "position": [
+      -124.3,
+      -335.8
+     ]
+    },
+    {
+     "text": "绿旋",
+     "position": [
+      -124.3,
+      -335.8
+     ],
+     "layer": "Second Level",
+     "bottom": 3,
+     "top": 10000
+    },
+    {
+     "text": "绿旋",
+     "position": [
+      -124.3,
+      -335.8
+     ],
+     "layer": "Technical",
+     "bottom": -10000,
+     "top": -0.9
+    },
+    {
+     "text": "花街",
+     "position": [
+      -225.5,
+      -287.7
+     ]
+    },
+    {
+     "text": "蒙古包",
+     "position": [
+      -172.5,
+      -371.5
+     ]
+    },
+    {
+     "text": "蓝卡",
+     "position": [
+      -127.8,
+      -400.9
+     ]
+    },
+    {
+     "text": "蓝卡后巷",
+     "position": [
+      -128.1,
+      -417.6
+     ]
+    },
+    {
+     "text": "蓝天白云",
+     "position": [
+      -270,
+      -342.8
+     ]
+    },
+    {
+     "text": "蓝旋",
+     "position": [
+      -110,
+      -417.2
+     ]
+    },
+    {
+     "text": "蓝旋",
+     "position": [
+      -110,
+      -417.2
+     ],
+     "layer": "Second Level",
+     "bottom": 3,
+     "top": 10000
+    },
+    {
+     "text": "蓝旋",
+     "position": [
+      -110,
+      -417.2
+     ],
+     "layer": "Technical",
+     "bottom": -10000,
+     "top": -0.9
+    },
+    {
+     "text": "蓝色记号",
+     "position": [
+      -131.7,
+      -336.9
+     ],
+     "layer": "Second Level",
+     "bottom": 3,
+     "top": 10000
+    },
+    {
+     "text": "货运电梯",
+     "position": [
+      -112.6,
+      -409.8
+     ],
+     "layer": "Second Level",
+     "bottom": 3,
+     "top": 10000
+    },
+    {
+     "text": "通风机房",
+     "position": [
+      -195,
+      -319.1
+     ],
+     "layer": "Technical",
+     "bottom": -10000,
+     "top": -0.9
+    },
+    {
+     "text": "通风管道",
+     "position": [
+      -142.8,
+      -397.5
+     ],
+     "layer": "Technical",
+     "bottom": -10000,
+     "top": -0.9
+    },
+    {
+     "text": "配电室",
+     "position": [
+      -266.3,
+      -342.8
+     ],
+     "layer": "Technical",
+     "bottom": -10000,
+     "top": -0.9
+    },
+    {
+     "text": "配电室",
+     "position": [
+      -121,
+      -310.5
+     ],
+     "layer": "Technical",
+     "bottom": -10000,
+     "top": -0.9
+    },
+    {
+     "text": "锅炉房",
+     "position": [
+      -261.7,
+      -365.6
+     ]
+    },
+    {
+     "text": "锅炉房",
+     "position": [
+      -261.9,
+      -364.8
+     ],
+     "layer": "Technical",
+     "bottom": -10000,
+     "top": -0.9
+    },
+    {
+     "text": "餐厅",
+     "position": [
+      -231,
+      -305.3
+     ],
+     "layer": "Second Level",
+     "bottom": 3,
+     "top": 10000
+    },
+    {
+     "text": "黄卡",
+     "position": [
+      -216.4,
+      -380
+     ],
+     "layer": "Second Level",
+     "bottom": 3,
+     "top": 10000
+    },
+    {
+     "text": "黑卡",
+     "position": [
+      -130.3,
+      -357.4
+     ]
+    },
+    {
+     "text": "黑卡内廊",
+     "position": [
+      -117.1,
+      -357.9
+     ]
+    }
+   ]
+  },
+  "lighthouse": {
+   "id": "5704e4dad2720bb55b8b4567",
+   "key": "lighthouse",
+   "count": 23,
+   "cal": {
+    "n": 17,
+    "med": 2.4
+   },
+   "labels": [
+    {
+     "text": "1号厂",
+     "position": [
+      43.3,
+      -647.1
+     ]
+    },
+    {
+     "text": "2号厂",
+     "position": [
+      -120.5,
+      -743.6
+     ]
+    },
+    {
+     "text": "3号厂",
+     "position": [
+      -187.2,
+      -656.8
+     ]
+    },
+    {
+     "text": "Prapor营地",
+     "position": [
+      -54.4,
+      469.1
+     ]
+    },
+    {
+     "text": "主路",
+     "position": [
+      14.3,
+      56.8
+     ]
+    },
+    {
+     "text": "后山",
+     "position": [
+      -284.7,
+      -594.8
+     ]
+    },
+    {
+     "text": "坠机现场",
+     "position": [
+      -132.6,
+      294.4
+     ]
+    },
+    {
+     "text": "岛屿",
+     "position": [
+      395.7,
+      497.6
+     ]
+    },
+    {
+     "text": "工地",
+     "position": [
+      4.3,
+      -189.4
+     ]
+    },
+    {
+     "text": "废弃村庄",
+     "position": [
+      -283.3,
+      -323.5
+     ]
+    },
+    {
+     "text": "村庄",
+     "position": [
+      -166.1,
+      -262.9
+     ]
+    },
+    {
+     "text": "枯树山",
+     "position": [
+      61.8,
+      -76.2
+     ]
+    },
+    {
+     "text": "毒品仓库",
+     "position": [
+      -120.4,
+      -841.3
+     ]
+    },
+    {
+     "text": "污水处理厂",
+     "position": [
+      -64,
+      -583.2
+     ]
+    },
+    {
+     "text": "油罐区",
+     "position": [
+      -118.2,
+      -922.3
+     ]
+    },
+    {
+     "text": "浮动码头",
+     "position": [
+      134.2,
+      286.2
+     ]
+    },
+    {
+     "text": "海边别墅",
+     "position": [
+      123.3,
+      -161.7
+     ]
+    },
+    {
+     "text": "火车站",
+     "position": [
+      -5.7,
+      -883.4
+     ]
+    },
+    {
+     "text": "红顶豪宅",
+     "position": [
+      -117.2,
+      93.6
+     ]
+    },
+    {
+     "text": "网球场",
+     "position": [
+      -67.9,
+      123.9
+     ]
+    },
+    {
+     "text": "蓝顶豪宅",
+     "position": [
+      -81.9,
+      -74.4
+     ]
+    },
+    {
+     "text": "车库",
+     "position": [
+      -111.2,
+      -15.4
+     ]
+    },
+    {
+     "text": "隧道",
+     "position": [
+      -50.8,
+      327
+     ]
+    }
+   ]
+  },
+  "reserve": {
+   "id": "5704e5fad2720bc05b8b4567",
+   "key": "reserve",
+   "count": 32,
+   "cal": {
+    "n": 34,
+    "med": 0.9
+   },
+   "labels": [
+    {
+     "text": "D-2",
+     "position": [
+      -122.2,
+      169.8
+     ],
+     "layer": "Bunkers",
+     "bottom": -10000,
+     "top": 18
+    },
+    {
+     "text": "K1",
+     "position": [
+      19.6,
+      -79.7
+     ]
+    },
+    {
+     "text": "K2",
+     "position": [
+      53.1,
+      -88.7
+     ]
+    },
+    {
+     "text": "K3",
+     "position": [
+      14.2,
+      -99.8
+     ]
+    },
+    {
+     "text": "K4",
+     "position": [
+      47.8,
+      -109.3
+     ]
+    },
+    {
+     "text": "K5",
+     "position": [
+      8.3,
+      -122
+     ]
+    },
+    {
+     "text": "K6",
+     "position": [
+      41.7,
+      -131.4
+     ]
+    },
+    {
+     "text": "加油站",
+     "position": [
+      30.3,
+      27.2
+     ]
+    },
+    {
+     "text": "医疗楼",
+     "position": [
+      -65.8,
+      -31.2
+     ]
+    },
+    {
+     "text": "双峰山",
+     "position": [
+      41.3,
+      -189.9
+     ]
+    },
+    {
+     "text": "双峰山",
+     "position": [
+      109.1,
+      -207.3
+     ]
+    },
+    {
+     "text": "地堡控制室",
+     "position": [
+      -115.7,
+      26.9
+     ],
+     "layer": "Bunkers",
+     "bottom": -10000,
+     "top": 18
+    },
+    {
+     "text": "坦克房",
+     "position": [
+      104.8,
+      55.4
+     ]
+    },
+    {
+     "text": "大圆球",
+     "position": [
+      -7.9,
+      174.6
+     ]
+    },
+    {
+     "text": "月台",
+     "position": [
+      30.8,
+      -103.9
+     ]
+    },
+    {
+     "text": "机侧楼",
+     "position": [
+      -163.7,
+      52.9
+     ]
+    },
+    {
+     "text": "机头楼",
+     "position": [
+      -142.7,
+      -12.5
+     ]
+    },
+    {
+     "text": "机尾楼",
+     "position": [
+      -103.2,
+      91.5
+     ]
+    },
+    {
+     "text": "油罐区",
+     "position": [
+      -0.7,
+      75.6
+     ]
+    },
+    {
+     "text": "油罐区",
+     "position": [
+      170.1,
+      -97.1
+     ]
+    },
+    {
+     "text": "火车站",
+     "position": [
+      162.4,
+      -163.1
+     ]
+    },
+    {
+     "text": "白马楼",
+     "position": [
+      82.8,
+      -33
+     ]
+    },
+    {
+     "text": "皇冠楼",
+     "position": [
+      -49.1,
+      13.5
+     ]
+    },
+    {
+     "text": "直升机",
+     "position": [
+      -126.1,
+      32.9
+     ]
+    },
+    {
+     "text": "红砖房",
+     "position": [
+      119,
+      -85.7
+     ]
+    },
+    {
+     "text": "营房",
+     "position": [
+      158,
+      -234.4
+     ]
+    },
+    {
+     "text": "营房",
+     "position": [
+      190.8,
+      -216.5
+     ]
+    },
+    {
+     "text": "货场",
+     "position": [
+      -31.1,
+      -156.1
+     ]
+    },
+    {
+     "text": "闸房",
+     "position": [
+      -61.6,
+      78
+     ]
+    },
+    {
+     "text": "青青草原",
+     "position": [
+      189.3,
+      -19.7
+     ]
+    },
+    {
+     "text": "食品仓库",
+     "position": [
+      52.3,
+      -153.7
+     ],
+     "layer": "Bunkers",
+     "bottom": -10000,
+     "top": 18
+    },
+    {
+     "text": "黑马楼",
+     "position": [
+      15.7,
+      -12.6
+     ]
+    }
+   ]
+  },
+  "shoreline": {
+   "id": "5704e554d2720bac5b8b456e",
+   "key": "shoreline",
+   "count": 20,
+   "cal": {
+    "n": 32,
+    "med": 1.5
+   },
+   "labels": [
+    {
+     "text": "东楼",
+     "position": [
+      -333.4,
+      -83.9
+     ]
+    },
+    {
+     "text": "假别墅",
+     "position": [
+      142.1,
+      125.6
+     ]
+    },
+    {
+     "text": "停车场",
+     "position": [
+      -96.6,
+      -7
+     ]
+    },
+    {
+     "text": "加油站",
+     "position": [
+      -189.1,
+      380
+     ]
+    },
+    {
+     "text": "发电站",
+     "position": [
+      -227,
+      187.6
+     ]
+    },
+    {
+     "text": "坦克桥",
+     "position": [
+      -349.2,
+      185.2
+     ]
+    },
+    {
+     "text": "岛屿",
+     "position": [
+      -460,
+      561.9
+     ]
+    },
+    {
+     "text": "村庄",
+     "position": [
+      363.8,
+      125.3
+     ]
+    },
+    {
+     "text": "气象站",
+     "position": [
+      -492.3,
+      254.6
+     ]
+    },
+    {
+     "text": "水淹村庄",
+     "position": [
+      337.8,
+      -116.4
+     ]
+    },
+    {
+     "text": "渔夫小岛",
+     "position": [
+      228.5,
+      431
+     ]
+    },
+    {
+     "text": "疗养院",
+     "position": [
+      -250,
+      -77.8
+     ]
+    },
+    {
+     "text": "真别墅",
+     "position": [
+      96.8,
+      110.4
+     ]
+    },
+    {
+     "text": "红白电塔",
+     "position": [
+      -708.9,
+      92.4
+     ]
+    },
+    {
+     "text": "蓝铁皮工地",
+     "position": [
+      52.9,
+      126.1
+     ]
+    },
+    {
+     "text": "蓝铁皮工地",
+     "position": [
+      -611.6,
+      477
+     ]
+    },
+    {
+     "text": "行政楼",
+     "position": [
+      -250.8,
+      -152.9
+     ]
+    },
+    {
+     "text": "西楼",
+     "position": [
+      -169,
+      -83.5
+     ]
+    },
+    {
+     "text": "警察局",
+     "position": [
+      -316.9,
+      481.6
+     ]
+    },
+    {
+     "text": "走私者驻地",
+     "position": [
+      -624.9,
+      -201
+     ]
+    }
+   ]
+  },
+  "woods": {
+   "id": "5704e3c2d2720bac5b8b4567",
+   "key": "woods",
+   "count": 20,
+   "cal": {
+    "n": 4,
+    "med": 5.1
+   },
+   "labels": [
+    {
+     "text": "Scav地堡",
+     "position": [
+      234.8,
+      -699.8
+     ]
+    },
+    {
+     "text": "Scav小屋",
+     "position": [
+      408,
+      241.7
+     ]
+    },
+    {
+     "text": "USEC检查站",
+     "position": [
+      235.7,
+      -60
+     ]
+    },
+    {
+     "text": "USEC营地",
+     "position": [
+      275.6,
+      -470.6
+     ]
+    },
+    {
+     "text": "三间小屋",
+     "position": [
+      -8.7,
+      -60.7
+     ]
+    },
+    {
+     "text": "伐木场",
+     "position": [
+      18.3,
+      -25.3
+     ]
+    },
+    {
+     "text": "列车停放处",
+     "position": [
+      -678.7,
+      131.7
+     ]
+    },
+    {
+     "text": "医疗营地",
+     "position": [
+      -193.7,
+      237.8
+     ]
+    },
+    {
+     "text": "双峰山",
+     "position": [
+      79.9,
+      -145.3
+     ]
+    },
+    {
+     "text": "坠毁的飞机",
+     "position": [
+      -253.8,
+      -25.3
+     ]
+    },
+    {
+     "text": "废弃村庄",
+     "position": [
+      -66.2,
+      -684.5
+     ]
+    },
+    {
+     "text": "旧伐木场",
+     "position": [
+      -497.3,
+      -190
+     ]
+    },
+    {
+     "text": "村庄",
+     "position": [
+      -483.4,
+      -385.9
+     ]
+    },
+    {
+     "text": "狙击山",
+     "position": [
+      -131.7,
+      -221.1
+     ]
+    },
+    {
+     "text": "狙击山地堡",
+     "position": [
+      -175.6,
+      -229.2
+     ]
+    },
+    {
+     "text": "白厂房",
+     "position": [
+      70.7,
+      -41.1
+     ]
+    },
+    {
+     "text": "紫卡小屋",
+     "position": [
+      -30.9,
+      47.8
+     ]
+    },
+    {
+     "text": "车队",
+     "position": [
+      189.9,
+      -573.9
+     ]
+    },
+    {
+     "text": "邪教地堡",
+     "position": [
+      -287,
+      -408.1
+     ]
+    },
+    {
+     "text": "配件小屋",
+     "position": [
+      236,
+      125.5
+     ]
+    }
+   ]
+  }
+ }
+}

@@ -98,6 +98,43 @@ const FKEY_RE = /^F([1-9]|1\d|2[0-4])$/;
  * @param {string} input 例如 'ctrl+alt+q' / 'Alt + D' / 'F8' / 'q'
  * @returns {string} 例如 'Control+Alt+Q'；认不出来返回 ''
  */
+/**
+ * 鼠标按键（用户 2026-12-07：OCR 查价 / 自动截图开关要能绑到鼠标侧键）。
+ *
+ * 只认**中键和两个侧键**：左键/右键是游戏和界面的常用操作，
+ * 绑上去等于"点一下鼠标就触发"，那不是热键，是事故。
+ *
+ * 写法统一成 `MouseMiddle` / `Mouse4` / `Mouse5`，和 uiohook 的 button 编号对应：
+ *   1=左 2=右 3=中 4=后退(侧键1) 5=前进(侧键2)
+ *
+ * 鼠标键**不做组合**（Ctrl+Mouse4 这种）：uiohook 的 mousedown 事件里修饰键状态
+ * 不可靠，做出来只会时灵时不灵。
+ */
+const MOUSE_KEYS = {
+  mouse3: 'MouseMiddle',
+  mousemiddle: 'MouseMiddle',
+  middle: 'MouseMiddle',
+  mouse4: 'Mouse4',
+  mouseback: 'Mouse4',
+  mouse5: 'Mouse5',
+  mouseforward: 'Mouse5',
+};
+const MOUSE_ACCELS = new Set(['MouseMiddle', 'Mouse4', 'Mouse5']);
+
+/** 这个加速键是不是鼠标键 */
+function isMouseAccelerator(accel) {
+  return MOUSE_ACCELS.has(String(accel == null ? '' : accel).trim());
+}
+
+/** uiohook 的 button 编号 -> 加速键写法（认不出返回 ''） */
+function mouseAccelFromButton(button) {
+  const n = Number(button);
+  if (n === 3) return 'MouseMiddle';
+  if (n === 4) return 'Mouse4';
+  if (n === 5) return 'Mouse5';
+  return '';
+}
+
 function normalizeAccelerator(input) {
   const raw = String(input == null ? '' : input).trim();
   if (!raw) return '';
@@ -114,6 +151,12 @@ function normalizeAccelerator(input) {
       continue;
     }
     if (key) return ''; // 出现了两个主键：不合法（多半是手改配置写错了）
+    // 鼠标键：只允许单独使用（见 MOUSE_KEYS 的注释）
+    if (MOUSE_KEYS[low]) {
+      if (mods.length) return '';
+      key = MOUSE_KEYS[low];
+      continue;
+    }
     if (NAMED_KEYS[low]) key = NAMED_KEYS[low];
     else if (/^[a-z]$/i.test(part)) key = part.toUpperCase();
     else if (FKEY_RE.test(part.toUpperCase())) key = part.toUpperCase();
@@ -133,8 +176,17 @@ const STANDALONE_SAFE = new Set(['PrintScreen']);
 const ARROW_KEYS = new Set(['Up', 'Down', 'Left', 'Right']);
 
 /**
- * 给已归一化的加速键一条**建议**（不是错误）：没有修饰键的字母/数字/空格/回车
- * 会在打字时被全局抢走 —— 提醒一句，但绝不拦着用户绑。
+ * 给已归一化的加速键一条**建议**（不是错误）：没有修饰键的键会被全局抢走 ——
+ * 提醒一句，但绝不拦着用户绑。
+ *
+ * **2026-12-07 用户要求把「这个键不带修饰键…建议加 Ctrl / Alt / Shift」整条去掉**：
+ * 本软件的热键本来就是单键设计（F3 识物 / M 大地图 / F4 自动截图），加修饰键反而
+ * 在游戏里按不出来；而且字母/数字/鼠标键早就改走 uiohook（只观察、不拦截），
+ * 根本不存在"打字时连带触发"这回事 —— 那条提示纯属误导。
+ *
+ * 只保留方向键那条**事实警告**：方向键走的是 globalShortcut，绑上去会被全局吞掉，
+ * 游戏里连走路都用不了，这个是真会坏事。
+ *
  * @returns {string} 空串 = 没什么好说的
  */
 function acceleratorAdvice(accel) {
@@ -143,14 +195,14 @@ function acceleratorAdvice(accel) {
     const key = parts[0] || '';
     if (!key || FKEY_RE.test(key) || STANDALONE_SAFE.has(key)) return '';
     if (ARROW_KEYS.has(key)) {
-      return '方向键不带修饰键时会被本应用全局抢走：游戏里和别的程序都用不了这几个键，建议加 Ctrl / Alt / Shift';
+      return '方向键会被本应用全局抢走：游戏里和别的程序都用不了这几个键，建议加 Ctrl / Alt / Shift';
     }
-    // 单个字母/数字不再警告（用户 2026-11-25）：这类键改走 uiohook 只观察不拦截，
-    // 而且只在游戏锁鼠标时触发，解锁状态下照常打字，不会再"连带触发"。
-    if (/^[A-Z0-9]$/.test(key)) return '';
-    return '这个键不带修饰键：打字或操作时会连带触发这个功能，建议加 Ctrl / Alt / Shift';
   }
   return '';
 }
 
-module.exports = { normalizeAccelerator, acceleratorAdvice, OCR_HOTKEY_DEFAULT, AUTO_SHOT_HOTKEY_DEFAULT, FITNESS_MACRO_HOTKEY_DEFAULT, MINI_HOTKEY_DEFAULT };
+module.exports = {
+  normalizeAccelerator, acceleratorAdvice, OCR_HOTKEY_DEFAULT, AUTO_SHOT_HOTKEY_DEFAULT,
+  FITNESS_MACRO_HOTKEY_DEFAULT, MINI_HOTKEY_DEFAULT,
+  MOUSE_KEYS, MOUSE_ACCELS, isMouseAccelerator, mouseAccelFromButton,
+};

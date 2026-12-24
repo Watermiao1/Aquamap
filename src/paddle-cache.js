@@ -135,10 +135,10 @@ function seedPaddleModels(cacheDir, srcRoot, opts = {}) {
       copied.push(name);
     } catch (e) {
       failed.push(name);
-      log(`OCR 模型复制失败（${name}）：${(e && e.message) || e}`);
+      log(`[查价] 复制 OCR 模型失败（${name}）：${(e && e.message) || e}`);
     }
   }
-  if (copied.length) log(`OCR 模型：已从内置目录铺到缓存（${copied.length} 个）→ ${cacheDir}`);
+  if (copied.length) log(`[查价] OCR 模型已从内置目录复制到缓存：${copied.length} 个（${cacheDir}）`);
   return { copied, skipped, failed };
 }
 

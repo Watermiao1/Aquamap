@@ -1,18 +1,24 @@
 'use strict';
 
-import { MapView, MARKER_GROUPS, makeProjection, isNewLocation, rightPinSignature } from './common/map-view.js';
-import { filterTasks, groupTasks, taskLocation, taskSummary, typeLabel, otherMapsWithLocation, questBringList, formatBringKeys, mapBringList, questsFingerprint, peerQuestIndex, checkedCountByMap as questCountsByMap } from './common/quest-filter.js';
+import { MapView, MARKER_GROUPS, makeProjection, isNewLocation, rightPinSignature, isBossAreaGroup } from './common/map-view.js';
+import { filterTasks, groupTasks, taskLocation, taskSummary, typeLabel, otherMapsWithLocation, questBringList, formatBringKeys, mapBringList, questsFingerprint, peerQuestIndex, checkedCountByMap as questCountsByMap, taskKillZones } from './common/quest-filter.js';
 import { peersSignature, peerInitial, peerColor, roomHint as roomHintFor, pruneRoomToOnline } from './common/room.js';
-import { LIVE_FIELDS, liveEventFor, readLiveValue, patchFor, setPath, fieldOf } from './common/settings-live.js';
-import { chanceSpotsText } from './common/key-chance.js';
-import { floorLabel } from './common/floor-names.js';
+import { LIVE_FIELDS, liveEventFor, readLiveValue, patchFor, setPath, fieldOf, bigMapHotkeyValue } from './common/settings-live.js';
+import { floorLabel, floorNoOf } from './common/floor-names.js';
 import { createScaleStore } from './common/map-scale-store.js';
+import { createRotateStore } from './common/map-rotate-store.js';
+import { TOOL_IDS, loadLayout, saveLayout, normalizeLayout } from './common/tool-bar-layout.js';
 import { traderOrderIndex } from './common/trader-order.js';
 import { buildQuestLines, lineProgress, inferDoneFromActive, lineMatchesQuery, stepsAfter, nextStepOf, activeShiftOnDone } from './common/quest-lines.js';
 import { buildQuestGraph, graphIdsFor, layoutQuestGraph, edgePath, inferDoneFromGraph, successorClosure, prereqClosure, isolatedIds, NODE_W, NODE_H, TITLE_W } from './common/quest-graph.js';
 import { burstFireworks, centerOf } from './common/fireworks.js';
 import { QUEST_MODES, normMode, loadProgressByMode, serializeByMode } from './common/quest-progress.js';
-import { storyCascadeTargets, storyPointGroups } from './common/story-progress.js';
+import { storyActiveStepIndex, storyCascadeTargets, storyPointGroups } from './common/story-progress.js';
+import { notice, hideNotice, NOTICE_TTL } from './common/notice.js';
+// Wiki 刷点截图点击放大（用户 2026-12-02："资料库的图片应该能放大才对"，信息窗同款）
+import { installShotZoom } from './common/shot-zoom.js';
+// 「获取方式」的刷点列表（Boss 归并 + 按地图分组，与资料库同一套口径）
+import { keySpawnsHtml } from './common/key-spawns.js';
 
 const $ = (sel) => document.querySelector(sel);
 // 大地图（用户 2026-11-23）：同一个页面，只是把外围界面藏起来。
@@ -21,6 +27,11 @@ const BIGMAP = new URLSearchParams(location.search).has('bigmap');
 if (BIGMAP) document.body.classList.add('bigmap');
 
 const api = window.api;
+
+// 缩略图放大（Wiki 刷点截图）：**必须在这里装**，不能等到 init 里 ——
+// 它要在 window 捕获阶段抢在「大地图 Esc 关窗」那个监听之前注册（见 shot-zoom.js 的注释），
+// 否则一次 Esc 会同时关掉大图和放大的图。事件委托，卡片重画不用重绑。
+installShotZoom({ selector: '.key-shots img' });
 
 // 设置页「更改延迟」的兜底值；正常以主进程 settings.fitnessMacroDelays 为准
 const FITNESS_DELAYS_DEFAULT = [
@@ -58,12 +69,15 @@ const state = {
   applyState: null,
   cfg: null,
   miniEnabled: null,   // 小地图雷达的**真实**开关（主进程 miniStatus.enabled）；cfg 那份可能是旧的
-  season: null,        // 赛季文件刷点数据（data/season-documents.json）
   room: null,          // 房间联机状态（主进程广播过来的快照）
   autoShotStatus: null, // 定时自动截图的运行状态（主进程广播）
   ocrHotkey: null,      // OCR 查价快捷键的注册状态 {accel, ok, error, active}（主进程广播）
   autoShotHotkey: null, // 自动截图开关快捷键的注册状态（同上）
   miniHotkey: null,     // 小地图开关快捷键的注册状态（同上）
+  // 大地图快捷键的注册状态（同上）。**少了这一个字段就是 2026-12-11 那个 bug**：
+  // 改键后主进程存了盘、也广播了，但这里没人接 → state.cfg 里还是旧键 →
+  // 关掉设置再打开，openSettings 按 state.cfg 回填，输入框又变回改之前的键。
+  bigMapHotkey: null,
   fitnessMacroHotkey: null, // 自动健身宏双击快捷键的注册状态（同上）
   roomStatusPrev: null, // 上一次的房间状态（用来抓"刚变成 online"这个时刻）
   roomHintManual: null, // 手动写进提示行的那句（探测结果/表单校验），会被状态刷新让位
@@ -79,11 +93,30 @@ const state = {
   lastAlertAt: null,   // 上一次战局提示音的时间戳（避免同一条状态重复响）
   questLogProgress: null, // 主进程从日志合并出的任务状态快照（按模式分开）
   update: null,        // 自动更新的运行态快照（主进程推送 / getUpdateState，见 renderUpdateState）
+  gpu: null,           // GPU 只读状态（用户 2026-12-21：设置页显示，主进程推送 / getGpuStatus）
 };
 
 // 每张地图各自记住缩放倍率：切回哪张图就用那张图上次的倍率（见 common/map-scale-store.js）。
 // 只给主窗口 —— 雷达的缩放由半径决定，切图后由 minimap.js#centerOnMap 重设。
-const view = new MapView($('#map-root'), { scaleStore: createScaleStore(window.localStorage) });
+// 手动旋转角同理，每张图单独记（见 common/map-rotate-store.js）。
+const view = new MapView($('#map-root'), {
+  scaleStore: createScaleStore(window.localStorage),
+  rotateStore: createRotateStore(window.localStorage),
+});
+
+/**
+ * 把"当前地图记住的旋转角"同步到工具条最右那条滑块上（2026-12-14）。
+ *
+ * 放在模块作用域而不是接线函数里：换图（loadMapDetail → view.setMap）之后也要调一次，
+ * 否则切到另一张图、滑块还停在上张图的角度上，看着像"角度没记住"。
+ */
+function syncAnnoRot() {
+  const el = $('#anno-rotate');
+  const lab = $('#anno-rotate-val');
+  const d = Math.round(view.getManualRotation()) % 360;
+  if (el) el.value = String(d);
+  if (lab) lab.value = String(d);
+}
 // 主窗口是右键标点的发起方：通过主进程广播，让雷达窗口画同一个点和同一条人-点连线。
 // applyingRemotePin 防止 state 回灌时再触发回调、形成广播回环。
 let applyingRemotePin = false;
@@ -94,13 +127,13 @@ view.onRightPinChange = (pin) => {
 window.__view = view; // 可视化自检用
 
 // 卡顿探针（渲染层）：一次长任务会把这一侧的事件循环占住，鼠标键盘同样会"失灵一下"。
-// 只写 app.log、不碰 UI；和主进程的 [lag] 探针对齐 —— 真卡了看时间点就知道是谁卡了。
+// 只写 app.log、不碰 UI；和主进程的 [卡顿] 探针对齐 —— 真卡了看时间点就知道是谁卡了。
 // 阈值 150ms：正常操作（勾选 ~20ms、展开任务行 ~7ms、缩放 ~6ms/帧）都不会触发；
 // 以前是 300ms，结果 55~95ms 的整表重画（点一下卡一下、又不算"长任务"）全被漏掉了。
 try {
   new PerformanceObserver((list) => {
     for (const e of list.getEntries()) {
-      if (e.duration >= 150) api.logToApp(`[lag] 渲染层长任务 ${Math.round(e.duration)}ms`);
+      if (e.duration >= 150) api.logToApp(`[卡顿] 界面卡了 ${Math.round(e.duration)}ms`);
     }
   }).observe({ entryTypes: ['longtask'] });
 } catch {}
@@ -114,7 +147,7 @@ try {
  * 点任务线节点自动定位 97ms）。但用户说的到底是哪一个点击，只有他知道。
  * 所以这里给**每一次点击**计时，超过 60ms 就写一行 `[jank]`，带上"点的是什么"：
  *
- *   [jank] 点击 button#qc-loc 87ms
+ *   [卡顿] 点击 button#qc-loc 87ms
  *
  * 用 capture 阶段挂：它在目标元素自己的监听器**之前**跑，所以 t0 是点击处理的起点。
  * 计时放在微任务里 —— 事件派发是同步的，微任务一定在所有 click 监听器都跑完之后才执行，
@@ -138,7 +171,7 @@ try {
       if (!clickT0) return;
       const ms = performance.now() - clickT0;
       clickT0 = 0;
-      if (ms >= 60) api.logToApp(`[jank] 点击 ${clickWhat} ${Math.round(ms)}ms`);
+      if (ms >= 60) api.logToApp(`[卡顿] 点击 ${clickWhat} 耗时 ${Math.round(ms)}ms`);
     });
   }, true);
 } catch {}
@@ -154,18 +187,30 @@ async function init() {
   view.setMapNames(mapNames);
   state.cfg = await api.getConfig();
   state.applyState = await api.getState();
-  // 赛季文件刷点（版本活动：在地图上找赛季文件）——静态快照，离线可用
-  try {
-    state.season = await (await fetch('app://data/season-documents.json')).json();
-  } catch (e) {
-    console.warn('赛季文件数据缺失', e);
-    state.season = null;
-  }
-
   // 地图下拉（用 id 作 value）：SVG 底图与已下瓦片底图的图都能选
   const sel = $('#map-select');
   renderMapSelect();
   sel.addEventListener('change', () => { if (sel.value) api.selectMap({ id: sel.value }); });
+  // 鼠标悬在地图选择框上滚轮切换地图（用户 2026-12-23）：
+  // 累计滚动量，超过阈值才切一格并节流，避免触控板/快速滚轮一次跳好几张图。
+  {
+    let accum = 0;
+    let lastStepAt = 0;
+    sel.addEventListener('wheel', (e) => {
+      if (sel.options.length < 2) return;
+      e.preventDefault();
+      accum += e.deltaY;
+      const now = Date.now();
+      if (Math.abs(accum) < 50 || now - lastStepAt < 160) return;
+      const dir = accum > 0 ? 1 : -1;
+      accum = 0;
+      lastStepAt = now;
+      const n = sel.options.length;
+      const idx = (sel.selectedIndex + dir + n) % n;
+      sel.selectedIndex = idx;
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    }, { passive: false });
+  }
 
   // 按钮
   // 说明：所有顶栏按钮点完都主动 blur()，避免焦点留在按钮上时按空格/回车（Tab 导航后很容易发生）
@@ -206,11 +251,575 @@ async function init() {
     const res = await api.pickScreenshot();
     if (res && res.error) alert(res.error);
   });
+
+  // ---------------------------------------------------------------- 收集清单
+  // 数据源在主进程：requirements-dump（任务）+ market-dump.hideout.modules（藏身处），
+  // 已按"完成任务 / 已建等级"过滤。OCR 查价浮窗用的是同一份数量和同一套过滤口径，
+  // 所以这里 +1 之后，F3 识物看到的数量会跟着变。
+  let collectRows = [];
+
+  const collectMode = () => state.gameMode || 'pve';
+  const collectIconHtml = (e) => e.icon
+    ? `<img class="collect-icon" loading="lazy" alt="" src="app://data/item-icons/${escapeHtml(e.icon)}" />`
+    : '<span class="collect-icon"></span>';
+
+  // 数字缩写（用户 2026-12-17）：一万以上写成 xx万（12.3万；≥100 万取整），和 OCR 浮窗价格口径一致
+  const fmtWan = (n) => {
+    const v = Number(n);
+    if (!Number.isFinite(v)) return String(n == null ? '' : n);
+    if (Math.abs(v) >= 10000) {
+      let w = Math.round(v / 1000) / 10;
+      if (Math.abs(w) >= 100) w = Math.round(w);
+      return `${w}万`;
+    }
+    return String(v);
+  };
+
+  function collectNumHtml(e, fir) {
+    const need = fir ? e.firNeed : e.need;
+    const have = fir ? e.firHave : e.have;
+    if (!need && !have) return '';
+    const id = escapeHtml(e.id);
+    const f = fir ? '1' : '';
+    return '<div class="collect-num' + (fir ? ' fir' : '') + '">'
+      // 侧栏变窄时这两列标签优先缩（用户 2026-12-17）：无要求 → 空白、战局内找到 → 带圈的 √
+      + '<span class="lbl">'
+      + (fir
+        ? '<span class="lbl-full">战局内找到</span><span class="lbl-mini chk" title="战局内找到">√</span>'
+        : '<span class="lbl-full">无要求</span><span class="lbl-mini"></span>')
+      + '</span>'
+      + `<button data-collect="dec" data-id="${id}" data-fir="${f}" title="减 1">-</button>`
+      + `<input class="val" type="number" min="0" max="9999" step="1" value="${have}"`
+      + ` data-input="1" data-id="${id}" data-fir="${f}" title="直接输入已有数量" />`
+      + `<span class="need">/${fmtWan(need)}</span>`
+      + `<button data-collect="inc" data-id="${id}" data-fir="${f}" title="加 1">+</button>`
+      + '</div>';
+  }
+
+  // 收集窗口筛选（用户 2026-12-17）：只看带钩（需要战局中找到）+ 一转~六转（转生等级单选）
+  const collectFilter = { fir: false, prestige: 0 };
+
+  function collectVisibleRows() {
+    return collectRows.filter((e) => {
+      if (collectFilter.fir && !(e.firNeed > 0)) return false;
+      if (collectFilter.prestige && !(e.prestigeLevels || []).includes(collectFilter.prestige)) return false;
+      return true;
+    });
+  }
+
+  function renderCollect() {
+    const list = $('#collect-list');
+    if (!list) return;
+    list.replaceChildren();
+    const rows = collectVisibleRows();
+    // 顶部「N 件待收集 / 共 M 件」汇总已按用户 2026-12-17 要求去掉（#collect-sum 元素一并删了）
+    document.querySelectorAll('#collect-filters .collect-filter').forEach((b) => {
+      const cf = b.dataset.cf;
+      const on = cf === 'fir' ? collectFilter.fir : (Number(cf) === collectFilter.prestige);
+      b.classList.toggle('active', !!on);
+    });
+
+    for (const e of rows) {
+      const row = document.createElement('div');
+      row.className = 'collect-row' + (e.done ? ' done' : '');
+      const id = escapeHtml(e.id);
+      const tip = e.kind === 'group' ? '点击查看这一类包含的物品' : '点击查看这件物品的识物窗口';
+      row.innerHTML =
+        `<div class="collect-main" data-item="${id}" title="${tip}">`
+        + collectIconHtml(e)
+        + `<span class="collect-name">${escapeHtml(e.name || e.id)}</span>`
+        + '</div>'
+        + `<div class="collect-nums">`
+        + collectNumHtml(e, false)
+        + collectNumHtml(e, true)
+        + '</div>';
+      list.appendChild(row);
+    }
+  }
+
+  $('#collect-filters')?.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-cf]');
+    if (!b) return;
+    const cf = b.dataset.cf;
+    if (cf === 'fir') collectFilter.fir = !collectFilter.fir;
+    else {
+      const n = Number(cf) || 0;
+      collectFilter.prestige = collectFilter.prestige === n ? 0 : n;
+    }
+    renderCollect();
+  });
+
+  async function refreshCollect() {
+    const panel = $('#collect-panel');
+    if (!panel || panel.classList.contains('collapsed')) return;
+    try { collectRows = (await api.collectList(collectMode())) || []; }
+    catch { collectRows = []; }
+    renderCollect();
+  }
+
+  onToggle('#btn-collect', () => {
+    const panel = $('#collect-panel');
+    panel.classList.toggle('collapsed');
+    $('#btn-collect').classList.toggle('active', !panel.classList.contains('collapsed'));
+    refreshCollect();
+  });
+
+  $('#collect-close')?.addEventListener('click', () => {
+    $('#collect-panel').classList.add('collapsed');
+    $('#btn-collect').classList.remove('active');
+  });
+
+  /**
+   * +/- 微调：发**增量**给主进程原子累加（两个窗口共用一份数据，绝不各读各的旧值）。
+   * 加速长按：按住越久间隔越短，220ms 起、每步乘 0.82，最快 35ms（用户 2026-12-15）。
+   */
+  function applyCollectStep(btn, times = 1) {
+    const id = btn.dataset.id;
+    if (!id) return;
+    const fir = btn.dataset.fir === '1';
+    const dir = btn.dataset.collect === 'inc' ? 1 : -1;
+    api.collectSet({
+      id, field: fir ? 'firHave' : 'have',
+      value: dir * times, delta: true, mode: collectMode(),
+    }).then((rows) => {
+      if (Array.isArray(rows)) { collectRows = rows; renderCollect(); }
+    }).catch(() => {});
+  }
+
+  let holdDelay = 0, holdTimer = 0, holdBtn = null, holdStart = 0, holdGap = 220;
+  const stopHold = () => {
+    clearTimeout(holdDelay); clearTimeout(holdTimer);
+    holdBtn = null; holdGap = 220;
+  };
+  // 递归 setTimeout：每一步按已按住的时长缩短间隔 —— setInterval 做不到加速
+  const tickHold = () => {
+    if (!holdBtn) return;
+    applyCollectStep(holdBtn, 1);
+    holdGap = Math.max(35, Math.round(holdGap * 0.82));
+    holdTimer = setTimeout(tickHold, holdGap);
+  };
+  $('#collect-list')?.addEventListener('pointerdown', (e) => {
+    const btn = e.target.closest('button[data-collect="inc"], button[data-collect="dec"]');
+    if (!btn) return;
+    e.preventDefault();          // 吃掉随后的 click，避免点一下加两次
+    applyCollectStep(btn);       // 首次立即生效
+    holdBtn = btn;
+    holdStart = Date.now();
+    holdDelay = setTimeout(tickHold, 400);
+  });
+  $('#collect-list')?.addEventListener('pointerup', stopHold);
+  $('#collect-list')?.addEventListener('pointercancel', stopHold);
+  $('#collect-list')?.addEventListener('pointerleave', stopHold);
+
+  /** 从收集页跳任务栏里的任务（和 OCR 浮窗跳任务同一套：展开未完成 + 临时显示全部） */
+  function jumpToTaskByName(name, id) {
+    let tid = id ? String(id) : '';
+    if (!tid && quest.dump) {
+      const key = String(name || '').trim().toLowerCase();
+      const hit = (quest.dump.tasks || []).find((t) => t && String(t.name || '').trim().toLowerCase() === key);
+      if (hit) tid = String(hit.id);
+    }
+    if (!tid) return;
+    viewTask(tid);
+  }
+
+  /** 大类条目：弹层里列出对应的任务（点任务名跳到任务栏那个任务）+ 这一整类包含哪些物品 */
+  async function openGroupModal(row) {
+    const modal = $('#group-modal');
+    if (!modal) return;
+    const title = $('#gm-title');
+    const box = $('#gm-items');
+    const tasksBox = $('#gm-tasks');
+    if (title) title.textContent = row.name || '这一类包含';
+    if (box) box.textContent = '加载中…';
+    // 对应任务（用户 2026-12-17）：大类条也要能看到是哪个任务要的，点任务名跳到任务栏那个任务
+    if (tasksBox) {
+      tasksBox.replaceChildren();
+      const srcs = (row.sources || []).filter((s) => s && s.kind === 'task' && s.name);
+      if (srcs.length) {
+        const label = document.createElement('div');
+        label.className = 'gm-sec-label';
+        label.textContent = '对应任务';
+        tasksBox.appendChild(label);
+        for (const s of srcs) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'gm-task';
+          btn.title = '点击跳到任务栏里的这个任务';
+          btn.innerHTML = '<span class="gm-task-tag">任务</span>'
+            + `<span class="gm-task-name">${escapeHtml(s.name)}</span>`
+            + `<span class="gm-task-obj">×${Number(s.count) || 0}${s.fir ? ' · 需战局内带出' : ''}</span>`;
+          btn.addEventListener('click', () => {
+            $('#group-modal')?.classList.add('hidden');
+            jumpToTaskByName(s.name, s.id);
+          });
+          tasksBox.appendChild(btn);
+        }
+      }
+    }
+    modal.classList.remove('hidden');
+    try {
+      const items = (await api.collectGroup(row.groupId)) || [];
+      const frag = document.createDocumentFragment();
+      for (const it of items) {
+        const el = document.createElement('div');
+        el.className = 'gm-item';
+        el.innerHTML = (it.icon
+          ? `<img loading="lazy" alt="" src="app://data/item-icons/${escapeHtml(it.icon)}" />` : '')
+          + `<span title="${escapeHtml(it.name)}">${escapeHtml(it.name)}</span>`;
+        frag.appendChild(el);
+      }
+      if (box) box.replaceChildren(frag);
+    } catch {
+      if (box) box.textContent = '读取失败';
+    }
+  }
+
+  $('#gm-close')?.addEventListener('click', () => $('#group-modal')?.classList.add('hidden'));
+  $('#group-modal')?.addEventListener('click', (e) => {
+    if (e.target.id === 'group-modal') e.currentTarget.classList.add('hidden');
+  });
+
+  // 点物品那条：大类 -> 列这一类的物品；具体物品 -> 弹识物窗口
+  $('#collect-list')?.addEventListener('click', (e) => {
+    if (e.target.closest('button, input')) return;
+    const item = e.target.closest('[data-item]');
+    if (!item) return;
+    const row = collectRows.find((x) => x.id === item.dataset.item);
+    if (row && row.kind === 'group') { openGroupModal(row); return; }
+    if (api.showOcrItem) {
+      api.showOcrItem({ id: item.dataset.item, x: e.screenX, y: e.screenY, mode: collectMode(), fromCollect: true });
+    }
+  });
+
+  // 数量手输走 change（勾选框已按用户要求去掉）
+  $('#collect-list')?.addEventListener('change', (e) => {
+    const input = e.target.closest('input[data-input="1"]');
+    if (!input) return;
+    const v = Math.max(0, Math.min(9999, Math.round(Number(input.value) || 0)));
+    const msg = {
+      id: input.dataset.id, field: input.dataset.fir === '1' ? 'firHave' : 'have',
+      value: v, mode: collectMode(),
+    };
+    api.collectSet(msg).then((rows) => {
+      if (Array.isArray(rows)) { collectRows = rows; renderCollect(); }
+    }).catch(() => {});
+  });
+
+  // 收集页位置（用户 2026-12-17 停靠左侧栏/右侧栏；2026-12-21 改成左右移动）：
+  // 位置循环 左 ↔ 底 ↔ 右。页正上方居中 ◀ ▶：底边时 ◀→左侧栏、▶→右侧栏；
+  // 左侧栏只留 ▶、右侧栏只留 ◀，点一下回底边（不再有 ▼）。
+  const collectPanel = $('#collect-panel');
+  let collectDock = 'bottom';
+  /**
+   * 侧栏最窄能拉到多少（用户 2026-12-17）：数字区必须完整露出 ——
+   * 最小宽度 = 面板边框 + 列表外边距 + 列表内边距 + 行内边距 + 图标 + 间距 + 数字区 + 滚动条实宽；
+   * 再窄就只能把物品名称缩没（缩到只剩图标）就拉不动了。
+   * 之前漏了列表 margin（左侧栏 8px，给拖拽条让的空档）和 .collect-row 的左右 padding（4px），
+   * 滚动条又写死 14px（实际 10px）—— 短列表没有滚动条时右边栏会多出 ~10px 给物品名，
+   * 缩到极致字还露一截（用户 2026-12-17「收集窗口在右侧时，缩到极致时，字不会完全被挡住，还差一点距离」）。
+   */
+  function collectMinWidth() {
+    const list = $('#collect-list');
+    if (!list) return 236;
+    let min = 236;
+    try {
+      const cs = getComputedStyle(list);
+      const pad = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+      const margin = (parseFloat(cs.marginLeft) || 0) + (parseFloat(cs.marginRight) || 0);
+      const row = list.querySelector('.collect-row');
+      const icon = list.querySelector('.collect-icon');
+      const iconW = icon ? icon.getBoundingClientRect().width : 22;
+      // 最窄态(.name-tight)下 .collect-row 的 gap 和左右 padding 都被 CSS 去掉了（图标贴着 √），
+      // 下限必须按这个最终尺寸算，否则会多留 8+4=12px、拉不到真正的最紧
+      // （用户 2026-12-17「再紧些」「贴着√」）
+      // 滚动条实宽：有滚动条时它占列表内容宽度，没有就是 0（别写死 14，不然短列表会漏出字）
+      const sbW = Math.max(0, list.offsetWidth - list.clientWidth);
+      // 数字区宽度按「缩到最窄」算：标签已缩没（无要求=空白、战局内找到=带圈 √ 约 12px），
+      // 不能拿当前还展开着标签时的宽度，否则侧栏永远拉不到只剩图标（用户 2026-12-17）
+      let numsW = 0;
+      if (row) {
+        for (const num of row.querySelectorAll('.collect-num')) {
+          const kids = [...num.children];
+          const cs2 = getComputedStyle(num);
+          const g = parseFloat(cs2.columnGap) || parseFloat(cs2.gap) || 4;
+          let w = 12 + Math.max(0, kids.length - 1) * g;
+          for (const k of kids) {
+            if (k.classList.contains('lbl')) continue;
+            // /需要 列是 flex:1 0 auto —— getBoundingClientRect().width 拿到的是被 flex-grow
+            // 撑开后的宽度（面板越宽撑得越大），拿它算最小宽度会让 minW 越算越大、面板拉不窄、
+            // 文字反而露得更多（用户 2026-12-17「缩到极致文字还露出更多，左侧也漏了」）。
+            // 这里要的是「最小需要宽度」，用内容宽 scrollWidth 配合 min-width，不受 grow 影响。
+            const kw = k.classList.contains('need')
+              ? Math.max(parseFloat(getComputedStyle(k).minWidth) || 0, k.scrollWidth)
+              : k.getBoundingClientRect().width;
+            w += kw;
+          }
+          numsW = Math.max(numsW, w);
+        }
+      }
+      if (!numsW) numsW = 130;
+      // 2 = 面板左右边框
+      // 图标+名称区按「最窄态(只剩图标)」算：名字隐藏后 .collect-main 是 min-width:22、gap:0，
+      // 不再有图标和名字之间那 6px —— 拖动下限就按这个最终尺寸算，才能真的拉到最紧
+      // （用户 2026-12-17「收集框字是没了，不过还不够紧」）
+      // .collect-main min22 + .collect-row gap0/padding0：图标直接贴住数字区的 √ 列，全程无额外间距
+      min = Math.ceil(2 + margin + pad + iconW + numsW + sbW);
+    } catch {}
+    return Math.max(160, min);
+  }
+  function applyCollectDock(pos, { save = true } = {}) {
+    if (!collectPanel) return;
+    collectDock = pos === 'left' || pos === 'right' ? pos : 'bottom';
+    collectPanel.classList.toggle('dock-left', collectDock === 'left');
+    collectPanel.classList.toggle('dock-right', collectDock === 'right');
+    if (collectDock === 'bottom') {
+      let h = 0;
+      try { h = Number(localStorage.getItem('aq.collect.h')) || 0; } catch {}
+      collectPanel.style.height = h > 0 ? Math.round(h) + 'px' : '';
+      collectPanel.style.width = '';
+    } else {
+      collectPanel.style.height = '';
+      let w = 0;
+      try { w = Number(localStorage.getItem('aq.collect.w')) || 0; } catch {}
+      collectPanel.style.width = w > 0 ? Math.round(Math.max(collectMinWidth(), w)) + 'px' : '';
+    }
+    updateCollectTight();
+    if (save) { try { localStorage.setItem('aq.collect.dock', collectDock); } catch {} }
+  }
+  /**
+   * 拖到侧栏最窄时把物品名彻底藏掉（用户 2026-12-17：缩到极致文字要完全看不见，只剩图标）。
+   * 光靠 flex 挤到 0 宽会因为取整残留 1px，肉眼看就是「还差一点」；到极限直接 display:none 更确定。
+   */
+  function updateCollectTight(minW) {
+    if (!collectPanel || collectDock === 'bottom') { collectPanel?.classList.remove('name-tight'); return; }
+    let w = 0;
+    try { w = collectPanel.getBoundingClientRect().width; } catch {}
+    if (!Number.isFinite(minW)) { try { minW = collectMinWidth(); } catch {} }
+    collectPanel.classList.toggle('name-tight', w > 0 && Number.isFinite(minW) && w <= Math.ceil(minW) + 0.5);
+  }
+  if (collectPanel) {
+    let savedDock = 'bottom';
+    try { savedDock = localStorage.getItem('aq.collect.dock') || 'bottom'; } catch {}
+    applyCollectDock(savedDock, { save: false });
+
+    // 左右移动（用户 2026-12-21）：底边 ↔ 左侧栏 / 右侧栏，侧栏点朝另一边的键回底边
+    $('#collect-dock-left')?.addEventListener('click', () => applyCollectDock(collectDock === 'bottom' ? 'left' : 'bottom'));
+    $('#collect-dock-right')?.addEventListener('click', () => applyCollectDock(collectDock === 'bottom' ? 'right' : 'bottom'));
+
+    // 窗口大小可调（用户 2026-12-15：折叠太蠢，直接拖边缘改高度）：
+    // 底部横条拖正上方的横条改高度；停靠到侧栏后拖对应侧边的竖条改宽度（用户 2026-12-17）
+    $('#collect-resize')?.addEventListener('pointerdown', (e) => {
+      const handle = e.currentTarget;
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const startH = collectPanel.getBoundingClientRect().height;
+      const startW = collectPanel.getBoundingClientRect().width;
+      const dock = collectDock;
+      // 侧栏最窄只能拉到「数字区完整露出、名称只剩图标」，再窄就拉不动了（用户 2026-12-17）
+      const minW = dock === 'bottom' ? 0 : collectMinWidth();
+      handle.setPointerCapture(e.pointerId);
+      const move = (ev) => {
+        if (dock === 'bottom') {
+          const h = Math.max(140, Math.min(window.innerHeight * 0.85, startH + (startY - ev.clientY)));
+          collectPanel.style.height = Math.round(h) + 'px';
+        } else {
+          const dx = dock === 'left' ? ev.clientX - startX : startX - ev.clientX;
+          const w = Math.max(minW, Math.min(window.innerWidth * 0.7, startW + dx));
+          collectPanel.style.width = Math.round(w) + 'px';
+          updateCollectTight(minW);
+        }
+      };
+      const up = () => {
+        handle.removeEventListener('pointermove', move);
+        handle.removeEventListener('pointerup', up);
+        const r = collectPanel.getBoundingClientRect();
+        try {
+          if (dock === 'bottom') localStorage.setItem('aq.collect.h', String(Math.round(r.height)));
+          else localStorage.setItem('aq.collect.w', String(Math.round(r.width)));
+        } catch {}
+      };
+      handle.addEventListener('pointermove', move);
+      handle.addEventListener('pointerup', up);
+    });
+  }
+
+  // 任务勾选 / 藏身处等级变化会随 state 一起推过来。这里节流 400ms：
+  // applyMainState 每秒会被调好几次，而重算清单要跨进程，不该跟着刷。
+  let collectStateTimer = 0;
+  window.addEventListener('collect:state-changed', () => {
+    if ($('#collect-panel')?.classList.contains('collapsed')) return;
+    clearTimeout(collectStateTimer);
+    collectStateTimer = setTimeout(refreshCollect, 400);
+  });
+  // OCR 浮窗里点了 +/-：主进程发 collect:changed，收集页立刻重拉同一模式的数量（用户 2026-12-17）。
+  // 长按会连续来很多条，节流 80ms 合并成一次刷新。
+  api.onCollectChanged?.((msg) => {
+    if (msg && msg.mode && msg.mode !== collectMode()) return;
+    if ($('#collect-panel')?.classList.contains('collapsed')) return;
+    clearTimeout(collectStateTimer);
+    collectStateTimer = setTimeout(refreshCollect, 80);
+  });
   // 目录选择 / 打开：设置页里那两个按钮（"选择文件夹…" 只填进输入框，"保存"才落盘）
   $('#set-logs-pick').addEventListener('click', () => pickDirInto('#set-logs', '选择游戏日志目录（build\\Logs）'));
   $('#set-logs-open').addEventListener('click', () => openDir($('#set-logs').value.trim()));
   $('#set-shots-pick').addEventListener('click', () => pickDirInto('#set-shots', '选择截图目录'));
   $('#set-shots-open').addEventListener('click', () => openDir($('#set-shots').value.trim()));
+
+  // 「自动获取」日志目录开关（用户 2026-12-23）：默认开；失败自动关；手动换目录后也自动关。
+  // 开着时软件启动/目录失效会自动探测，关掉后保留用户手动选的位置。
+  $('#set-logs-auto')?.addEventListener('click', async () => {
+    const on = !state.cfg || state.cfg.autoLogsPath !== false;
+    if (on) {
+      // 关掉自动获取：保留当前路径，之后不再自动纠正
+      state.cfg = mergeSettings(state.cfg, { autoLogsPath: false });
+      renderLogsAutoBtn();
+      api.setConfig({ autoLogsPath: false }).catch(() => {});
+      return;
+    }
+    const btn = $('#set-logs-auto');
+    if (btn) btn.textContent = '自动获取中…';
+    let r = null;
+    try { r = await api.autoDetectLogs(); } catch (e) { r = { ok: false }; }
+    const ok = !!(r && r.ok);
+    state.cfg = mergeSettings(state.cfg, { autoLogsPath: ok });
+    if (ok && r.path) {
+      state.cfg = mergeSettings(state.cfg, { logsPath: r.path });
+      const el = $('#set-logs');
+      if (el) el.value = r.path;
+      updateLogsDirBadge();
+      prestigeDismissed.clear();
+      quest.resetSeen.clear();
+      checkPrestigeOnStartup();
+    } else {
+      storyToast('没有自动找到游戏日志目录，已关闭「自动获取」，请手动选择');
+    }
+    renderLogsAutoBtn();
+  });
+
+  // 「通过截图识别地址」（用户 2026-12-17）：游戏里按截图键 → PrintScreen → Ctrl+V 粘进来 →
+  // 主进程只 OCR 图片最下面 1/4 的右下角，认出 …\Escape from Tarkov\Screenshots 后填进截图目录。
+  {
+    const dlg = $('#shot-path-dialog');
+    const pasteZone = $('#sp-paste');
+    const preview = $('#sp-preview');
+    const previewImg = $('#sp-img');
+    const statusEl = $('#sp-status');
+    const startBtn = $('#sp-start');
+    let shotDataUrl = '';
+    const setStatus = (msg, cls) => {
+      statusEl.textContent = msg || '';
+      statusEl.className = 'sp-status' + (cls ? ' ' + cls : '');
+    };
+    const setImage = (dataUrl) => {
+      shotDataUrl = dataUrl || '';
+      startBtn.disabled = !shotDataUrl;
+      if (shotDataUrl) {
+        previewImg.src = shotDataUrl;
+        preview.classList.remove('hidden');
+        setStatus('图片已就绪，点「开始」识别');
+      } else {
+        previewImg.removeAttribute('src');
+        preview.classList.add('hidden');
+      }
+    };
+    const fileToDataUrl = (file) => new Promise((resolve) => {
+      const fr = new FileReader();
+      fr.onload = () => resolve(typeof fr.result === 'string' ? fr.result : '');
+      fr.onerror = () => resolve('');
+      fr.readAsDataURL(file);
+    });
+    const takePastedImage = async (e) => {
+      const items = (e.clipboardData && e.clipboardData.items) || [];
+      for (const it of items) {
+        if (!it || !it.type || !it.type.startsWith('image/')) continue;
+        const file = it.getAsFile();
+        if (!file) continue;
+        e.preventDefault();
+        const url = await fileToDataUrl(file);
+        if (url) setImage(url);
+        else setStatus('粘贴的图片读不出来，重新按 PrintScreen 再试一次', 'err');
+        return true;
+      }
+      return false;
+    };
+    pasteZone?.addEventListener('paste', (e) => { takePastedImage(e); });
+    // 焦点不在虚线框时也能粘：弹窗开着就监听整页 paste
+    document.addEventListener('paste', (e) => {
+      if (!dlg || !dlg.open || e.target === pasteZone) return;
+      takePastedImage(e);
+    });
+    $('#set-shots-ocr')?.addEventListener('click', () => {
+      setImage('');
+      setStatus('');
+      dlg.showModal();
+      pasteZone?.focus();
+    });
+    $('#sp-clip')?.addEventListener('click', async () => {
+      setStatus('正在读取剪贴板…');
+      try {
+        const r = await api.readClipboardImage();
+        if (!r || !r.ok || !r.dataUrl) { setStatus((r && r.error) || '剪贴板里没有图片', 'err'); return; }
+        setImage(r.dataUrl);
+      } catch (e) {
+        setStatus('读取剪贴板失败：' + ((e && e.message) || e), 'err');
+      }
+    });
+    $('#sp-cancel')?.addEventListener('click', () => dlg?.close());
+    dlg?.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+    startBtn?.addEventListener('click', async () => {
+      if (!shotDataUrl) { setStatus('先按 Ctrl+V 粘贴截图，或点「读取剪贴板」', 'err'); return; }
+      startBtn.disabled = true;
+      setStatus('正在识别图片最下面那一条…（第一次可能要等 OCR 加载几秒）');
+      let r = null;
+      try { r = await api.recognizeShotPath(shotDataUrl); }
+      catch (e) { r = { ok: false, error: (e && e.message) || String(e) }; }
+      startBtn.disabled = false;
+      if (!r || !r.ok) {
+        setStatus((r && r.error) || '识别失败，再试一次', 'err');
+        return;
+      }
+      const input = $('#set-shots');
+      if (input) {
+        input.value = r.dir;
+        applyControlNow('#set-shots');
+      }
+      if (r.exists === false) {
+        setStatus(`认出来了并填了进去：${r.dir}（但这台电脑上没找到这个文件夹，请核对一下）`, 'err');
+        return;
+      }
+      setStatus(`已填进「截图目录」：${r.dir}`, 'ok');
+      setTimeout(() => { if (dlg && dlg.open) dlg.close(); }, 900);
+    });
+
+    // 主进程提示：5 次截图键没收到截图 / 自动截图连续失效且从未收到截图（用户 2026-12-17 / 2026-12-23）
+    const hintDlg = $('#shot-key-hint-dialog');
+    api.onShotPathHint?.((msg) => {
+      if (!hintDlg || hintDlg.open) return;
+      const why = $('#skh-why');
+      if (why) {
+        const src = msg && msg.source;
+        const cnt = Number((msg && msg.count) || 0);
+        why.textContent = src === 'auto-shot'
+          ? '自动截图连续多次都没能拿到截图，软件一次截图都没接收到。'
+          : `你已经按下了 ${cnt || 5} 次截图键，但软件一次截图都没接收到。`;
+      }
+      hintDlg.showModal();
+    });
+    hintDlg?.addEventListener('click', (e) => { if (e.target === hintDlg) hintDlg.close(); });
+    $('#skh-settings')?.addEventListener('click', () => {
+      hintDlg?.close();
+      openSettings();
+      const input = $('#set-shots');
+      if (input) { input.focus(); try { input.select(); } catch {} }
+    });
+    $('#skh-try')?.addEventListener('click', () => {
+      hintDlg?.close();
+      // 先把设置页打开（让用户看见「截图目录」会被填到哪儿），再弹「通过截图识别地址」
+      openSettings();
+      $('#set-shots-ocr')?.click();
+    });
+  }
   // 设置页最上面那排「自动 / PVP / PVE / PVPS」按钮：点一下改 #set-game-mode 并派发 input，
   // 剩下全交给 settings-live（写配置 + 主进程 refreshGameMode + 广播回来重画"当前生效"）。
   // 注意派发的是 input 而不是 change —— SELECT 在 liveEventFor() 里认的就是 input。
@@ -246,7 +855,8 @@ $('#btn-library').addEventListener('click', () => api.openLibrary({}));
       const code = ev.code || '';
       if (!code || code === 'Unidentified') return; // 修饰键之类：继续等
       if (isModOnly(ev)) { btn.textContent = '再按一个普通键…（Esc 取消）'; return; }
-      input.value = shotComboFromEvent(ev, code);
+      const combo = shotComboFromEvent(ev, code);
+      input.value = combo;
       finish();
       applyControlNow('#set-autoshot-key'); // 捕获到的键立刻生效（设置页没有保存按钮）
     };
@@ -281,7 +891,15 @@ $('#btn-library').addEventListener('click', () => api.openLibrary({}));
   // 小地图开关快捷键（默认 F6）
   wireAccelCapture('#set-mini-hotkey-capture', '#set-mini-hotkey');
   // 大地图快捷键（用户 2026-11-23）：同一套捕获，但下发走 bigmap:set-hotkey（要顺带重注册）
-  wireAccelCapture('#set-bigmap-hotkey-capture', '#set-bigmap-hotkey', (accel) => api.bigmapSetHotkey(accel));
+  wireAccelCapture('#set-bigmap-hotkey-capture', '#set-bigmap-hotkey', async (accel) => {
+    const info = await api.bigmapSetHotkey(accel);
+    if (!info) return;
+    // 本地也接一份，别只等主进程那次广播：广播是异步的，用户可能改完立刻关掉设置，
+    // 那时广播还没被 applyState 处理 —— 下次打开就还是旧键（2026-12-11 的 bug 现场）。
+    state.bigMapHotkey = info;
+    if (info.accel) state.cfg = mergeSettings(state.cfg, { bigMapHotkey: info.accel });
+    renderBigMapHotkey();
+  });
   // 雷达大小：两个键一起下发，主进程统一重注册
   const pushSizeKeys = () => {
     api.miniSetSizeHotkeys({
@@ -307,7 +925,7 @@ $('#btn-library').addEventListener('click', () => api.openLibrary({}));
   const uiScaleSel = $('#set-ui-scale');
   if (uiScaleSel) {
     uiScaleSel.addEventListener('change', () => {
-      const v = Math.max(0.8, Math.min(1.5, Number(uiScaleSel.value) || 1));
+      const v = Math.max(0.75, Math.min(1.5, Number(uiScaleSel.value) || 1));
       state.cfg = mergeSettings(state.cfg, { uiScale: v });
       api.setConfig({ uiScale: v }).catch(() => {});   // 主进程 setZoomFactor，立即生效
     });
@@ -349,14 +967,26 @@ $('#btn-library').addEventListener('click', () => api.openLibrary({}));
   });
   $('#upd-download')?.addEventListener('click', onUpdateDownloadClick);
   $('#upd-page')?.addEventListener('click', () => { api.openUpdatePage().catch(() => {}); });
-  // 主进程推更新状态（检查完 / 下载进度 / 安装中）：只在设置页开着时更新 DOM，
-  // 没开就只记进 state —— 下次打开设置页 getUpdateState() 会补上。
+  // 主进程推更新状态（检查完 / 下载进度 / 安装中）：设置页 DOM、顶栏箭头、
+  // 更新弹窗都跟着刷新；检测到新版本且没被忽略时弹一次更新弹窗（用户 2026-12-20）。
   if (typeof api.onUpdateState === 'function') {
     api.onUpdateState((u) => {
-      state.update = u;
-      const dlg = $('#settings-dialog');
-      if (dlg && dlg.open) renderUpdateState(u);
+      renderUpdateState(u);
+      maybeShowUpdatePrompt(u);
     });
+  }
+  // 更新弹窗的两个按钮 + 顶栏箭头（用户 2026-12-20）
+  $('#update-dialog-ignore')?.addEventListener('click', onUpdateIgnoreClick);
+  $('#update-dialog-update')?.addEventListener('click', onUpdateDownloadClick);
+  $('#brand-dot')?.addEventListener('click', openUpdateDialogFromBadge);
+  // 设置页关掉后，若还有没提示过的新版本（在设置页里手动检查出来的），这时再弹更新弹窗
+  $('#settings-dialog')?.addEventListener('close', () => { maybeShowUpdatePrompt(state.update); });
+  // ---- GPU 只读状态（用户 2026-12-21）----
+  $('#gpu-refresh')?.addEventListener('click', async () => {
+    try { renderGpuStatus(await api.refreshGpuStatus()); } catch {}
+  });
+  if (typeof api.onGpuState === 'function') {
+    api.onGpuState((s) => renderGpuStatus(s));
   }
   // 关于页里的外部链接（原项目地址 / tarkov.dev / 中文 Wiki）：一律交给系统浏览器，渲染层不做任何跳转
   for (const a of document.querySelectorAll('#about-dialog a[href^="http"]')) {
@@ -367,15 +997,18 @@ $('#btn-library').addEventListener('click', () => api.openLibrary({}));
   }
 
   // 尺子测距
+  // 尺子测距：独立开关（用户 2026-12-15），只切换自己，不碰坐标也不碰左边的标注工具
   onToggle('#btn-measure', (e) => {
     const on = e.currentTarget.classList.toggle('active');
     view.setMeasureMode(on);
     $('#measure-tip').classList.toggle('hidden', !on);
   });
   // 标记点击 -> 信息卡片
-  view.onMarkerClick = (m) => showInfoCard(m);
+  // 尺子开着时不允许点图标弹卡片：CSS 已经让图标穿透点击，这里再兜一道
+  // （程序触发 click、老 DOM 残留、外部脚本调用都不会打断测距）。
+  view.onMarkerClick = (m) => { if (!view.measureMode) showInfoCard(m); };
   // 点地图上的任务区域中心点/刷新点 -> 任务详情卡
-  view.onQuestClick = (item, zone) => showQuestCard(item, zone);
+  view.onQuestClick = (item, zone) => { if (!view.measureMode) showQuestCard(item, zone); };
   bindShotViewer();
   initQuests();
   initStories();
@@ -394,14 +1027,19 @@ $('#btn-library').addEventListener('click', () => api.openLibrary({}));
   view.setViewMode({ rotate: false });
   view.setMarkerScale(state.cfg.markerScale || 1);
   view.setMarkerGroupScales(state.cfg.markerGroupScales || null);   // 图例里单独调的倍率
+  view.setWantedItems(wantedList());                 // 图例「目标物品」上次加的那几件
+  hydrateLegendCollapsed(state.cfg.legendCollapsed);                // 图例展开/收起状态（用户 2026-12-09）
   view.setMarkerSizeLimits(state.cfg.markerMinSize, state.cfg.markerMaxSize);
   view.setLabelScale(state.cfg.labelScale || 1);
   view.setMarkerLabelScale(state.cfg.markerLabelScale || 1);
   renderShotKeyHints(); // 说明里的截图键（弹窗/顶部提示/房间说明）跟着配置走
-  applyAutoZoom(state.cfg.autoZoom !== false);
 
   // 视口变化 -> 同步小地图
   view.onViewChange = (viewport) => api.syncViewport(viewport);
+  // Alt + 滚轮切楼层（用户 2026-12-11）：必须走 pickFloor 这条路 ——
+  // 它会「渲染层立刻生效 + 上报主进程 + 刷新下拉/大地图头部高亮」。
+  // 让 MapView 自己 setFloor 的话，下一次状态广播会把楼层按回主进程那份旧值（见 pickFloor 注释）。
+  view.onFloorPick = (key) => { pickFloor(key); syncFloorPicker(); };
   view.onPlayerSettled = onPlayerSettled;
   // 拖右下角改窗口大小：底图 viewBox 与覆盖层里的屏幕坐标都要按新尺寸重算，
   // 否则地图背景会被拉伸、而标记/侧栏位置不动 —— 看着就是"图例和地图背景错位"。
@@ -412,7 +1050,19 @@ $('#btn-library').addEventListener('click', () => api.openLibrary({}));
   api.onState((s) => applyMainState(s));
   // 资料库「在地图上查看」：{mapId, x, z}。切图是异步的（要加载图块/详情），
   // 所以这里只记下目标，等 applyMainState 把那张图装好之后再聚焦。
-  api.onMapFocus((f) => {
+  // 收集页识物窗口点行 -> 跳到对应任务 / 展开对应藏身处升级（都会展开未完成的商人类）
+api.onQuestFocus((f) => {
+  if (!f) return;
+  // 从「收集」页识物窗口跳过来（用户 2026-12-17）：自动切到「显示全部」，并保持住
+  if (f.hideout && f.hideout.key) {
+    focusHideoutUpgrade(f.hideout, { keepShowAll: f.showAll === true });
+    return;
+  }
+  if (!f.id) return;
+  focusQuest(f.id, { expandUndone: true, keepShowAll: f.showAll === true });
+});
+
+api.onMapFocus((f) => {
     if (!f || !f.mapId) return;
     pendingFocus = { mapId: f.mapId, x: Number(f.x), z: Number(f.z) };
     // 主进程在发这条之前已经广播过新地图了，这里**不要**再 selectMap：
@@ -427,6 +1077,24 @@ $('#btn-library').addEventListener('click', () => api.openLibrary({}));
     quest.priceIndexLoading = null;
   });
   await applyMainState(state.applyState);
+  // 更新状态：进主界面时先取一次快照（检查可能在订阅之前就完成了）——
+  // 有新版本会点亮箭头，未忽略过则弹出更新弹窗（用户 2026-12-20）
+  if (!BIGMAP) refreshUpdateState();
+  refreshGpuStatus();   // 大地图也要知道是否软件合成（重影修复按它决定拖拽时是否隐藏标记层）
+}
+
+/**
+ * 本地改了标记开关，顺手记进 state.cfg。
+ *
+ * 为的是让 syncLegendFromConfig() 的"值有没有变"比对能收敛：
+ * 只调 view.setMarkerToggles() 而不记账的话，主进程每次广播回来都判成"变了"，
+ * 图例就会被无谓地重建一遍（面板滚动位置会跳）。
+ */
+function rememberMarkerToggles(toggles) {
+  state.cfg = {
+    ...(state.cfg || {}),
+    markerToggles: { ...((state.cfg && state.cfg.markerToggles) || {}), ...(toggles || {}) },
+  };
 }
 
 function setAllToggles(on) {
@@ -438,6 +1106,7 @@ function setAllToggles(on) {
   for (const gid of view.allGroupIds()) toggles[gid] = on;
   api.setConfig({ markerToggles: toggles });
   view.setMarkerToggles(toggles);
+  rememberMarkerToggles(toggles);
   renderLegend();
 }
 
@@ -470,6 +1139,332 @@ function openMarkerCard(m) {
   else showInfoCard(m);
 }
 
+// ---------------------------------------------------------------------------
+// 图例「目标物品」（用户 2026-12-09）
+//
+// 在雷达/地图图例里搜一件自己正在找的物品，选中后地图上**所有可能刷出它**的散落点
+// （含玩偶刷点）会叠一层虚线光圈 + 物品图标。搜索语料是主进程算好的
+// maps-dump.json#looseSearchIndex（见 main.js mergedDump），所以本图没有、别图有
+// 的物品也能搜到 —— 选中后本图 0 处会明确写「本图没有」，并列出别的图有几处。
+// ---------------------------------------------------------------------------
+let wantedIndexPromise = null;
+
+/** 散落物品搜索索引（懒加载一次；失败当空表，绝不把图例卡住） */
+function loadWantedIndex() {
+  if (!wantedIndexPromise) {
+    wantedIndexPromise = loadMapsDump()
+      .then((j) => (Array.isArray(j.looseSearchIndex) ? j.looseSearchIndex : []))
+      .catch(() => []);
+  }
+  return wantedIndexPromise;
+}
+
+/** 当前图的地图 key（两张数据源的 key 都是 'customs' 这种短名） */
+function currentMapKey() {
+  return (state.detail && state.detail.key) || (view.detail && view.detail.key) || '';
+}
+
+/** 一件物品总共能刷在多少个点位上 */
+function wantedTotal(it) {
+  const maps = (it && it.maps) || {};
+  return Object.values(maps).reduce((a, b) => a + (Number(b) || 0), 0);
+}
+
+/** 地图 key -> 中文名（state.maps 是主进程推来的地图列表） */
+function mapDisplayName(key) {
+  const m = (state.maps || []).find((x) => x && x.key === key);
+  return (m && m.name) || key;
+}
+
+/** 目标物品清单（兼容老配置里的单件 wantedItem：读到就顺手搬进数组） */
+function wantedList() {
+  const cfg = state.cfg || {};
+  const arr = Array.isArray(cfg.wantedItems) ? cfg.wantedItems : [];
+  const list = arr
+    .filter((x) => x && x.id)
+    .map((x) => ({ id: String(x.id), name: String(x.name || x.id), on: x.on !== false }));
+  if (!list.length && cfg.wantedItem && cfg.wantedItem.id) {
+    list.push({ id: String(cfg.wantedItem.id), name: String(cfg.wantedItem.name || cfg.wantedItem.id), on: true });
+    state.cfg = mergeSettings(state.cfg, { wantedItems: list, wantedItem: null });
+  }
+  return list;
+}
+
+/** 落盘 + 重画地图 + 重画图例（这三件事永远一起做，省得各处漏一步） */
+function setWantedItems(list) {
+  const clean = (Array.isArray(list) ? list : [])
+    .filter((x) => x && x.id)
+    .map((x) => ({ id: String(x.id), name: String(x.name || x.id), on: x.on !== false }));
+  state.cfg = mergeSettings(state.cfg, { wantedItems: clean });
+  view.setWantedItems(clean);
+  api.setConfig({ wantedItems: clean }).catch(() => {});
+  renderLegend();
+}
+
+/** 加一件目标物品（已经在了就只是勾上，不重复加）；名字从搜索索引里查 */
+function addWantedItem(id) {
+  if (!id) return;
+  const cur = wantedList();
+  const at = cur.findIndex((x) => x.id === id);
+  if (at >= 0) {
+    if (cur[at].on === false) { cur[at].on = true; setWantedItems(cur); }
+    return;
+  }
+  loadWantedIndex().then((list) => {
+    const it = list.find((x) => x && x.id === id);
+    const now = wantedList();
+    if (now.some((x) => x.id === id)) return;
+    now.push({ id, name: (it && it.n) || id, on: true });
+    setWantedItems(now);
+  });
+}
+
+/** 勾上 / 取消勾选某一件（不删，只是不在地图上画它） */
+function toggleWantedItem(id, on) {
+  setWantedItems(wantedList().map((x) => (x.id === id ? { ...x, on: !!on } : x)));
+}
+
+/** 从目标物品里移除（图例里那个 ×） */
+function removeWantedItem(id) {
+  setWantedItems(wantedList().filter((x) => x.id !== id));
+}
+
+/** 一件物品在各图的数量，当前图排最前、其余按数量降序 */
+function wantedMapCounts(it) {
+  const key = currentMapKey();
+  return Object.entries((it && it.maps) || {})
+    .map(([k, n]) => ({ key: k, n: Number(n) || 0 }))
+    .filter((r) => r.n > 0)
+    .sort((a, b) => (Number(b.key === key) - Number(a.key === key)) || b.n - a.n);
+}
+
+/**
+ * 图例第一栏「目标物品」（用户 2026-12-09）：
+ * 搜索并**添加**物品 → 每个物品在图例里占一行 → 行下面多一排各图数量。
+ *
+ * 这一栏和普通图例组一样能折叠（折叠状态一起记进 legendCollapsed）、组头能整组开关。
+ * 地图上的高亮层在 map-view.js 的 #renderWantedMarks()，和图例开关无关：勾着就一定画。
+ */
+function renderWantedLegendSection(opts = {}) {
+  // 2026-12-09（用户追加：「把目标物品融在『散落物资』图例类里面，最上面」）：
+  // 默认嵌进「散落物资」组的 items 里当第一块内容 —— 组折叠它就跟着折叠，组整类关掉
+  // 它也一起消失，不再单独占一个顶级 section。嵌进去时没有组头（那会让人以为又多了一类），
+  // 只留一行小标题 + 每行自己的勾选框；真的没有散落物资组的图才退回顶级 section，
+  // 免得搜索入口凭空消失。
+  const nested = opts.nested === true;
+  const sec = document.createElement('div');
+  sec.className = nested ? 'legend-wanted legend-wanted-nested' : 'legend-section legend-wanted';
+  const list = wantedList();
+  const onCount = list.filter((x) => x.on !== false).length;
+
+  if (nested) {
+    const subhead = document.createElement('div');
+    subhead.className = 'wanted-subhead';
+    subhead.innerHTML = '<span class="wanted-subhead-name">目标物品</span><span class="wanted-subhead-count"></span>';
+    subhead.querySelector('.wanted-subhead-count').textContent = list.length
+      ? `${onCount}/${list.length}` : '未添加';
+    subhead.title = '正在找的物品：地图上的点位会用虚线光圈标出来（每行自己的勾选框控制显隐）';
+    sec.appendChild(subhead);
+  }
+
+  const collapsed = !nested && collapsedLegendGroups.has('wanted');
+  if (collapsed) sec.classList.add('collapsed');
+  const head = document.createElement('div');
+  if (!nested) {
+    head.className = 'legend-group';
+    head.innerHTML = `
+      <label class="legend-group-main">
+        <span class="legend-caret"></span>
+        <input type="checkbox" class="legend-group-box" />
+        <span class="legend-group-name">目标物品</span>
+        <span class="legend-count"></span>
+      </label>`;
+    const caret = head.querySelector('.legend-caret');
+    const box = head.querySelector('.legend-group-box');
+    const countEl = head.querySelector('.legend-count');
+    caret.textContent = collapsed ? '▶' : '▼';
+    caret.title = '折叠 / 展开本组';
+    box.title = '全部显示 / 隐藏';
+    box.checked = list.length > 0 && onCount === list.length;
+    box.indeterminate = onCount > 0 && onCount < list.length;
+    box.disabled = !list.length;
+    countEl.textContent = list.length ? `${onCount}/${list.length}` : '未添加';
+    sec.classList.toggle('all-off', list.length > 0 && onCount === 0);
+    caret.addEventListener('click', (e) => {
+      e.preventDefault();  // 不拦的话 label 会把点击转成勾选框
+      e.stopPropagation();
+      if (collapsedLegendGroups.has('wanted')) collapsedLegendGroups.delete('wanted');
+      else collapsedLegendGroups.add('wanted');
+      const now = collapsedLegendGroups.has('wanted');
+      sec.classList.toggle('collapsed', now);
+      caret.textContent = now ? '▶' : '▼';
+      saveLegendCollapsed();
+    });
+    box.addEventListener('change', () => {
+      const on = box.checked;
+      setWantedItems(wantedList().map((x) => ({ ...x, on })));
+    });
+    sec.appendChild(head);
+  }
+
+  const wrap = document.createElement('div');
+  wrap.className = nested ? 'wanted-items' : 'legend-items wanted-items';
+  wrap.innerHTML = `
+    <div class="wanted-row">
+      <input type="search" class="wanted-input" placeholder="搜索并添加物品（如：显卡）" autocomplete="off" />
+    </div>
+    <div class="wanted-results hidden"></div>
+    <div class="wanted-list"></div>`;
+  sec.appendChild(wrap);
+
+  // 搜索结果：点一下 = 添加到目标物品（**不替换**已有的，可以加好几件）
+  const input = wrap.querySelector('.wanted-input');
+  const results = wrap.querySelector('.wanted-results');
+  const hideResults = () => { results.classList.add('hidden'); results.innerHTML = ''; };
+  const paintResults = async () => {
+    const q = String(input.value || '').trim().toLowerCase();
+    if (!q) { hideResults(); return; }
+    const idx = await loadWantedIndex();
+    const added = new Set(wantedList().map((x) => x.id));
+    const scored = [];
+    for (const it of idx) {
+      if (!it || !it.maps) continue;
+      const n = String(it.n || '').toLowerCase();
+      const s = String(it.s || '').toLowerCase();
+      const at = n.indexOf(q);
+      const at2 = s ? s.indexOf(q) : -1;
+      if (at < 0 && at2 < 0) continue;
+      scored.push({ it, rank: (at === 0 || at2 === 0) ? 0 : 1 });
+    }
+    scored.sort((a, b) => a.rank - b.rank || wantedTotal(b.it) - wantedTotal(a.it));
+    if (!scored.length) {
+      results.innerHTML = '<div class="wanted-empty">索引里没有这件物品（它可能不是散落物资）</div>';
+      results.classList.remove('hidden');
+      return;
+    }
+    const key = currentMapKey();
+    results.innerHTML = scored.slice(0, 8).map(({ it }) => {
+      const here = (it.maps && it.maps[key]) || 0;
+      const isAdded = added.has(it.id);
+      return `<button type="button" class="wanted-result${isAdded ? ' added' : ''}" data-id="${escapeHtml(it.id)}">
+        <img class="wanted-thumb" src="app://data/item-icons/${encodeURIComponent(it.id)}-icon.webp" alt="">
+        <span class="wanted-result-name">${escapeHtml(it.n)}</span>
+        <span class="wanted-result-meta">${isAdded ? '已添加' : here ? `本图 ${here}` : '本图没有'} · 共 ${wantedTotal(it)}</span>
+      </button>`;
+    }).join('');
+    results.classList.remove('hidden');
+  };
+  input.addEventListener('input', paintResults);
+  input.addEventListener('focus', paintResults);
+  input.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const first = results.querySelector('.wanted-result');
+    if (first) { addWantedItem(first.dataset.id); input.value = ''; hideResults(); }
+  });
+  results.addEventListener('click', (e) => {
+    const btn = e.target && e.target.closest ? e.target.closest('.wanted-result') : null;
+    if (!btn) return;
+    addWantedItem(btn.dataset.id);
+    input.value = '';
+    hideResults();
+  });
+  // 点到图例别处就收起结果。**只挂一次**（renderLegend 会反复调用，每次重画都加一个
+  // document 级监听就是泄漏），所以走下面这个一次性绑定。
+  bindWantedOutsideClick();
+
+  // 已添加的物品：一行一件，行下面再一排「各图数量」
+  const listEl = wrap.querySelector('.wanted-list');
+  const paintList = (idx) => {
+    const cur = wantedList();
+    if (!cur.length) {
+      listEl.innerHTML = '<div class="wanted-hint">搜一件物品加进来：地图上所有可能刷出它的点位都会亮起来</div>';
+      return;
+    }
+    const key = currentMapKey();
+    listEl.innerHTML = cur.map((w) => {
+      const it = (idx || []).find((x) => x && x.id === w.id);
+      const here = (it && it.maps && it.maps[key]) || 0;
+      const rows = it ? wantedMapCounts(it) : [];
+      const counts = rows.map((r) => `<span class="${r.key === key ? 'wanted-here' : ''}">${escapeHtml(mapDisplayName(r.key))} ${r.n}</span>`).join(' · ');
+      const countsText = rows.length ? counts : (it ? '各图都没有散落点' : '索引里没有它');
+      return `<label class="legend-item legend-item--wanted" data-wanted-id="${escapeHtml(w.id)}">
+        <input type="checkbox" class="wanted-box" data-wanted-id="${escapeHtml(w.id)}" ${w.on !== false ? 'checked' : ''}>
+        <img class="wanted-thumb" src="app://data/item-icons/${encodeURIComponent(w.id)}-icon.webp" alt="">
+        <span class="legend-name" title="${escapeHtml(w.name)}">${escapeHtml(w.name)}</span>
+        <span class="legend-count">${here ? here : '本图没有'}</span>
+        <button type="button" class="legend-goto" data-act="goto" data-wanted-id="${escapeHtml(w.id)}" title="在地图上轮流定位这件物品的刷新点">→</button>
+        <button type="button" class="legend-remove" data-act="remove" data-wanted-id="${escapeHtml(w.id)}" title="从目标物品里移除">×</button>
+        <div class="legend-item-counts">${countsText}</div>
+      </label>`;
+    }).join('');
+    listEl.querySelectorAll('input.wanted-box').forEach((el) => {
+      el.addEventListener('change', () => toggleWantedItem(el.dataset.wantedId, el.checked));
+    });
+    listEl.querySelectorAll('[data-act="goto"]').forEach((el) => {
+      el.addEventListener('click', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        const id = el.dataset.wantedId;
+        const marks = view.wantedMarkers(id);
+        if (!marks.length) return;
+        const at = wantedCursor.get(id) || 0;
+        const m = marks[at % marks.length];
+        wantedCursor.set(id, (at + 1) % marks.length);
+        focusWorld(m.x, m.z);
+        openMarkerCard(m);
+        el.title = `第 ${(at % marks.length) + 1}/${marks.length} 个 · 再点看下一个`;
+      });
+    });
+    listEl.querySelectorAll('[data-act="remove"]').forEach((el) => {
+      el.addEventListener('click', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        removeWantedItem(el.dataset.wantedId);
+      });
+    });
+  };
+  paintList([]);
+  loadWantedIndex().then((idx) => { if (sec.isConnected) paintList(idx); }).catch(() => {});
+  return sec;
+}
+
+/** 目标物品「→」定位游标（和图例的 legendCursor 分开记） */
+const wantedCursor = new Map();
+
+/** 点图例以外的地方收起"目标物品"的搜索结果（整个应用只绑一次） */
+let wantedOutsideBound = false;
+function bindWantedOutsideClick() {
+  if (wantedOutsideBound) return;
+  wantedOutsideBound = true;
+  document.addEventListener('pointerdown', (e) => {
+    const sec = e.target && e.target.closest ? e.target.closest('.legend-wanted') : null;
+    if (sec) return;
+    document.querySelectorAll('.legend-wanted .wanted-results').forEach((box) => {
+      box.classList.add('hidden');
+      box.innerHTML = '';
+    });
+  }, { capture: true });
+}
+
+/**
+ * 图例折叠状态落盘（用户 2026-12-09：「记住图例类是展开还是收起」）。
+ *
+ * 图例每次重画都重建 DOM，折叠状态只存内存的话一勾别的开关就全展开。存进配置后
+ * 重开软件也还是原来的样子；按数组存（Set 不能 JSON 化）。
+ */
+function saveLegendCollapsed() {
+  const list = [...collapsedLegendGroups];
+  state.cfg = mergeSettings(state.cfg, { legendCollapsed: list });
+  api.setConfig({ legendCollapsed: list }).catch(() => {});
+}
+
+/** 从配置恢复折叠状态（启动 / 别的窗口改了配置时） */
+function hydrateLegendCollapsed(keys) {
+  collapsedLegendGroups.clear();
+  for (const k of Array.isArray(keys) ? keys : []) {
+    if (typeof k === 'string' && k) collapsedLegendGroups.add(k);
+  }
+}
+
 function renderLegend() {
   const body = $('#legend-body');
   // 室内地名那一行只在立交桥露出来（用户只要那张图的开关）；其余图保持原样 —— 一行「地名」。
@@ -480,6 +1475,15 @@ function renderLegend() {
       : g))
     .filter((g) => (g.items || []).length > 0);
   body.innerHTML = '';
+  // 目标物品（用户 2026-12-09）：挂在「散落物资」组的 items 最上面（见下），不再单独占顶级
+  // section；这里只记「有没有挂上」，没有散落物资组时退回顶级 section 兜底。
+  let wantedMounted = false;
+  // 目标物品检索是否生效：生效时散落物资的"按类型分行"就不成立了（见下面的遮罩）
+  // 「黑框」只在**真的勾着**目标物品时才盖（用户 2026-12-10：「只有勾选了目标物品，才在剩下的
+  // 分类添加黑框，只是添加图例不加黑框」）。列表里加了但没勾（或者整组被组头关掉）时，
+  // 地图上并没有按目标物品检索，散落物资的分类行仍然代表地图上的东西，不该被遮住。
+  const wantedOn = wantedList().filter((w) => w.on !== false);
+  const wantedSearchOn = wantedOn.length > 0;
   // 一次性插入：原来每个 section 都 appendChild 到 body，二三十个组就是二三十次
   // DOM 变更（每次都可能让浏览器重算布局）。攒进 fragment 最后插一次。
   const legendFrag = document.createDocumentFragment();
@@ -538,6 +1542,7 @@ function renderLegend() {
       else collapsedLegendGroups.add(group.id);
       sec.classList.toggle('collapsed', isCollapsed());
       paintCaret();
+      saveLegendCollapsed();   // 记住展开/收起（用户 2026-12-09）
     });
     const syncHead = () => {
       const on = group.items.filter((it) => view.groupVisible(it.id)).length;
@@ -551,18 +1556,44 @@ function renderLegend() {
     sec.classList.toggle('collapsed', isCollapsed());
     box.addEventListener('change', () => {
       const toggles = {};
-      for (const it of group.items) toggles[it.id] = box.checked;
+      for (const it of group.items) {
+        if (it.id === 'quest:kill') continue; // 击杀区不是 markerToggle，单独走 showKill（见下）
+        toggles[it.id] = box.checked;
+      }
       // 「地名」这个头管两批：户外地名 + 室内地名。非立交桥的图上室内那行不显示，
       // 但它照样得跟着这个头走 —— 否则会出现"勾了地名却还剩一批关不掉的字"。
       if (group.id === 'g-label') toggles.labelUpper = box.checked;
       api.setConfig({ markerToggles: toggles });
       view.setMarkerToggles(toggles);
+      rememberMarkerToggles(toggles);
+      // 击杀区：组头一起开/关时也要跟着走（真相在 quest.ui.showKill）
+      if (group.items.some((it) => it.id === 'quest:kill')) setQuestKillShown(box.checked);
       renderLegend();
     });
     sec.appendChild(head);
 
     const itemsWrap = document.createElement('div');
     itemsWrap.className = 'legend-items';
+    // 组级说明（通用能力，2026-12-10）：组数据带 note 时在图例第一排写一句说明。
+    // 最早是「娃娃刷点」用来标"未经验证"，后来那类换成 eftarkov 实标点后 note 已撤；
+    // 这段渲染逻辑留着，别的组以后要加说明直接带 note 字段即可。
+    if (group.note) {
+      const noteEl = document.createElement('div');
+      noteEl.className = 'legend-note';
+      noteEl.textContent = group.note;
+      itemsWrap.appendChild(noteEl);
+    }
+    // 「散落物资」组的 items 第一块就是目标物品（用户 2026-12-09：融进这一类、放最上面）。
+    // 挂进 itemsWrap 而不是 sec，是为了让它跟着这组一起折叠 / 展开。
+    if (group.id === 'g-loose') {
+      itemsWrap.appendChild(renderWantedLegendSection({ nested: true }));
+      wantedMounted = true;
+    }
+    // 「散落物资」的分类行单独包一层：勾了目标物品时要整块盖住（用户 2026-12-10）。
+    // 其他组维持原样，行直接进 itemsWrap —— 别给它们多加一层 div，滚动位置的逻辑
+    // （syncHead 只改组头）是按"行是 itemsWrap 的直接子节点"写的。
+    const rowsBox = group.id === 'g-loose' ? document.createElement('div') : itemsWrap;
+    if (rowsBox !== itemsWrap) rowsBox.className = 'legend-loose-rows';
     for (const it of group.items) {
       const row = document.createElement('label');
       row.className = 'legend-item';
@@ -572,7 +1603,7 @@ function renderLegend() {
       const iconHtml = it.swatch
         ? legendSwatch(it.swatch, it.color, it.initial)
         : iconList.length
-          ? `<span class="legend-icons">${iconList.map((f) => `<img class="legend-icon" src="app://data/icons/${f}" alt="">`).join('')}</span>`
+          ? `<span class="legend-icons">${iconList.map((f) => `<img class="legend-icon" src="${/^app:\/\//.test(f) ? f : 'app://data/icons/' + f}" alt="">`).join('')}</span>`
           : it.id === 'label' || it.id === 'labelUpper'
             ? '<span class="legend-glyph" title="地图上的地名文字">Aa</span>'
             : `<span class="legend-dot" style="background:${it.color}"></span>`;
@@ -636,19 +1667,59 @@ function renderLegend() {
       row.appendChild(zoomBtn);
       row.querySelector('input').addEventListener('change', (e) => {
         const gid = e.target.dataset.group;
+        // 击杀区（2026-12-09）：它不在 markerToggles 里，真正的开关是 quest.ui.showKill
+        // （小地图也读这个键），所以单独处理 —— 写配置、重算图层、重画图例。
+        if (gid === 'quest:kill') {
+          setQuestKillShown(e.target.checked);
+          return;
+        }
         const toggles = {};
         toggles[gid] = e.target.checked;
         api.setConfig({ markerToggles: toggles });
         view.setMarkerToggles(toggles);
+        rememberMarkerToggles(toggles);
         syncHead(); // 只更新组头状态，不重建面板（避免滚动位置跳动）
       });
-      itemsWrap.appendChild(row);
+      rowsBox.appendChild(row);
+    }
+    if (rowsBox !== itemsWrap) {
+      // 目标物品检索生效时，地图上只剩命中它的点位，散落物资"按类型分行"已经不代表
+      // 地图上的东西了 —— 与其让用户以为"这些改行还能用"，不如整块盖住并写明原因
+      // （用户 2026-12-10：「当按目标物品搜索的时候，就同类把剩下的图例用一个透明方块
+      // 覆盖，方块写着：使用目标物品检索时，散落物分类不显示」）。
+      // 方块 pointer-events:none：挡视线不挡点击，临时想关某一类仍然点得到。
+      if (wantedSearchOn) {
+        const mask = document.createElement('div');
+        mask.className = 'legend-loose-mask';
+        mask.textContent = '使用目标物品检索时，散落物分类不显示';
+        rowsBox.appendChild(mask);
+      }
+      itemsWrap.appendChild(rowsBox);
     }
     sec.appendChild(itemsWrap);
 
     legendFrag.appendChild(sec);
   }
   body.appendChild(legendFrag);
+  // 兜底：这张图没有「散落物资」组（例如什么散落物资都没有的图）时，目标物品退回顶级 section，
+  // 保证搜索入口不消失。
+  if (!wantedMounted) body.insertBefore(renderWantedLegendSection(), body.firstChild);
+}
+
+/**
+ * 显示 / 隐藏击杀区（图例「任务标记 > 击杀区」）。
+ *
+ * 2026-12-09 之前这是侧边栏的「击杀区」chip，直接翻 quest.ui.showKill；现在 chip 改成了
+ * **筛选**（只看有击杀区的任务），"画不画"挪到这个图例项。真正的开关仍然是 quest.ui.showKill：
+ * `syncQuestLayer()` 靠它决定要不要把击杀区塞进 zones，小地图也读这个键，所以这里**不写
+ * markerToggles**（那套只对普通标记生效），改完直接重算任务图层 + 重画图例。
+ */
+function setQuestKillShown(on) {
+  const want = on === true;
+  if (Boolean(quest.ui.showKill) === want) return;
+  quest.ui.showKill = want;
+  refreshQuests();  // 重算图层，顺带 renderLegend() / renderMapSelect()
+  saveQuestCfg();
 }
 
 // ---------------------------------------------------------------------------
@@ -658,6 +1729,10 @@ function openAbout() {
   const st = state.applyState || {};
   const ver = st.appVersion || '';
   $('#about-ver').textContent = ver ? `v${ver}` : '';
+  // 构建时间：验证"自动更新有没有真的换掉文件"时，版本号是手写的、构建时间是文件 mtime，
+  // 两个一起看才不会被"版本号改了但文件没换"骗过去（用户 2026-12-01 测自动更新用）
+  const bs = $('#about-build');
+  if (bs) bs.textContent = st.buildStamp ? `构建 ${st.buildStamp}` : '';
   $('#about-dialog').showModal();
 }
 
@@ -751,17 +1826,71 @@ function applyMiniSettingsDisabled() {
   if (hint) hint.hidden = !off;
 }
 
+/**
+ * 「游戏日志目录错误或为空」（用户 2026-12-02）。
+ *
+ * 以前只有 `logsPath` 为空时才亮「需要手动设置」；填了一个**不存在的路径**
+ * （盘符改了、游戏卸载了、手输打错字）界面上一点提示都没有，用户只会觉得
+ * "日志识别坏了"，然后去翻一堆无关的设置。现在两种都直接标在目录后面。
+ *
+ * 2026-12-02 又加了一条：路径**存在但不是日志根**（最常见的错法是选了游戏安装根目录，
+ * 少了最后一层 `Logs\`）。这种情况更阴险 —— 路径检查全过，界面一句提示没有，
+ * 但监听器读不到任何会话，自动截图/自动切图全都不工作。
+ */
+async function updateLogsDirBadge() {
+  const badge = $('#set-logs-bad');
+  if (!badge) return;
+  const p = ($('#set-logs').value || '').trim();
+  let r = { exists: false, hasSessions: false, fixed: null };
+  if (p) {
+    try { r = (await api.probeLogsDir(p)) || r; } catch { r = { exists: false, hasSessions: false, fixed: null }; }
+  }
+  const ok = !!(p && r.exists && r.hasSessions);
+  badge.hidden = ok;
+  if (ok) return;
+  if (!p || !r.exists) {
+    badge.textContent = '游戏日志目录错误或为空';
+    badge.title = !p ? '还没填游戏日志目录' : '这个路径不存在：盘符变了 / 游戏移动了 / 输错了？';
+  } else if (r.fixed) {
+    // 选错了层级：直接把正确的那一层写出来，用户点一下「选择文件夹…」照着选就行
+    badge.textContent = '这一层没有游戏日志，要选到 ' + r.fixed;
+    badge.title = '游戏日志在子目录里。目录里没有任何 log_* 会话目录，'
+      + '自动截图 / 自动切图 / 进图提示都不会工作。';
+  } else {
+    badge.textContent = '这个目录里没有游戏日志';
+    badge.title = '目录存在，但里面没有 log_* 会话目录（游戏还没进过图？日志被清过？）。';
+  }
+  // 老的「需要手动设置」跟这条说的是同一件事，同时出现就是重复两行 ——
+  // 让更精确的这条统一负责（用户 2026-12-02 点名要这句文案）
+  const need = $('#set-logs-need');
+  if (need) need.hidden = true;
+}
+
+/** 「自动获取」日志目录按钮的状态文案（用户 2026-12-23） */
+function renderLogsAutoBtn() {
+  const btn = $('#set-logs-auto');
+  if (!btn) return;
+  const on = !state.cfg || state.cfg.autoLogsPath !== false;
+  btn.textContent = on ? '自动获取：开' : '自动获取：关';
+  btn.classList.toggle('active', on);
+  btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  btn.title = on
+    ? '已开启：启动或日志目录失效时自动探测游戏日志目录；获取失败会自动关闭'
+    : '已关闭：不再自动更改日志目录，手动选择的目录会保留';
+}
+
 function openSettings() {
   const c = state.cfg;
   $('#set-logs').value = c.logsPath || '';
+  renderLogsAutoBtn();
   // 首次进入且所有候选日志目录都不存在时，logsPath 是空的 —— 明确告诉用户要手动设
   const needLogs = $('#set-logs-need');
   if (needLogs) {
     needLogs.hidden = !!c.logsPath;
     $('#set-logs').placeholder = c.logsPath ? '' : '需要手动设置';
   }
+  updateLogsDirBadge();
   $('#set-shots').value = c.screenshotsPath || '';
-  $('#set-auto-zoom').checked = c.autoZoom !== false;
   // 功能开关（用户 2026-11-26）：不回填的话 checkbox 永远停在 HTML 默认（未勾选），
   // 用户看到的就是"每次打开设置识物都是取消状态"—— 配置其实没变，只是界面没同步。
   $('#set-ocr-enabled').checked = c.ocrEnabled !== false;
@@ -775,7 +1904,8 @@ function openSettings() {
   $('#set-sound').checked = c.sound !== false;
   // 更新（用户 2026-12-01）：设置页现在只有版本号 + 两个按钮，没有开关要回填；
   // refreshUpdateState 去主进程拉一次"有没有新版"。
-  refreshUpdateState();
+  refreshUpdateState(false);   // 设置页刚打开时不叠弹窗；关掉设置后再弹（见 close 监听）
+  refreshGpuStatus();
   if ($('#set-minimize-to-tray')) $('#set-minimize-to-tray').checked = c.minimizeToTray === true;
   $('#set-alert-lead').value = c.alertLeadSec ?? 3;
   $('#set-auto-show-map').checked = !!c.autoShowMap;
@@ -809,8 +1939,16 @@ function openSettings() {
   renderAutoShotHotkey();
   // 小地图开关快捷键（默认 F6）
   $('#set-mini-hotkey').value = c.miniHotkey || 'F6';
-  // 大地图快捷键（默认 F7）：不回填的话设置页就是一个空的黑框（用户 2026-11-23）
-  if ($('#set-bigmap-hotkey')) $('#set-bigmap-hotkey').value = c.bigMapHotkey || 'F7';
+  // 大地图总开关（用户 2026-12-21，默认开）
+  if ($('#set-bigmap-enabled')) $('#set-bigmap-enabled').checked = c.bigmapEnabled !== false;
+  // 大地图快捷键（默认 M）：不回填的话设置页就是一个空的黑框（用户 2026-11-23）。
+  // 优先用主进程回报的**注册状态**（归一化后的键名），`c.bigMapHotkey` 可能是旧值 ——
+  // 改键后主进程广播的是 `{bigMapHotkey: info}`，只有接到 state 里才不会回填成旧键
+  // （用户 2026-12-11：「改键后再打开设置，又会变回改之前的键」）。
+  if ($('#set-bigmap-hotkey')) {
+    $('#set-bigmap-hotkey').value = bigMapHotkeyValue(state.bigMapHotkey, c);
+  }
+  renderBigMapHotkey();
   // 大地图「仅操作人物时」开关（用户 2026-11-25，默认关）
   // 大地图常驻（用户 2026-12-01，默认关）
   if ($('#set-bigmap-resident')) $('#set-bigmap-resident').checked = !!c.bigmapResident;
@@ -863,7 +2001,7 @@ function openSettings() {
  * 不写死任何字符串（和房间提示行同一个思路）。
  */
 const AUTOSHOT_PAUSE = {
-  'no-effect': '连续 3 次没拿到新坐标（多半是键位和游戏里不一致，或已经不在局内）',
+  'no-effect': '多次没拿到新坐标',
   disabled: '未启用',
 };
 
@@ -916,7 +2054,7 @@ function renderAutoShot(updateStatusBar = true) {
     else {
       const bits = [`每 ${st.intervalSec} 秒按一次 ${shotKeyLabel(st.key)}`];
       if (!st.dirOk) bits.push('截图目录不存在：先改上面的“截图目录”');
-      else if (!st.inRaid) bits.push('还没识别到你在局内：进图后才会开始按');
+      else if (!st.inRaid) bits.push('等进图');
       else if (st.lastAt) bits.push(`${Math.round((Date.now() - st.lastAt) / 1000)} 秒前按过（共 ${st.presses} 次）`);
       else bits.push('等待第一次按键…');
       if (st.dryRun) bits.push('干跑模式：只记状态、不发按键');
@@ -973,6 +2111,18 @@ function renderAutoShotHotkey() {
 
 function renderMiniHotkey() {
   renderHotkeyHint('#set-mini-hotkey-hint', '#set-mini-hotkey', state.miniHotkey, '按一下开/关小地图雷达');
+}
+
+/**
+ * 大地图快捷键：和上面三个同一套（注册结果 + 提示行 + 把输入框对齐到归一化后的写法）。
+ *
+ * 2026-12-11 用户报「改键后再打开设置又变回改之前的键」—— 根因就是这一对漏了：
+ * 主进程 `bigmap:set-hotkey` 明明广播了 `{bigMapHotkey: info}`，渲染层没人接，
+ * 于是 `state.cfg.bigMapHotkey` 一直是旧值，`openSettings` 照它回填就把新键盖回去了。
+ * 改键当下看着是对的，是因为捕获回调自己写了一次 input.value —— 关掉再开就露馅。
+ */
+function renderBigMapHotkey() {
+  renderHotkeyHint('#set-bigmap-hotkey-hint', '#set-bigmap-hotkey', state.bigMapHotkey, '按一下几乎全屏打开地图');
 }
 
 function renderFitnessHotkey() {
@@ -1150,11 +2300,25 @@ function wireAccelCapture(btnSel, inputSel, onCaptured) {
   const input = $(inputSel);
   const btn = $(btnSel);
   if (!input || !btn) return;
+  // **输入框不许吃输入法**（用户 2026-12-07）：这些框只用来"显示"键名，不是给人打字的。
+  // 一旦它成为可编辑焦点，中文输入法就会启动，字母键全被拿去做候选词 ——
+  // 捕获按钮看着像坏了（按了没反应），而且候选框还会飘在界面上。
+  // 所以：设成只读 + 一聚焦就立刻 blur（彻底断掉 IME 的目标）。
+  input.readOnly = true;
+  input.setAttribute('inputmode', 'none');
+  input.setAttribute('autocomplete', 'off');
+  input.addEventListener('focus', () => { try { input.blur(); } catch {} });
   // 只按了修饰键：继续等主键（顺手把"还差一个键"写在按钮上）
   const MOD_KEYS = new Set(['Control', 'Shift', 'Alt', 'Meta', 'AltGraph', 'CapsLock', 'OS', 'ContextMenu']);
   btn.addEventListener('click', (e) => {
     e.preventDefault();
     const onKey = (ev) => {
+      // 输入法组字中的按键一律不要：这时 ev.key 是 'Process'、keyCode 是 229，
+      // 抓出来的键名是空的（用户 2026-12-07）。
+      if (ev.isComposing || ev.keyCode === 229) {
+        btn.textContent = '输入法正开着，按 Shift 切到英文再按…（Esc 取消）';
+        return;
+      }
       ev.preventDefault();
       ev.stopPropagation();
       if (ev.key === 'Escape') { finish(); return; }
@@ -1166,18 +2330,36 @@ function wireAccelCapture(btnSel, inputSel, onCaptured) {
       if (!accel) return;
       input.value = accel;
       finish();
-      if (onCaptured) onCaptured(accel);   // 自定义通道（大地图要顺带重注册快捷键）
-      else applyControlNow(inputSel); // 捕获到的组合立刻生效（主进程会重新注册并回报结果）
+      // 自定义通道（大地图要顺带重注册快捷键）/ 默认通道（立刻写配置）
+      if (onCaptured) onCaptured(accel);
+      else applyControlNow(inputSel);
     };
     const finish = () => {
-      input.removeEventListener('keydown', onKey, true);
+      document.removeEventListener('keydown', onKey, true);
+      document.removeEventListener('mousedown', onMouse, true);
       btn.textContent = '按下按键捕获';
-      input.blur();
     };
-    input.focus();
-    input.select();
-    btn.textContent = '按下组合键…（Esc 取消）';
-    input.addEventListener('keydown', onKey, true);
+    // 鼠标键（用户 2026-12-07）：中键 / 侧键也能绑。
+    // 左键右键不给绑 —— 那是游戏和界面的常用操作，绑上去等于"点一下就触发"。
+    // DOM 的 button：0=左 1=中 2=右 3=后退(侧键1) 4=前进(侧键2)
+    const onMouse = (ev) => {
+      const name = ev.button === 1 ? 'MouseMiddle'
+        : ev.button === 3 ? 'Mouse4'
+          : ev.button === 4 ? 'Mouse5' : '';
+      if (!name) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      input.value = name;
+      finish();
+      if (onCaptured) onCaptured(name);
+      else applyControlNow(inputSel);
+    };
+    btn.textContent = '按下按键/侧键…（Esc 取消）';
+    // **挂在 document 捕获阶段，而不是 input 上**（用户 2026-12-07）：
+    // 焦点一旦落在输入框里，输入法就会抢键；挂 document 就不需要它获得焦点。
+    document.addEventListener('keydown', onKey, true);
+    // 同理：侧键按在窗口任何地方都能抓到（不用精确点进输入框）
+    document.addEventListener('mousedown', onMouse, true);
   });
 }
 
@@ -1454,6 +2636,52 @@ function mergeSettings(base, patch) {
   return out;
 }
 
+/**
+ * 别的窗口改了「图例」相关的设置，这个窗口要跟着变（用户 2026-12-01：大地图的图例与主界面不同步）。
+ *
+ * 为什么会不同步：图例的三个开关（markerToggles / labelToggles / markerGroupScales）
+ * 以前**只有"自己点"这一条路**会落到 view 上 —— 初始化时从 api.getConfig() 读一次，
+ * 之后用户点图例就本地生效 + api.setConfig 上报。主进程广播回来的 config 里明明带着这三个字段，
+ * 但 applyState 从来不去用它们，于是：
+ *   在大地图里关掉「任务标记」→ 大地图自己关了、也存盘了，
+ *   主窗口（以及下次重开的另一个窗口）还挂着旧状态 —— 看着就是"图例不同步"。
+ *
+ * 这里按值比对，只有真的不一样才动 view + 重画图例（广播很频繁，不能每次都重建 DOM）。
+ */
+function syncLegendFromConfig(cfg) {
+  if (!cfg) return;
+  const cur = state.cfg || {};
+  const same = (a, b) => JSON.stringify(a || {}) === JSON.stringify(b || {});
+  let dirty = false;
+  if (cfg.markerToggles && !same(cfg.markerToggles, cur.markerToggles)) {
+    state.cfg = { ...cur, markerToggles: cfg.markerToggles };
+    view.setMarkerToggles(cfg.markerToggles);
+    dirty = true;
+  }
+  if (cfg.labelToggles && !same(cfg.labelToggles, cur.labelToggles)) {
+    state.cfg = { ...state.cfg, labelToggles: cfg.labelToggles };
+    view.setLabelToggles(cfg.labelToggles);
+    dirty = true;
+  }
+  if (cfg.markerGroupScales && !same(cfg.markerGroupScales, cur.markerGroupScales)) {
+    state.cfg = { ...state.cfg, markerGroupScales: cfg.markerGroupScales };
+    view.setMarkerGroupScales(cfg.markerGroupScales);
+    dirty = true;
+  }
+  // 目标物品 + 图例折叠状态（用户 2026-12-09）：别的窗口/主进程改了配置要跟着变
+  if (Array.isArray(cfg.wantedItems) && !same(cfg.wantedItems, cur.wantedItems)) {
+    state.cfg = { ...state.cfg, wantedItems: cfg.wantedItems, wantedItem: null };
+    view.setWantedItems(wantedList());
+    dirty = true;
+  }
+  if (Array.isArray(cfg.legendCollapsed) && !same(cfg.legendCollapsed, cur.legendCollapsed)) {
+    state.cfg = { ...state.cfg, legendCollapsed: cfg.legendCollapsed };
+    hydrateLegendCollapsed(cfg.legendCollapsed);
+    dirty = true;
+  }
+  if (dirty) renderLegend();
+}
+
 /** 配置变了要立刻反映到主界面上（视图、顶栏按钮、任务面板） */
 function applyPatchToViews(patch) {
   if (!patch) return;
@@ -1466,7 +2694,6 @@ function applyPatchToViews(patch) {
     view.setShowAllHeights(!!patch.showAllMarkers);
     syncOffFloorControls();
   }
-  if ('autoZoom' in patch) applyAutoZoom(patch.autoZoom !== false);
   if ('mapOpacity' in patch) view.setMapOpacity(patch.mapOpacity);
   if ('markerScale' in patch) view.setMarkerScale(patch.markerScale);
   if ('markerGroupScales' in patch) view.setMarkerGroupScales(patch.markerGroupScales);
@@ -1503,6 +2730,15 @@ function applyPatchToViews(patch) {
     if ('taskColors' in patch.quests) { syncQuestLayer(); syncQuestColorStrips(); }
     saveQuestCfg();
   }
+  // 房间功能开关变了（用户 2026-12-23）：只有开了房间才显示任务栏的「队伍 / 个人」开关
+  if (patch.room && Object.prototype.hasOwnProperty.call(patch.room, 'enabled')) {
+    const wasPeer = !!(quest.ui && quest.ui.peerCheckedOnly);
+    paintQuestFilterUi();
+    if (wasPeer && !(state.cfg && state.cfg.room && state.cfg.room.enabled)) {
+      refreshQuests();
+      saveQuestCfg();
+    }
+  }
 }
 
 /** 把某个控件当前的值应用下去（滑块拖动、开关点击、选完目录、按下按键捕获都走这里） */
@@ -1525,6 +2761,20 @@ function applyControlNow(sel) {
   state.cfg = mergeSettings(state.cfg, patch);
   applyPatchToViews(patch);
   api.setConfig(patch).catch(() => {});
+  if (sel === '#set-logs') {
+    // 手动换目录 = 用户自己接管位置：自动获取立刻关闭（主进程也会关）
+    state.cfg = mergeSettings(state.cfg, { autoLogsPath: false });
+    renderLogsAutoBtn();
+    // 路径可能填错/填了个空目录：立刻在目录后面标出来
+    updateLogsDirBadge();
+    // **换目录 = 换了一套日志**：之前"这个转生问过了"的账要作废，否则新目录里
+    // 一模一样的转生时间会被 `prestigeDismissed` 直接 skip 掉，用户永远等不到弹窗
+    // （用户 2026-12-02：「更换新目录，应该也要自动重新检测转生」）。
+    prestigeDismissed.clear();
+    quest.resetSeen.clear();
+    // 重新检测转生：主进程收到 config:set 会重扫日志，这里 3.5s 后再问一次，正好等它扫完。
+    checkPrestigeOnStartup();
+  }
   return value;
 }
 
@@ -1673,10 +2923,6 @@ function bindLiveSettings() {
 // ---------------------------------------------------------------------------
 // 状态应用
 // ---------------------------------------------------------------------------
-let autoZoom = true;
-
-function applyAutoZoom(v) { autoZoom = v !== false; }
-
 /**
  * 上一次收到的完整主进程状态。
  *
@@ -1747,7 +2993,7 @@ function showSandboxTroubleBanner(trouble) {
   if (body) body.innerHTML = t.body;
   if (how) how.innerHTML = t.how;
   el.classList.remove('hidden');
-  try { console.warn('[sandbox] 横幅：' + trouble.code + ' stage=' + (trouble.stage || '?')
+  try { console.warn('[沙箱] 横幅：' + trouble.code + ' stage=' + (trouble.stage || '?')
     + ' failures=' + (trouble.failures || 0)); } catch {}
 }
 
@@ -1772,6 +3018,8 @@ const UPDATE_ERROR_TEXT = {
   'dev-mode': '开发模式下不能自动替换，请用打包版验证',
   busy: '正在忙（上一个更新操作还没结束），稍等一下',
   'apply-failed': '自动替换失败，请点「打开发布页」手动下载',
+  // 补丁和当前安装对不上（用户改过程序目录 / 跨版本）：已自动切到全量，再点一次下载即可
+  'patch-rejected': '增量包和当前版本对不上，没有改动任何文件。已改走全量包，请再点一次「下载并安装」',
 };
 
 function fmtMB(n) {
@@ -1826,10 +3074,13 @@ function renderUpdateState(u) {
         ? `正在下载 ${fmtMB(p.got)} / ${fmtMB(p.total)}`
         : `正在下载 ${fmtMB(p.got)}`;
     } else if (u.ready) {
-      text = '更新包已下载并校验通过，点「重启并安装」即可';
+      text = u.isPatch
+        ? `增量补丁（v${u.patchFrom} → v${u.latest}）已下载并校验通过，点「重启并安装」即可`
+        : '更新包已下载并校验通过，点「重启并安装」即可';
       cls = 'hint ok';
     } else if (u.latest) {
-      text = `发现新版本 v${u.latest}`;
+      // 详细说明放在下面的 #upd-notes（这一排是横条，塞长句子会把控件挤没）
+      text = `发现新版本 v${u.latest}，下载方式见下方`;
       cls = 'hint ok';
     } else if (u.lastResult === 'no-update') {
       text = '已经是最新版本';
@@ -1840,24 +3091,192 @@ function renderUpdateState(u) {
     } else {
       text = u.enabled === false
         ? '自动检查已关闭。点「检查更新」可以手动查一次（会联网）'
-        : '启动时会自动检查（6 小时内不重复请求）';
+        : '启动时会自动检查（之后每 6 小时复查一次）';
     }
     st.textContent = text;
     st.className = cls;
   }
-  // 更新说明：有新版才显示，太长就在框里滚
+  // 更新说明：有新版才显示，太长就在框里滚。
+  // 用户 2026-12-01 要求：检测到更新就把"去发布页下对应更新包 / 版本距离太远下全量 /
+  // 保留 Aquamap_data"说清楚 —— 自动更新只覆盖紧邻上一版，跨版本必须手工下全量。
   if (notes) {
     const txt = String(u.notes || '').trim();
-    notes.textContent = txt;
-    notes.hidden = !txt;
+    const guide = u.latest
+      ? '请去发布页下载对应的更新包；版本距离太远则下载新版本压缩包。\n'
+        + '解压覆盖到原目录，保留 Aquamap_data —— 配置 / 标注 / 任务进度都在里面。'
+      : '';
+    notes.textContent = guide ? (txt ? guide + '\n\n' + txt : guide) : txt;
+    notes.hidden = !(guide || txt);
   }
+  // 顶栏箭头和更新弹窗跟着同一份状态走（设置页没开也要更新，用户 2026-12-20）
+  renderUpdateBadge(u);
+  renderUpdateDialog(u);
 }
 
-async function refreshUpdateState() {
+async function refreshUpdateState(allowPrompt = true) {
   try {
     const u = await api.getUpdateState();
     renderUpdateState(u);
+    if (allowPrompt) maybeShowUpdatePrompt(u);
   } catch {}
+}
+
+// ---- GPU 只读状态（用户 2026-12-21）----
+// 设置页展示当前图形加速/软件合成；只读，不做任何渲染方式切换。
+// 用户确认（三问）：所有用户都显示；降级只提示"重启可尝试恢复硬件加速"，不自动重启。
+function fmtGpuTime(ms) {
+  if (!ms) return '';
+  const d = new Date(ms);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getMonth() + 1}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
+function renderGpuStatus(s) {
+  if (!s) return;
+  state.gpu = s;
+  // 渲染模式只用于展示（状态栏 / 设置页）；拖拽时标记层始终跟手平移、不再隐藏（用户 2026-12-23）。
+  // 2026-12-21 曾按软件合成隐藏标记层防重影，但用户实测软件合成拖动本就无重影、图标一直显示，
+  // 隐藏反而造成"拖动图标消失"，已撤回（map-view.js 的 setSoftwareCompositing 保留空实现兼容）。
+  const soft = s.kind === 'forced' || s.kind === 'degraded'
+    || String(s.compositing || '').includes('software');
+  const st = $('#gpu-state');
+  if (st) {
+    st.textContent = s.label || s.kind || '-';
+    st.className = `gpu-state gpu-${s.kind || 'unknown'}`;
+  }
+  // 状态栏也显示渲染模式（用户 2026-12-23）：硬件加速 / 软件合成，检测中先标"检测中"
+  const stGpu = $('#st-gpu');
+  if (stGpu) {
+    stGpu.textContent = `渲染: ${s.kind === 'checking' ? '检测中' : soft ? '软件合成' : '硬件加速'}`;
+    stGpu.title = `当前地图渲染方式：${s.label || s.kind || '未知'}（设置页可查看显卡详情）`;
+  }
+  const detail = $('#gpu-detail');
+  if (detail) {
+    const bits = [];
+    if (s.gl) bits.push(`GL=${s.gl}`);
+    if (s.compositing) bits.push(`gpu_compositing=${s.compositing}`);
+    if (s.checkedAt) bits.push(`读取于 ${fmtGpuTime(s.checkedAt)}`);
+    if (s.changedAt) bits.push(`最近变化 ${fmtGpuTime(s.changedAt)}${s.changeNote ? `（${s.changeNote}）` : ''}`);
+    detail.textContent = bits.join(' · ');
+  }
+  const rec = $('#gpu-recover');
+  if (rec) {
+    rec.hidden = !s.recoverHint;
+    if (s.recoverHint) rec.textContent = '当前是软件合成（Chromium 静默降级）。可尝试重启本程序恢复硬件加速；若仍降级，请更新显卡驱动。';
+  }
+}
+
+async function refreshGpuStatus() {
+  try { renderGpuStatus(await api.getGpuStatus()); } catch {}
+}
+
+// ---- 更新提示弹窗 / 顶栏箭头（用户 2026-12-20）----
+// 只要主进程报告"有新版"（u.latest）就点亮箭头；弹窗里「忽略，不再提示」只记住当前版本号，
+// 下一版发布仍会提示。弹窗只由主窗口显示（大地图窗口也加载 map.html，必须排除）。
+let updatePromptedVersion = '';
+
+function renderUpdateBadge(u) {
+  const dot = $('#brand-dot');
+  if (!dot) return;
+  const has = !!(u && u.latest);
+  dot.classList.toggle('has-update', has);
+  dot.textContent = has ? '↑' : '';
+  dot.title = has ? `发现新版本 v${u.latest}，点击查看更新` : '';
+}
+
+/** 把更新状态画到弹窗上（弹窗没开也画，打开时内容已经是最新的） */
+function renderUpdateDialog(u) {
+  const dlg = $('#update-dialog');
+  if (!dlg) return;
+  const title = $('#update-dialog-title');
+  const ver = $('#update-dialog-version');
+  const notes = $('#update-dialog-notes');
+  const st = $('#update-dialog-status');
+  const btnIgnore = $('#update-dialog-ignore');
+  const btnUpd = $('#update-dialog-update');
+  const latest = (u && u.latest) || '';
+  if (title) title.textContent = latest ? `发现新版本 v${latest}` : '发现新版本';
+  if (ver) ver.textContent = latest && u.current ? `当前版本 v${u.current} → 新版本 v${latest}` : '';
+  if (notes) {
+    const txt = String((u && u.notes) || '').trim();
+    notes.textContent = txt || '本次没有填写更新说明，可以直接点「更新」下载更新包。';
+  }
+  const ignored = !!(latest && u && u.ignoredVersion === latest);
+  if (btnIgnore) btnIgnore.hidden = ignored;
+  if (st) {
+    let text = '';
+    let cls = 'hint';
+    if (u && u.error && UPDATE_ERROR_TEXT[u.error]) {
+      text = UPDATE_ERROR_TEXT[u.error];
+      cls = 'hint warn';
+    } else if (u && u.applying) {
+      text = '正在替换文件，程序会自动重启…';
+      cls = 'hint ok';
+    } else if (u && u.downloading) {
+      const p = (u.progress && u.progress.total) ? Math.floor((u.progress.got / u.progress.total) * 100) : null;
+      const cur = u.progress && u.progress.got
+        ? `（${fmtMB(u.progress.got)}${u.progress.total ? ' / ' + fmtMB(u.progress.total) : ''}）`
+        : '';
+      text = p == null ? `正在下载更新包…${cur}` : `正在下载更新包… ${p}%${cur}`;
+    } else if (u && u.ready) {
+      text = u.isPatch
+        ? `增量补丁（v${u.patchFrom} → v${latest}）已下载并校验通过，点「重启并安装」即可`
+        : '更新包已下载并校验通过，点「重启并安装」即可';
+      cls = 'hint ok';
+    } else if (ignored) {
+      text = '已设置不再提示这个版本；仍可点「更新」下载更新包。';
+    }
+    st.textContent = text;
+    st.className = cls;
+    st.hidden = !text;
+  }
+  if (btnUpd) {
+    btnUpd.disabled = !!(u && (u.downloading || u.applying));
+    if (u && u.applying) btnUpd.textContent = '正在重启…';
+    else if (u && u.downloading) {
+      const p = (u.progress && u.progress.total) ? Math.floor((u.progress.got / u.progress.total) * 100) : null;
+      btnUpd.textContent = p == null ? '下载中…' : `下载中 ${p}%`;
+    } else if (u && u.ready) btnUpd.textContent = '重启并安装';
+    else btnUpd.textContent = '更新';
+  }
+}
+
+/** 检测到新版本时自动弹出一次（每个版本每次运行只弹一次；忽略过的版本不弹） */
+function maybeShowUpdatePrompt(u) {
+  if (BIGMAP || !u || !u.latest) return;
+  if (u.ignoredVersion && u.ignoredVersion === u.latest) return;
+  const dlg = $('#update-dialog');
+  if (!dlg || dlg.open) return;
+  const settingsDlg = $('#settings-dialog');
+  if (settingsDlg && settingsDlg.open) return;   // 设置页开着先不叠弹窗，关掉后再提示
+  if (updatePromptedVersion === u.latest) return;
+  updatePromptedVersion = u.latest;
+  renderUpdateDialog(u);
+  try { dlg.showModal(); } catch {}
+}
+
+/** 点顶栏箭头：主动打开更新弹窗（即使之前忽略过这个版本也允许手动打开） */
+async function openUpdateDialogFromBadge() {
+  await refreshUpdateState();
+  const u = state.update || {};
+  if (!u.latest) return;
+  const dlg = $('#update-dialog');
+  if (!dlg || dlg.open) return;
+  renderUpdateDialog(u);
+  try { dlg.showModal(); } catch {}
+}
+
+/** 弹窗里点「忽略，不再提示」：把当前版本号写进设置，下次不再自动弹它 */
+async function onUpdateIgnoreClick() {
+  const u = state.update || {};
+  const latest = u.latest;
+  if (!latest) return;
+  try { await api.setConfig({ ignoredUpdateVersion: latest }); } catch {}
+  state.cfg = mergeSettings(state.cfg || {}, { ignoredUpdateVersion: latest });
+  if (state.update) state.update.ignoredVersion = latest;
+  const dlg = $('#update-dialog');
+  if (dlg && dlg.open) dlg.close();
+  renderUpdateDialog(state.update || u);
 }
 
 /**
@@ -1885,6 +3304,8 @@ async function onUpdateDownloadClick() {
 }
 
 async function applyMainState(s) {
+  // 收集清单跟着任务完成 / 藏身处等级重算（监听器里做了 400ms 节流，这里放心发）
+  try { window.dispatchEvent(new Event('collect:state-changed')); } catch {}
   if (!s) return;
   // 暂时不弹（用户 2026-11-26）：提示条先关掉，小地图切方形的逻辑保留。
   // 想恢复：把下面这行取消注释即可（函数和 DOM/CSS 都还在）。
@@ -1901,6 +3322,16 @@ async function applyMainState(s) {
     }
   }
   lastMainState = s;
+  // 主进程把选错的日志目录纠正了（选了游戏安装根目录 -> 自动下钻到它的 Logs\）：
+  // 输入框要换成真实路径，否则用户以为软件没听他选的（用户 2026-12-02）。
+  if (s.logsPathCorrected) {
+    const to = s.logsPathCorrected.to || '';
+    state.cfg = mergeSettings(state.cfg || {}, { logsPath: to });
+    const el = $('#set-logs');
+    if (el) el.value = to;
+    updateLogsDirBadge();
+    if (to) storyToast('游戏日志目录已自动改成：' + to);
+  }
   // 识物被禁用时按 F3（用户 2026-11-26）：错误音 + 顶部横幅，别让用户对着转圈干等
   if (s.ocrDisabledAt && s.ocrDisabledAt !== lastOcrDisabledAt) {
     lastOcrDisabledAt = s.ocrDisabledAt;
@@ -1915,6 +3346,8 @@ async function applyMainState(s) {
   // 底图模式：'tiles' = 卫星图，其余 = 抽象图（用户 2026-11-24）
   view.renderMode = (s.config && s.config.mapRenderMode === 'tiles') ? 'tiles' : 'svg';
   syncRenderModeSwitch();
+  // 别的窗口（大地图 / 雷达）改过图例开关：跟着同步，别各显示一套（用户 2026-12-01）
+  syncLegendFromConfig(s.config);
   // 雷达窗口里那个「居中」按钮改的是同一份配置（api.setConfig({miniAutoCenter})）。
   // 主进程广播新 config 时，把设置页的勾同步过来 —— 否则两边永远对不上
   // （用户 2026-11-23："小地图的人居中与设置中跟随人物不同步"）。
@@ -1999,6 +3432,16 @@ async function applyMainState(s) {
   // 小地图开关快捷键
   if (s.miniHotkey !== undefined) state.miniHotkey = s.miniHotkey;
   renderMiniHotkey();
+  // 大地图快捷键：除了注册状态，还要把 **state.cfg 里的键值**一起对齐 ——
+  // 设置页打开时是按 state.cfg 回填的，只更新 state.bigMapHotkey 不够
+  // （用户 2026-12-11：「改键后再打开设置，又会变回改之前的键」）。
+  if (s.bigMapHotkey !== undefined) {
+    state.bigMapHotkey = s.bigMapHotkey;
+    if (s.bigMapHotkey && s.bigMapHotkey.accel) {
+      state.cfg = mergeSettings(state.cfg, { bigMapHotkey: s.bigMapHotkey.accel });
+    }
+  }
+  renderBigMapHotkey();
   // 自动健身宏快捷键（关闭时主进程会注销，提示行要说明"已关闭"）
   if (s.fitnessMacroHotkey !== undefined) state.fitnessMacroHotkey = s.fitnessMacroHotkey;
   if (s.config && s.config.fitnessMacroEnabled !== undefined) {
@@ -2019,6 +3462,23 @@ async function applyMainState(s) {
   }
   // 截图键改了（设置页捕获 / 手动输入）：说明文案立刻跟着换，别等下次开设置页
   renderShotKeyHints(s.config && s.config.autoShot ? s.config.autoShot.key : undefined);
+  // 主进程的日志目录 / 「自动获取」开关变了（启动探测、自动获取按钮、另一窗口改的）：
+  // 同步到设置页和本地配置快照（用户 2026-12-23）
+  if (s.config) {
+    if (s.config.autoLogsPath !== undefined) {
+      state.cfg = mergeSettings(state.cfg || {}, { autoLogsPath: s.config.autoLogsPath !== false });
+      renderLogsAutoBtn();
+    }
+    if (typeof s.config.logsPath === 'string' && s.config.logsPath !== ((state.cfg || {}).logsPath || '')) {
+      state.cfg = mergeSettings(state.cfg || {}, { logsPath: s.config.logsPath });
+      const el = $('#set-logs');
+      const dlg = $('#settings-dialog');
+      if (el && dlg && dlg.open && document.activeElement !== el) {
+        el.value = s.config.logsPath;
+        updateLogsDirBadge();
+      }
+    }
+  }
   // 刚连上（含重连、渲染层重载后重新挂上）：把当前这张图上我画过的标注补发一遍。
   // 补发必须由渲染层做 —— 它手里才是实时的标注列表：主进程那份要等 600ms 防抖才收到，
   // 正好在这窗口里进房的话，那一笔就永远传不出去（此前就是这么漏的）。
@@ -2062,7 +3522,6 @@ async function applyMainState(s) {
   // 2) 玩家位置（切图期间也能更新）
   if (s.position && s.quaternion) {
     const prev = view.player;
-    const isNewPos = !prev || Math.abs(prev.x - s.position.x) > 0.001 || Math.abs(prev.z - s.position.z) > 0.001;
     // 「新的一次定位」以主进程 positionAt 为准：每处理一张新截图都会刷新它，
     // 所以站着没动、坐标一样也算（和雷达共用同一套判定）。
     const nextPosAt = (s.positionAt != null && Number.isFinite(Number(s.positionAt))) ? Number(s.positionAt) : null;
@@ -2076,32 +3535,11 @@ async function applyMainState(s) {
     if (isNewLocationEvent && !view.drawMode) {
       view.setViewMode({ follow: true });
     }
-    // 最近撤离点指引（迷路核心）
-    const near = view.highlightNearestExtract(s.position.x, s.position.z);
-    $('#st-exfil').textContent = near ? `最近撤离: ${near.label} · ${Math.round(near.meters)}米` : '最近撤离: -';
-    if (isNewPos && autoZoom && !view.userZoomed) {
-      // 定位自动缩放：以玩家为中心显示约 130m 跨度
-      // 用户手动调过这张图的倍率（或这张图有记录）时让路 —— 否则每次定位都覆盖他的设定，
-      // 表现就是"调好的倍率一走动就没了，重启也没恢复"。
-      const proj = view.getProjection();
-      if (proj) {
-        const p = proj.project(s.position.x, s.position.z);
-        const probe = proj.project(s.position.x + 65, s.position.z);
-        const probeZ = proj.project(s.position.x, s.position.z + 65);
-        const perMeterX = Math.hypot(probe.x - p.x, probe.y - p.y) / 65;
-        const perMeterZ = Math.hypot(probeZ.x - p.x, probeZ.y - p.y) / 65 || perMeterX;
-        const perMeter = Math.max(perMeterX, perMeterZ);
-        const w = $('#map-root').getBoundingClientRect().width || 1200;
-        if (perMeter > 0.0001) {
-          view.view.scale = Math.min(60, Math.max(0.01, (w / 130) / perMeter));
-          view.setViewport({ ...view.getViewport() });
-        }
-      }
-    }
+    // 最近撤离点指引（迷路核心）：仍在地图上高亮，状态栏那行已按用户要求移除
+    view.highlightNearestExtract(s.position.x, s.position.z);
   } else if (view.player) {
     // 新一局（进图日志清空了位置）：抹掉上一局的玩家点与轨迹，撤离指引也复位
     view.clearPlayer();
-    $('#st-exfil').textContent = '最近撤离: -';
     lastPosAt = null; // 下一张截图是新一轮的「第一次定位」
   }
 
@@ -2133,7 +3571,17 @@ async function applyMainState(s) {
   }
   if (s.gameModeSource !== undefined) state.gameModeSource = s.gameModeSource;
   if (s.gameModeDetail !== undefined) state.gameModeDetail = s.gameModeDetail;
-  if (s.questReset) resetQuestProgress(s.questReset);
+  // 同一个「清空任务进度」只处理一次（用户 2026-12-01：提示不消失）。
+  // 主进程那边已经把它改成一次性字段了，这里再按 mode@时间戳 去重兜底 ——
+  // 被重放的话每来一次推送就清一遍进度、弹一遍提示，界面看着像卡住了。
+  if (s.questReset) {
+    const r = s.questReset;
+    const key = `${normMode(r.mode)}@${Number(r.at) || 0}`;
+    if (!quest.resetSeen.has(key)) {
+      quest.resetSeen.add(key);
+      resetQuestProgress(r);
+    }
+  }
   if (s.questLogProgress !== undefined) applyQuestLogProgress(s.questLogProgress);
   if (modeEl) {
     const mode = s.gameMode || 'pve';
@@ -2152,12 +3600,47 @@ async function applyMainState(s) {
   const lw = s.logWatcherStatus, sw = s.shotWatcherStatus;
   const logEl = $('#st-log'), shotEl = $('#st-shot');
   if (lw) {
-    logEl.textContent = `日志: ${lw.state === 'watching' ? (lw.session || '监听中') : lw.state}`;
+    // no-session 直接摆英文状态码等于没说：用户看到「日志: no-session」只会更懵。
+    // 还要分清"目录是空的"和"目录里没找到日志文件"（用户 2026-12-17）——
+    // 这是"自动截图/自动切图全都不动"的根因，必须说人话（用户 2026-12-02）。
+    const rootHint = '日志目录要选到 ...\\Escape from Tarkov\\Logs 这一层。';
+    const why = lw.reason === 'empty' ? '目录是空的（没有日志文件）'
+      : lw.reason === 'no-logs' ? '没找到日志文件（目录选错？）'
+        : lw.reason === 'unset' ? '未设置日志目录'
+          : '日志目录不存在（目录选错？）';
+    const txt = lw.state === 'watching' ? (lw.session || '监听中')
+      : lw.state === 'no-session' ? why
+        : lw.state === 'error' ? '打开日志失败（见设置页）'
+          : lw.state;
+    logEl.textContent = `日志: ${txt}`;
     logEl.className = lw.state === 'watching' ? 'ok' : 'bad';
+    logEl.title = lw.state === 'no-session'
+      ? (lw.reason === 'empty'
+        ? '这个日志目录是空的：自动截图 / 自动切图 / 进图提示都不会工作。' + rootHint
+        : lw.reason === 'no-logs'
+          ? '这个目录里没有找到 log_日期_时间_版本 会话目录或 application_*.log 日志文件：自动截图 / 自动切图 / 进图提示都不会工作。' + rootHint
+          : '这个日志目录不存在或还没设置：自动截图 / 自动切图 / 进图提示都不会工作。' + rootHint)
+      : (lw.state === 'error' ? (lw.message || '') : (lw.root || ''));
   }
   if (sw) {
-    shotEl.textContent = `截图: ${sw.state === 'watching' ? '监听中' : sw.state}`;
-    shotEl.className = sw.state === 'watching' ? 'ok' : 'err';
+    const ready = sw.state === 'watching' || sw.state === 'polling';
+    if (ready) {
+      const t = Number(sw.lastShotAt) || 0;
+      if (t > 0) {
+        const d = new Date(t);
+        const hh = String(d.getHours()).padStart(2, '0');
+        const mm = String(d.getMinutes()).padStart(2, '0');
+        shotEl.textContent = `截图: ${hh}:${mm}`;
+        shotEl.title = `最近一次截图：${d.toLocaleString()}（监听已就绪）`;
+      } else {
+        shotEl.textContent = '截图: 可用（无输入）';
+        shotEl.title = '截图监听已就绪，还没有收到截图';
+      }
+    } else {
+      shotEl.textContent = `截图: ${sw.state}`;
+      shotEl.title = sw.error || '';
+    }
+    shotEl.className = ready ? 'ok' : 'err';
   }
 
   // 5) 小地图雷达真实状态（进程侧的健康检查结果），避免"按钮显示开着但其实窗口已经没了"
@@ -2210,12 +3693,38 @@ function loadMapsDump() {
   return mapsDumpPromise;
 }
 
-async function loadMapDetail(entry, mapKey) {
+/**
+ * 上一次「这张图加载失败」的记录（id + 时间）。
+ *
+ * 为什么需要：`loadMapDetail` 返回 null 时 `state.detail` 不会更新，于是下一条状态广播
+ * 又判"图变了"、又加载一遍 —— 而每次 `setMap()` 都会把视口重置成这张图记住的倍率。
+ * 用户看到的就是「地图放大又强制缩小」，而且一直重试还会拖慢整个界面
+ * （用户 2026-12-12 报的那位：放大被缩回 + 选地图点不动，两个症状同一个来源）。
+ * 失败后冷却 3 秒，别把每条 200ms 的广播都变成一次完整重载。
+ */
+let mapLoadFail = { id: '', at: 0 };
+const MAP_LOAD_RETRY_MS = 3000;
+
+async function loadMapDetail(entry, mapKey, opts = {}) {
+  const failKey = (entry && entry.id) || mapKey || '';
+  // keepView（卫星图↔抽象图）不受冷却影响：那是用户主动点的，必须立刻响应
+  if (!opts.keepView && failKey && mapLoadFail.id === failKey
+      && Date.now() - mapLoadFail.at < MAP_LOAD_RETRY_MS) {
+    return null;
+  }
   try {
     const json = await loadMapsDump();
     const detail = json.maps.map((m) => m.detail).find((d) => d.id === entry?.id)
       || json.maps.map((m) => m.detail).find((d) => d.key === mapKey);
-    if (!detail) { $('#empty-hint').classList.add('show'); return null; }
+    if (!detail) {
+      $('#empty-hint').classList.add('show');
+      mapLoadFail = { id: failKey, at: Date.now() };
+      try {
+        api.logToApp(`[主地图] 地图加载失败：找不到这张地图（编号 ${entry?.id || '未知'}，键 ${mapKey || '未知'}，`
+          + `地图库共 ${json.maps.length} 张）`);
+      } catch {}
+      return null;
+    }
     let svgText = null;
     if (detail.svgPath) {
       const file = detail.svgPath.split('/').pop();
@@ -2223,7 +3732,10 @@ async function loadMapDetail(entry, mapKey) {
     }
     // 没有 SVG 的图（实验室/迷宫/破冰船）用本地瓦片当底图；有没有下过由主进程扫盘告诉我们
     const meta = entry || state.maps.find((m) => m.key === detail.key) || null;
-    await view.setMap(detail, svgText, { tileDirs: meta?.tiles || null });
+    // keepView：卫星图 ↔ 抽象图是同图换底图，保留当前缩放与平移（用户 2026-12-09）
+    await view.setMap(detail, svgText, { tileDirs: meta?.tiles || null, keepView: !!opts.keepView });
+    // 换图后滑块要跟着换成这张图记住的角度（否则看着像"角度没记住"，2026-12-14）
+    try { syncAnnoRot(); } catch {}
     // 地图真画出来了：撤掉"正在加载…"兜底（用户 2026-11-25 的黑屏保护）
     const bootHint = document.getElementById('boot-hint');
     if (bootHint) bootHint.classList.add('hidden');
@@ -2243,16 +3755,18 @@ async function loadMapDetail(entry, mapKey) {
     view.clearStoryPin();
     // 换图后上一次手动选的层未必存在（海关的 3 层到灯塔就没有）—— 没有就回"自动"
     if (view.floor !== 'auto' && !(view.floors || []).some((l) => l.key === view.floor)) view.setFloor('auto');
-    // 赛季文件刷点按当前地图 id 注入（无刷点的地图自动为空）
-    view.setSeasonDocuments(state.season, detail.id);
     // 手动标注也按地图分开注入（换图不会串味）
     const annos = anno.store[detail.id] || [];
     view.setAnnotations(annos);
     // 房间同步的基准 = 这张图"当前已有的"标注：之后新增/删除都是相对它算 diff
     anno.sent = { mapId: detail.id, byId: new Map(annos.filter((s) => s && s.id).map((s) => [s.id, s])) };
+    // 这张图加载成功了：清掉失败冷却，以后切回它不用等
+    mapLoadFail = { id: '', at: 0 };
     return detail;
   } catch (e) {
     console.error('loadMapDetail failed', e);
+    mapLoadFail = { id: failKey, at: Date.now() };
+    try { api.logToApp(`[主地图] 地图加载出错：${(e && e.message) || e}`); } catch {}
     return null;
   }
 }
@@ -2284,7 +3798,9 @@ function renderFloorPicker() {
     sel.disabled = false;
     sel.innerHTML =
       '<option value="auto">自动（按你所在高度）</option>' +
-      layers.map((l) => `<option value="${escapeHtml(l.key)}" title="${escapeHtml(l.title || l.name)}">${escapeHtml(floorLabel(l.name))}</option>`).join('');
+      layers.map((l) => `<option value="${escapeHtml(l.key)}" title="${escapeHtml(l.title || l.name)}">${escapeHtml(floorLabel(l.name))}</option>`).join('') +
+      // 最底下这行是提示不是选项：disabled，选不中，只是告诉用户还有 Alt+滚轮 这条路
+      '<option value="__hint__" disabled>Alt + 滚轮 快速切换楼层</option>';
     syncFloorPicker();
   }
   // 卫星图只有一层、但抽象图其实有多层（立交桥/海岸线：瓦片源只做了地面层）：
@@ -2318,6 +3834,8 @@ function renderBigmapHead() {
 
   const detail = state.detail || view.detail;
   nameEl.textContent = (detail && detail.name) || '';
+  // 楼层按钮也能用 Alt+滚轮切（2026-12-11）：鼠标悬停时给个提示，省得只有看文档才知道
+  floorsEl.title = 'Alt + 滚轮 也能切层（往上滚 = 上一层）';
 
   const layers = view.floors || [];
   if (layers.length <= 1) {
@@ -2384,10 +3902,20 @@ function pickFloor(value) {
 // ---------------------------------------------------------------------------
 function showInfoCard(m, preInfo) {
   const card = $('#info-card');
-  // 上一张卡画的钥匙连线 / 闸连线先撤掉：这次点的可能不是它们
-  // （fillKeyAcq 会自己再设一遍钥匙连线，闸连线在下面按 m.switchTo 设）
-  view.clearKeyLink();
+  // 上一张卡画的闸连线先撤掉：这次点的可能不是它（闸连线在下面按 m.switchTo 设）
   view.clearSwitchLink();
+  // 点到某个图标 → 自动切到它所在的楼层（用户 2026-12-09：「点击某个图标，就转换到该图标的楼层」）。
+  // 线索优先级在 view.floorKeyForMarker 里：m.layer → m.floor → m.y 按层高反查。
+  // BOSS 刷新范围（2026-12-08「点击boss区域，应该自动跳转到对应层数」）走同一套。
+  // 已经是那一层就不动（尤其 floor==='auto' 且自动算出来正好是这层时，别把"自动"改成手选）。
+  const markerFloor = view.floorKeyForMarker(m);
+  if (markerFloor && view.resolvedFloorKey() !== markerFloor) pickFloor(markerFloor);
+  // BOSS 刷新范围是"面"：可能跨好几层（破冰船一片范围对应几张瓦片），
+  // 只按点判不出来，交给 floorKeyForArea 用 areaLayerNames 反查 layer/楼层。
+  if (!markerFloor && isBossAreaGroup(m.group)) {
+    const areaFloor = view.floorKeyForArea(m);
+    if (areaFloor) pickFloor(areaFloor);
+  }
   // 撤离点 → 闸 的黄色虚线（用户 2026-11-16："点击需要拉闸的撤离点图标时……
   // 将撤离点和闸之间加一个连线，黄色的虚线就行"）。只有人工表里登记过的撤离点
   // 才带 switchTo，其余标记这里是空操作。跨图不画（表本身就是按图分的）。
@@ -2405,18 +3933,56 @@ function showInfoCard(m, preInfo) {
   const pos = view.player;
   const dist = pos ? Math.hypot(m.x - pos.x, m.z - pos.z) : null;
   let extra = '';
-  if (m.seasonType) {
-    const shot = m.seasonImageLocal
-      ? `<div class="ref-shot-wrap">
-           <img class="ref-shot" id="ref-shot" src="app://data/${m.seasonImageLocal}" alt="位置参考截图">
-           <div class="ref-shot-hint">位置参考截图 · 点击可放大查看（滚轮缩放/拖动平移）</div>
-         </div>`
-      : '';
+  // 可收集玩偶刷新点：列出这个点战利品池里可能出现的玩偶 + 游戏物品图标。
+  // 这是概率刷新，不是必出 —— 文案要说清楚，别让人白跑一趟。
+  if (m.doll) {
+    const d = m.doll;
+    const items = d.items || [];
+    const icons = items.filter((it) => it.id).map((it) =>
+      `<figure title="${escapeHtml(it.name)}"><img src="app://data/item-icons/${encodeURIComponent(it.id)}-icon.webp" alt="${escapeHtml(it.name)}" loading="lazy"><figcaption>${escapeHtml(it.name)}</figcaption></figure>`).join('');
+    // 站点实拍图（2026-12-10）：eftarkov 每个玩偶刷新点都带一张 infoImg 实拍，
+    // 由 fetch-doll-spawns.js 下载到 data/doll-spawn-images/。和物品图标分两排，别混在一起。
+    const shots = (d.images || []).map((f, i) =>
+      `<figure><img src="app://data/doll-spawn-images/${encodeURIComponent(f)}" alt="${escapeHtml(d.desc || '玩偶刷新点')} 实拍 ${i + 1}" loading="lazy"><figcaption>刷新点实拍 ${i + 1}</figcaption></figure>`).join('');
     extra = `
-      <div class="row"><b>赛季文件</b> · ${escapeHtml(m.seasonType.name)}</div>
-      <div class="row">位置编号: ${escapeHtml(String(m.uuid || '').slice(0, 8) || '-')}</div>
-      ${m.seasonType.description ? `<div class="row desc">${escapeHtml(m.seasonType.description).replace(/\n/g, '<br>')}</div>` : ''}
-      ${shot}`;
+      <div class="row"><b>玩偶刷新点</b> · 可能出现 ${items.length} 种玩偶</div>
+      <div class="row desc">${escapeHtml(d.desc || '散落物资点 · 概率刷新，不保证每局都在')}</div>
+      ${icons ? `<div class="key-shots key-shots--icons">${icons}</div>` : ''}
+      ${shots ? `<div class="key-shots">${shots}</div>` : ''}`;
+  } else if (m.loose) {
+    // 散落物资（用户 2026-12-09：「点击某位置散落物资可显示刷新物品」）：
+    // 这一格战利品池里的物品**全列出来**，不截断 —— 一个点能刷 40 多种也照列，
+    // 卡片本身 overflow-y: auto 会滚（用户 2026-12-09：别报个数敷衍，全部列出）。
+    // 同样强调概率刷新，别让人以为必出。
+    const items = (m.loose.items || []).filter((it) => it && it.id);
+    const icons = items.map((it) =>
+      `<figure title="${escapeHtml(it.name)}${it.cat ? ` · ${escapeHtml(it.cat)}` : ''}"><img src="app://data/item-icons/${encodeURIComponent(it.id)}-icon.webp" alt="${escapeHtml(it.name)}" loading="lazy"><figcaption>${escapeHtml(it.name)}</figcaption></figure>`).join('');
+    const catList = [...new Set(items.map((it) => it.cat).filter(Boolean))].join('、');
+    extra = `
+      <div class="row"><b>散落物资</b> · 这里可能刷 ${items.length} 种物品${catList ? `（${escapeHtml(catList)}）` : ''}</div>
+      <div class="row desc">杂项/配件类散落点 · 概率刷新，不保证每局都在</div>
+      ${icons ? `<div class="key-shots key-shots--icons">${icons}</div>` : ''}`;
+  } else if (m.spawn) {
+    // 钥匙「100% 刷新点」（用户 2026-12-09）：数据来自 eftarkov「钥匙刷新点」分类，
+    // 描述原文写着"三个刷点，每一局百分百刷新在其中一个地方"，所以这里是必刷（不是概率），
+    // 但具体落在哪个点看局。实拍图直接进卡片（用户：「把图片记得加进信息窗口去哦」）。
+    const sp = m.spawn;
+    const floorZh = (f) => {
+      const s = String(f == null ? '' : f).trim();
+      const under = s.match(/^-(\d+)$/);
+      if (under) return `地下${under[1]}层`;
+      return /^\d+$/.test(s) ? `${s}层` : s;
+    };
+    const imgs = (sp.images || []).map((f, i) =>
+      `<figure><img src="app://data/key-spawn-images/${encodeURIComponent(f)}" alt="${escapeHtml(sp.title || '刷新点')} 实拍 ${i + 1}" loading="lazy"><figcaption>刷新点实拍 ${i + 1}</figcaption></figure>`).join('');
+    extra = `
+      <div class="row"><b>钥匙刷新点</b> · ${escapeHtml(sp.key || sp.title || '')}</div>
+      <div class="row desc">${escapeHtml(sp.desc || '每局必刷，具体落在哪个点看这一局')}</div>
+      ${(sp.floorLayer || sp.floor)
+        // 破冰船那种「层号对不上底图」的图，优先显示英文层名对应的中文（医务室/健身房/舰桥）
+        ? `<div class="row">楼层: ${escapeHtml(sp.floorLayer ? floorLabel(sp.floorLayer) : floorZh(sp.floor))}</div>`
+        : ''}
+      ${imgs ? `<div class="key-shots">${imgs}</div>` : ''}`;
   }
   card.innerHTML = `
     <button class="close" id="info-close">×</button>
@@ -2426,6 +3992,10 @@ function showInfoCard(m, preInfo) {
       ${m.isRandomExtract ? '<span class="tag-random" title="不保证每局都能用">随机</span>' : ''}
       ${escapeHtml(m.condition || '不保证每局可用（随机撤离点）')}</div>` : ''}
     ${m.floorText ? `<div class="row">楼层: ${escapeHtml(m.floorText)}${m.offFloor ? '<span class="muted"> · 不在当前楼层</span>' : ''}</div>` : ''}
+    ${(m.coKeys && m.coKeys.length > 1)
+      ? `<div class="row"><b>同位置共 ${m.coKeys.length} 把钥匙</b>：`
+        + escapeHtml(m.coKeys.map((k) => k.name).join('、')) + '</div>'
+      : ''}
     <div class="row">坐标: ${m.x.toFixed(1)}, ${m.y ? m.y.toFixed(1) : '-'}, ${m.z.toFixed(1)}</div>
     ${dist != null ? `<div class="row">距你: ${dist.toFixed(0)} 米</div>` : ''}
     ${extra}
@@ -2434,15 +4004,10 @@ function showInfoCard(m, preInfo) {
   card.classList.remove('hidden');
   card.querySelector('#info-close').addEventListener('click', () => {
     card.classList.add('hidden');
-    view.clearKeyLink();
   });
   // 钥匙锁：异步补「怎么获得 / 本图哪儿能捡到」（用户要求点钥匙图标就能看到获取位置）
   // preInfo：「切到下一处用途」时卡片是重画的，keyInfo 结果直接带过来，免得闪一下"正在查…"
   if (m.keyId) fillKeyAcq(card, m, preInfo);
-  const shotEl = card.querySelector('#ref-shot');
-  if (shotEl) {
-    shotEl.addEventListener('click', () => openShotViewer(m.seasonImageLocal, `${m.seasonType?.name || '赛季文件'} · ${m.x.toFixed(1)}, ${m.y.toFixed(1)}, ${m.z.toFixed(1)}`));
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -2472,7 +4037,17 @@ async function fillKeyAcq(card, m, preInfo) {
   }
   // 用户已经点了别的标记：结果丢掉，否则会出现"名字是 A、获取方式是 B"的错位
   if (!box.isConnected || card.dataset.keyToken !== token) return;
-  box.innerHTML = keyAcqHtml(info, m);
+  // **渲染炸了也必须给个结果**（用户 2026-12-02："一直显示正在查这把钥匙的获取方式…"）：
+  // 这个函数是 async 且调用处没有 await，里面抛异常就变成 unhandledrejection，
+  // 占位文案会永远留在卡片上 —— 看着像卡死，而且一点线索都没有。宁可写清"渲染失败"。
+  let html = '';
+  try {
+    html = keyAcqHtml(info, m);
+  } catch (e) {
+    console.error('[key-acq] 渲染失败', e);
+    html = '<div class="row muted">获取方式渲染失败：' + escapeHtml((e && e.message) || String(e)) + '</div>';
+  }
+  box.innerHTML = html;
   // 标题兜底：锁标记的 label 来自 maps-dump 的 `key.name`，而上游**有时直接给 id**
   // （实测灯塔 328.6, 6.0, 487.2 那扇门，key.name 就是 `6a8d581fe74010bf70069d83`）。
   // keyInfo 拿到 economy 的真名后，把标题里的纯 id 换掉 —— 否则卡片顶上就是一串十六进制。
@@ -2513,8 +4088,6 @@ async function fillKeyAcq(card, m, preInfo) {
       jumpToUsage(list, next, info, m);
     });
   }
-  // 同图内有刷新点 -> 从这扇门拉一条虚线到每个点（用户要求："画一条线连接钥匙与刷新地点"）
-  view.setKeyLink(keyLinkFor(info, m));
 }
 
 // ---------------------------------------------------------------------------
@@ -2607,24 +4180,6 @@ function applyPendingKeyCard() {
 }
 
 /**
- * 「这扇门 -> 本图刷新点」的连线数据；没有同图刷新点就返回 null（不画）。
- * 只连**当前这张图**的点：跨图连过去会是一条穿出地图边界的线，纯干扰。
- */
-function keyLinkFor(info, m) {
-  if (!info || !m) return null;
-  if (!Number.isFinite(m.x) || !Number.isFinite(m.z)) return null;
-  const curId = state.detail && state.detail.id;
-  if (!curId) return null;
-  const g = (Array.isArray(info.spawns) ? info.spawns : []).find((x) => x.mapId === curId);
-  if (!g || !Array.isArray(g.points) || !g.points.length) return null;
-  const to = g.points
-    .filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.z))
-    .slice(0, 8)
-    .map((p) => ({ x: p.x, z: p.z }));
-  return to.length ? { from: { x: m.x, z: m.z }, to } : null;
-}
-
-/**
  * 「在资料库中打开」按钮（落到钥匙页、选中这把，并把名字填进搜索框）。
  *
  * 用户原话（2026-11-11）："「在资料库中打开」同理" —— 和 OCR 浮窗的「搜」一个行为：
@@ -2651,58 +4206,34 @@ function keyAcqHtml(info, m) {
   }
 
   let html = lib + '<div class="key-acq-title">获取方式</div>';
-  // 用户 2026-11-15 定的口径：商人 / 跳蚤市场 / 固定位置刷新，**有才写**；
-  // 三个都没有就一句「随机刷出」——不再写"商人不出售，也没有交换配方"这种绕弯的话。
+  // 用户 2026-12-02 定的口径：**获取方式只有这一节**，里面依次是
+  // 商人 / 跳蚤市场 / 交换 / Wiki 的刷新位置 + 截图。
+  // 「固定位置刷新」（eftarkov / lootLoose 的坐标点位）整节去掉 ——
+  // 用户："数据只参考 escapefromtarkov.fandom.com/wiki/"。
   if (rows.length) html += rows.map((r) => `<div class="row">${r}</div>`).join('');
 
-  // ---- 地图内刷新点 ----
-  // **有数据才画这一节**。上游没有点位的钥匙，以前这里会写"它是在容器里随机刷出来的"、
-  // 报一堆本图夹克/抽屉/旅行包的数量、再给一颗「在地图上标出这些容器」的按钮。
-  // 用户原话（2026-11-11）："这个容器内摸出来太蠢了，打开图例的功能也很蠢，去了"。
-  // 确实全是废话 —— 数一遍本图有几个夹克，不等于告诉你这把钥匙在哪。删干净。
-  const groups = Array.isArray(info.spawns) ? info.spawns : [];
-  const curId = state.detail && state.detail.id;
-  const cur = groups.find((g) => g.mapId === curId) || null;
-  const others = groups.filter((g) => !cur || g.mapId !== cur.mapId);
-  if (groups.length) {
-    html += '<div class="key-acq-title">固定位置刷新</div>';
-    if (cur) {
-      // 离你最近的那个点高亮（人已经在图里时，第一眼想知道的是"最近的在哪儿"）
-      const me = view.player;
-      let nearest = null;
-      if (me) {
-        let best = Infinity;
-        for (const p of cur.points) {
-          const d = Math.hypot(p.x - me.x, p.z - me.z);
-          if (d < best) { best = d; nearest = p; }
-        }
-      }
-      html += `<div class="row">本图 ${cur.count} 处（点一下把地图对准那个位置）</div><div class="key-spots">`;
-      html += cur.points.slice(0, 6).map((p) => spotBtn(p, cur.mapId, p === nearest)).join('');
-      html += '</div>';
-      if (cur.count > 6) html += `<div class="row muted">还有 ${cur.count - 6} 处，见资料库「钥匙」页</div>`;
-    } else {
-      html += '<div class="row muted">本图没有收录它的散落刷新点。</div>';
-    }
-    if (others.length) {
-      html += '<div class="row">其他图: ' + others.slice(0, 4).map((g) => {
-        const p = g.points[0] || {};
-        return `<button type="button" class="key-spot other" data-spot-map="${escapeHtml(g.mapId)}" data-spot-x="${fmtNum(p.x)}" data-spot-z="${fmtNum(p.z)}" title="切到那张图并对准刷新点">${escapeHtml(g.mapName)} ×${g.count}</button>`;
-      }).join('') + (others.length > 4 ? ` 等 ${others.length} 张` : '') + '</div>';
-    }
-  } else if (!rows.length && !(info.acquire && info.acquire.note)) {
-    // 商人 / 跳蚤 / 固定位置刷新**三个都没有** -> 一句「随机刷出」（用户 2026-11-15 定的口径）。
-    // 泛刷点（街区那 5 处高价值堆）不算固定点位，但"去哪摸"比空着有用，所以写在后面。
-    html += '<div class="row muted">' + escapeHtml(chanceSpotsText(info.chanceSpots)) + '</div>';
+  // Fandom Wiki 的刷点描述 + 实拍截图：这是**唯一**的刷新位置来源。
+  // 用户 2026-12-02 的口径（见 renderer/common/key-spawns.js）：只在 Boss / 邪教徒身上
+  // 刷新的不写地图、放最前面；同一张图的多个刷点共用一个编号。
+  // 信息窗窄，地图和每图条目都收着显示，超出的引到资料库。
+  const fdk = info.fandom;
+  const hasWiki = !!(fdk && ((Array.isArray(fdk.bossSpawns) && fdk.bossSpawns.length)
+    || (Array.isArray(fdk.spawns) && fdk.spawns.length)));
+  if (hasWiki) {
+    html += keySpawnsHtml(fdk, { maxMaps: 4, maxItemsPerMap: 3 });
   }
-  // 上游给不出「从哪拿」的钥匙：用人工补的那句（src/key-usage.js 的 KEY_ACQUIRE_NOTES），
-  // 比如 Primorsky 46-48号天桥钥匙 = 「固定刷新在吧台桌上」。
-  if (info.acquire && info.acquire.note) {
-    html += '<div class="row">' + escapeHtml(info.acquire.note) + '</div>';
+  if (!rows.length && !hasWiki) {
+    // 商人 / 跳蚤 / 交换都没有，Wiki 也没写刷新位置 —— 明说，别拿旧数据糊弄
+    html += '<div class="row muted">Wiki 未收录这把钥匙的刷新位置。</div>';
   }
-  // 人工补的固定刷新点（KEY_ACQUIRE_SPOTS）：直接给可点的定位按钮，点了切图并对准
-  if (info.acquire && info.acquire.spots && info.acquire.spots.length) {
-    html += '<div class="row">获取点位: ' + info.acquire.spots.map((sp, i) => spotBtn(sp, sp.mapId, i === 0)).join(' ') + '</div>';
+  if (fdk && Array.isArray(fdk.screenshots) && fdk.screenshots.length) {
+    html += '<div class="key-shots">';
+    for (const s of fdk.screenshots.slice(0, 8)) {
+      const cap = s.caption || s.name || '';
+      html += `<figure><img loading="lazy" alt="${escapeHtml(cap)}" src="${escapeHtml(s.src)}" />`
+        + `<figcaption>${escapeHtml(cap)}</figcaption></figure>`;
+    }
+    html += '</div>';
   }
 
   // ---- 用途（多门 / 多图时给个箭头，一处一处跳过去）----
@@ -2714,6 +4245,11 @@ function keyAcqHtml(info, m) {
   const usageUse = Array.isArray(info.usage) ? info.usage : [];
   const totalUse = usageUse.length;
   if (totalUse > 1) {
+    // **必须在这里自己取一次**（用户 2026-12-02："信息窗口一直显示正在查这把钥匙的获取方式…"）。
+    // 原来直接用 `curId`，但 `curId` 只是 `jumpToUsage()` 里的局部变量 —— 这个函数作用域里
+    // 根本没有它。单用途的钥匙走不到这一支（`totalUse > 1` 才进来），所以只有多门钥匙会炸：
+    // ReferenceError 抛在 async 的 fillKeyAcq 里 → 变成 unhandledrejection → 占位文案永远留在那儿。
+    const curId = (state.detail && state.detail.id) || null;
     const here = groupsUse.find((g) => g.mapId === curId);
     const useIdx = currentUseIndex(usageUse, curId, m);
     // 用户 2026-11-15："「使用位置」四字应该和「获取方式」一样加粗变色然后提行" ——
@@ -2726,14 +4262,6 @@ function keyAcqHtml(info, m) {
       `<div class="row muted key-use-now">第 ${useIdx + 1}/${totalUse} 处 · ${escapeHtml(useWhereText(usageUse[useIdx], curId))}</div>`;
   }
   return html;
-}
-
-/** 一个刷新点按钮（坐标藏在 data 里，点一下定位） */
-function spotBtn(p, mapId, isFirst) {
-  const me = view.player;
-  const d = me && Number.isFinite(p.x) && Number.isFinite(p.z) ? Math.hypot(p.x - me.x, p.z - me.z) : null;
-  const label = d != null ? `${Math.round(d)} 米` : `${fmtNum(p.x)}, ${fmtNum(p.z)}`;
-  return `<button type="button" class="key-spot here${isFirst ? ' near' : ''}" data-spot-map="${escapeHtml(mapId || '')}" data-spot-x="${fmtNum(p.x)}" data-spot-z="${fmtNum(p.z)}" title="对准这个刷新点">${escapeHtml(label)}</button>`;
 }
 
 /** 坐标：保留 1 位小数（别把 12.300000000000001 写进属性里） */
@@ -2761,13 +4289,20 @@ function questItemName(id) {
 /** 点地图上的任务点 -> 详情卡 */
 function showQuestCard(item, zone) {
   const card = $('#info-card');
-  view.clearKeyLink(); // 同一张卡被任务详情顶掉了，钥匙连线跟着撤
   const task = quest.dump && quest.dump.tasks.find((t) => t.id === item.id);
   if (!task) return;
   const trader = quest.tradersById.get(task.trader);
   // zone/spot 都是 dump 里的同一个对象，用引用相等找回它属于哪个目标
   const obj = (task.objectives || []).find((o) => [...(o.zones || []), ...(o.spots || [])].includes(zone)) || (task.objectives || [])[0] || null;
   const isSpot = Boolean(obj && (obj.spots || []).includes(zone));
+
+  // 点任务区域/刷新点 → 切到它所在的楼层（用户 2026-12-10：「点击任务区域，也应该换到对应的楼层」）。
+  // 任务数据没有楼层字段，靠 view.floorKeyForZone 用 z.y 落在哪层、认不出再按 top/bottom
+  // 与各层高度区间的重叠量兜底；已经是那一层就不动（别把「自动」改成手选）。
+  if (zone) {
+    const zoneFloor = view.floorKeyForZone(zone);
+    if (zoneFloor && view.resolvedFloorKey() !== zoneFloor) pickFloor(zoneFloor);
+  }
 
   const rows = [];
   // 商人等级：灯塔商人这类没有等级（level = 0）的不写「Lv0」—— 0 级不是"0 级解锁"，是"没有等级"
@@ -2897,14 +4432,23 @@ function bindShotViewer() {
 
 function groupLabel(group) {
   const map = {
-    extract_pmc: 'PMC撤离点', extract_scav: 'Scav撤离点', extract_shared: 'PMC·Scav共享',
+    // 撤离点 2026-12-10 定稿只有三类：Scav / PMC / 合作（必须 PMC 和 Scav 同时在场）。
+    // 那 19 条「双方各自都能走」的点不单独成行，挂在 PMC 组、同时归 Scav 组管
+    extract_pmc: 'PMC撤离点', extract_scav: 'Scav撤离点',
+    extract_shared: '合作撤离点',
     transit: '马拉松转移点', boss: 'Boss', spawn: '出生点',
     spawn_pmc: 'PMC 出生点', spawn_scav: 'Scav 出生点', spawn_all: '共用出生点', lock: '钥匙锁',
     switch: '开关', hazard: '危险', weapon: '固定武器', loose: '散落物资',
+    'eftarkov:key': '钥匙',
+    'manual:key': '钥匙获取点', keyspawn: '钥匙刷新点',
     btrStop: 'BTR站点', label: '地名',
   };
-  if (group && group.startsWith('loot:')) return '物资箱';
-  if (group && group.startsWith('season:')) return '赛季文件刷点';
+  if (group && group.startsWith('manual:key')) return '钥匙获取点';
+  if (group && group.startsWith('eftarkov:')) return '标记';
+  if (group && group.startsWith('loot:')) return '物资';
+  // 散落物资（用户 2026-12-09）：标记的 group 统一是 'loose'，
+  // 但老版本会把图例里那几行写成 'loose:high' 之类的键 —— 一律当成「散落物资」。
+  if (group && group.startsWith('loose:')) return '散落物资';
   return map[group] || group;
 }
 
@@ -2980,16 +4524,16 @@ function showGoonAlert(a) {
       const mine = !a.mapKey
         ? '当前地图不在三狗刷新范围内。'
         : (a.hit
-          ? `当前地图「${label}」有命中：最近 3 条本地上报 ${a.localCount} 次，线上 2 小时内 ${a.onlineCount} 次。`
+          ? `当前地图「${label}」有命中：最近 3 条本地上报 ${a.localCount} 次，线上 1 小时内 ${a.onlineCount} 次。`
           : `当前地图「${label}」最近没有上报。`);
       sub.textContent = mine + (when ? `数据更新于 ${when}。` : '');
     } else {
-      // 两条规则分开说（用户 2026-11-22）：本地看最近 3 条、线上看 2 小时内
+      // 两条规则分开说（用户 2026-12-21）：本地看最近 3 条本地上报、线上看 1 小时内
       const n3 = (a.recent || []).length;
       const why = a.reason === 'online'
-        ? `追踪网站 2 小时内收到 ${a.onlineCount} 次这张图的线上上报`
+        ? `追踪网站 1 小时内收到 ${a.onlineCount} 次这张图的线上上报`
         : a.reason === 'both'
-          ? `最近 ${n3} 次本地上报里有 ${a.localCount} 次，线上 2 小时内还有 ${a.onlineCount} 次`
+          ? `最近 ${n3} 次本地上报里有 ${a.localCount} 次，线上 1 小时内还有 ${a.onlineCount} 次`
           : `追踪网站最近 ${n3} 次本地上报里有 ${a.localCount} 次是这张图`;
       sub.textContent = `你在「${label}」开始匹配 —— ${why}。`;
     }
@@ -3093,12 +4637,17 @@ $('#goon-alert-never')?.addEventListener('click', () => {
 
 // 大地图：Esc 关窗（用户 2026-11-23）
 if (BIGMAP) {
-  // Esc / Tab / F7 都能关（用户 2026-11-23）。
-  // Tab 要 preventDefault，否则焦点会在面板里跳来跳去；F7 是全局快捷键，
-  // 这里再兜一层，免得"窗口有焦点时全局键被吞掉"导致关不掉。
+  $('#bigmap-close-bar')?.addEventListener('click', () => {
+    try { api.bigmapClose(); } catch {}
+  });
+  // Esc / Tab 都能关（用户 2026-11-23）。
+  // **快捷键不在这里判**（用户 2026-12-07）：大地图键从 F7 改回 M 之后，M 是打字键，
+  // 写死在这里会让地图里任何输入框按 M 都把窗口关掉。主进程那边已经用 uiohook
+  // 监听同一次按键（窗口有焦点时鼠标必然没锁，走"大地图已打开 → 允许关闭"分支），
+  // 一条路就够了。
   window.addEventListener('keydown', (e) => {
     const k = e.key;
-    if (k === 'Escape' || k === 'Tab' || k === 'F7') {
+    if (k === 'Escape' || k === 'Tab') {
       e.preventDefault();
       e.stopPropagation();
       try { api.bigmapClose(); } catch {}
@@ -3140,7 +4689,8 @@ function setRenderMode(mode) {
   // 先回到"自动"，免得停在一个两边都不存在的层上，地图看起来是空的（用户 2026-11-24）。
   try { view.setFloor('auto'); api.setFloor('auto'); } catch {}
   const key = (state.detail && (state.detail.key || state.detail.id)) || null;
-  if (key) { loadMapDetail(null, key).catch(() => {}); }
+  // keepView：同一张图只是换底图（卫星图 ↔ 抽象图），缩放/平移保持不动（用户 2026-12-09）
+  if (key) { loadMapDetail(null, key, { keepView: true }).catch(() => {}); }
   syncRenderModeSwitch();
 }
 $('#rm-sat')?.addEventListener('click', () => setRenderMode('tiles'));
@@ -3148,6 +4698,89 @@ $('#rm-svg')?.addEventListener('click', () => setRenderMode('svg'));
 
 // 顶栏「大地图」按钮（用户 2026-11-23）：和 M 键同一条路
 $('#btn-bigmap')?.addEventListener('click', () => { try { api.bigmapToggle(); } catch {} });
+
+// 顶栏「手机投影」（2026-12-14）：手机浏览器扫码打开，走同一个房间协议。
+// 这里只负责把地址和二维码摆出来；服务端、房间、静态资源全在主进程。
+$('#btn-mobile')?.addEventListener('click', async (e) => {
+  e.currentTarget.blur();
+  const dlg = $('#mobile-dialog');
+  const qrBox = $('#mobile-qr');
+  const urlInput = $('#mobile-url');
+  const hint = $('#mobile-hint');
+  qrBox.innerHTML = '';
+  urlInput.value = '';
+  hint.className = 'mobile-hint';
+  hint.textContent = '正在准备…';
+  dlg.showModal();
+
+  let info = null;
+  try { info = await api.mobileInfo(); } catch (err) { info = { ok: false, error: String(err) }; }
+  if (!info || !info.ok) {
+    hint.className = 'mobile-hint warn';
+    hint.textContent = (info && info.error) || '准备失败';
+    return;
+  }
+  if (info.qr) qrBox.innerHTML = info.qr;
+  urlInput.value = info.url;
+
+  const r = info.room || {};
+  if (r.status === 'online' && r.local) {
+    hint.textContent = `电脑已连进本机房间（${info.ip}:${info.port}），手机上能看到你的位置。`;
+  } else if (r.status === 'online' && !r.local) {
+    hint.className = 'mobile-hint warn';
+    hint.textContent = `电脑现在连的是外部服务器 ${r.target}，手机连的是这台电脑 —— 两边不在同一个房间，手机上只能看地图、看不到位置。`;
+  } else {
+    // 打开手机投影就自动把电脑连进本机房间（用户 2026-12-23：取消手动按钮）：
+    // 不自动连的话手机上只能看地图、看不到位置，绝大多数人卡在这一步。
+    hint.textContent = '正在把电脑连进本机房间…';
+    let res = null;
+    try { res = await api.mobileUseLocal(); } catch {}
+    if (res && res.ok) {
+      hint.className = 'mobile-hint';
+      hint.textContent = `电脑已连进本机房间（${info.ip}:${info.port}），手机上能看到你的位置。`;
+      // 主进程已把 room.enabled 写进配置；同步一份到本地配置快照，
+      // 任务栏的「队伍 / 个人」开关（看 state.cfg.room.enabled）跟着出现
+      state.cfg = mergeSettings(state.cfg || {}, {
+        room: { enabled: true, url: '127.0.0.1', port: res.port, roomId: res.roomId },
+      });
+      paintQuestFilterUi();
+      renderRoomStatus(state.room);
+    } else {
+      hint.className = 'mobile-hint warn';
+      hint.textContent = (res && res.error) || '自动连进本机房间失败，去设置页手动开一下「启动服务端」。';
+    }
+  }
+});
+
+$('#mobile-copy')?.addEventListener('click', async (e) => {
+  const btn = e.currentTarget;
+  btn.blur();
+  const v = $('#mobile-url').value;
+  if (!v) return;
+  try { await navigator.clipboard.writeText(v); } catch {}
+  btn.textContent = '已复制';
+  setTimeout(() => { btn.textContent = '复制'; }, 1200);
+});
+
+$('#mobile-close')?.addEventListener('click', () => $('#mobile-dialog')?.close());
+
+// 关服务端：手机立刻断，本机联机也会一起断（见 main.js 的 mobile:stop）。
+// 关完直接把弹窗一起关掉 —— 服务端都没了，留着一个二维码在那儿也只是个扫不出来的方块。
+// 用户要确认结果就看顶上那条通知，而不是对着一个空弹窗猜。
+$('#mobile-stop')?.addEventListener('click', async (e) => {
+  const btn = e.currentTarget;
+  btn.blur();
+  btn.disabled = true;
+  btn.textContent = '正在关…';
+  let res = null;
+  try { res = await api.mobileStop(); } catch {}
+  btn.disabled = false;
+  btn.textContent = '关闭服务端';
+  $('#mobile-dialog')?.close();
+  notice(res && res.roomOff
+    ? '服务端已关闭，本机联机也一起断开了'
+    : '服务端已关闭', { ttl: NOTICE_TTL });
+});
 
 // 设置面板：改动即时生效（见文件末尾的 bindLiveSettings）
 bindLiveSettings();
@@ -3179,6 +4812,7 @@ async function connectRoomFromForm() {
   patch.enabled = true;
   $('#set-room-enabled').checked = true;
   state.cfg = { ...state.cfg, room: { ...(state.cfg.room || {}), ...patch } };
+  paintQuestFilterUi();   // 房间启用后任务栏才出现「队伍 / 个人」开关
   setRoomHint('正在加入…', 'room-hint');
   await api.setConfig({ room: patch });
   // 拿回握手后的真实状态立刻重画一次提示行：配置没变时主进程会直接 no-op（已经在房间里了），
@@ -3227,6 +4861,9 @@ $('#room-manual-details').addEventListener('toggle', () => {
 $('#room-disconnect').addEventListener('click', async () => {
   $('#set-room-enabled').checked = false;
   state.cfg = { ...state.cfg, room: { ...(state.cfg.room || {}), enabled: false } };
+  const wasPeer = !!(quest.ui && quest.ui.peerCheckedOnly);
+  paintQuestFilterUi();
+  if (wasPeer) { refreshQuests(); saveQuestCfg(); }
   const snap = await api.roomLeave();
   if (snap) state.room = snap;
   // 先落状态再写提示：这句"已离开房间"记的是"离开后"的状态，才不会被下一次刷新冲掉
@@ -3437,10 +5074,12 @@ function legendSwatch(kind, color, initial) {
 // 手动标注（画笔 / 路径 / 直线 / 箭头 / 椭圆 / 矩形；按地图分开存）
 // ---------------------------------------------------------------------------
 const ANNO_COLORS = ['#f87171', '#fbbf24', '#4ade80', '#38bdf8', '#c084fc', '#ffffff'];
+const ANNO_COLOR_NAMES = ['红', '橙', '绿', '蓝', '紫', '白'];
 const ANNO_DEFAULT = { tool: 'pen', color: '#f87171', width: 4 };
 const anno = {
   store: {},                 // { mapId: [stroke] }（世界坐标）
   active: false,
+  coordMode: false,          // 坐标值工具（和画笔互斥：它只读点，不落笔）
   style: { ...ANNO_DEFAULT },
   saveTimer: null,
   sent: null,                // 房间同步基准 { mapId, byId: Map(id -> stroke) }
@@ -3460,9 +5099,14 @@ async function initAnnos() {
     anno.store = {};
   }
 
-  $('#anno-colors').innerHTML = ANNO_COLORS
-    .map((c, i) => `<button class="anno-color${i === 0 ? ' active' : ''}" data-color="${c}" style="background:${c}" title="${c}"></button>`)
-    .join('');
+  // 颜色 / 粗细用选择框（用户 2026-12-21：原色点 + 粗细按钮占地方）
+  const colorSel = $('#anno-colors');
+  if (colorSel) {
+    // 每个选项的文字按颜色名的意思显示对应颜色（用户 2026-12-21）
+    colorSel.innerHTML = ANNO_COLORS
+      .map((c, i) => `<option value="${c}" style="color:${c}"${i === 0 ? ' selected' : ''}>${ANNO_COLOR_NAMES[i] || c}</option>`)
+      .join('');
+  }
   $('#anno-undo').addEventListener('click', () => { view.undoAnno(); renderLegend(); });
   $('#anno-clear').addEventListener('click', () => {
     const n = currentAnnos().length;
@@ -3471,13 +5115,123 @@ async function initAnnos() {
     view.clearAnnos();
     renderLegend();
   });
-  // 「取消」= 退出标注模式（和 Esc、再点一次当前工具等价）：地图恢复拖动与自动居中
+  // 「取消」= 退出标注模式（只管左边的落笔工具）：地图恢复拖动与自动居中
   $('#anno-cancel').addEventListener('click', (e) => {
     view.setDrawMode(null);
     e.currentTarget.blur();
   });
+  // 「标注」名字可点：展开 / 收起标注工具（用户 2026-12-21）
+  const annoToggle = $('#anno-toggle');
+  if (annoToggle) {
+    annoToggle.addEventListener('click', () => {
+      const collapsed = $('#anno-bar').classList.toggle('collapsed');
+      annoToggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    });
+  }
+
+  // 手动旋转（2026-12-14 用户要求：标注那一排最右侧一条，每张地图单独记角度）。
+  // 双击滑块归零 —— 没有它想把图转回正北只能一格一格拖回 0。
+  const annoRot = $('#anno-rotate');
+  const annoRotVal = $('#anno-rotate-val');
+  if (annoRot) {
+    annoRot.addEventListener('input', () => {
+      const v = view.setManualRotation(Number(annoRot.value));
+      if (annoRotVal) annoRotVal.value = String(Math.round(v));
+    });
+    annoRot.addEventListener('dblclick', () => {
+      view.setManualRotation(0);
+      syncAnnoRot();
+    });
+    // 键盘也能微调（滑块拿到焦点时左右箭头本来就动，这里只是补上 ±1° 的显示刷新）
+    annoRot.addEventListener('change', syncAnnoRot);
+    syncAnnoRot();
+  }
+  // 角度数字：点一下手动输入（用户 2026-12-21，0~359，回车 / 失焦 / 滑块箭头生效）
+  if (annoRotVal) {
+    const applyTypedRotation = () => {
+      const raw = Number(annoRotVal.value);
+      if (!Number.isFinite(raw)) { syncAnnoRot(); return; }
+      const v = ((Math.round(raw) % 360) + 360) % 360;
+      view.setManualRotation(v);
+      syncAnnoRot();
+    };
+    annoRotVal.addEventListener('focus', () => { try { annoRotVal.select(); } catch {} });
+    annoRotVal.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); applyTypedRotation(); annoRotVal.blur(); }
+      else if (e.key === 'Escape') { e.preventDefault(); syncAnnoRot(); annoRotVal.blur(); }
+    });
+    annoRotVal.addEventListener('change', applyTypedRotation);
+    annoRotVal.addEventListener('blur', applyTypedRotation);
+  }
+
+  /**
+   * 坐标值工具（工具栏最左边那个）：鼠标在地图上移动就显示世界坐标，点一下复制 `x, z`。
+   * 它**不走 drawMode** —— 走 drawMode 会被标注的落笔逻辑吃掉点击，还会把鼠标锁成十字。
+   * 但和画笔互斥：开坐标时先退出标注，免得点一下既复制又画了一笔。
+   */
+  const coordBtn = $('#anno-tool-coord');
+  const readout = $('#coord-readout');
+  const coordValue = $('#coord-value');
+  const coordHint = $('#coord-hint');
+  let copiedTimer = null;
+  const showCoordAt = (x, y, w) => {
+    if (!w) { readout.classList.add('hidden'); return; }
+    coordValue.textContent = `${w.x.toFixed(1)}, ${w.z.toFixed(1)}`;
+    readout.classList.remove('hidden');
+    // 靠右/靠下时翻到另一侧，别被窗口边缘裁掉
+    const box = readout.getBoundingClientRect();
+    readout.style.left = `${Math.min(x + 14, window.innerWidth - box.width - 8)}px`;
+    readout.style.top = `${Math.min(y + 14, window.innerHeight - box.height - 8)}px`;
+  };
+  // 坐标工具：自己的开关（用户 2026-12-15）——只切自己，不碰左边的标注工具/取消按钮，也不碰尺子
+  const setCoordMode = (on) => {
+    anno.coordMode = Boolean(on);
+    coordBtn.classList.toggle('active', anno.coordMode);
+    view.el.classList.toggle('coord-mode', anno.coordMode);
+    if (!anno.coordMode) {
+      readout.classList.add('hidden');
+      readout.classList.remove('copied');
+      coordHint.textContent = '点击复制';
+      clearTimeout(copiedTimer);
+    }
+  };
+  coordBtn.addEventListener('click', () => {
+    if (!state.detail) { coordBtn.blur(); return; } // 还没识别到地图：没地方读
+    setCoordMode(!anno.coordMode);
+    coordBtn.blur();
+  });
+  view.el.addEventListener('mousemove', (e) => {
+    if (!anno.coordMode) return;
+    showCoordAt(e.clientX, e.clientY, view.worldAtClient(e.clientX, e.clientY));
+  });
+  // capture 抢在地图自己的 click（信息卡/标点）之前：坐标工具的点击只用来复制，不改地图状态
+  view.el.addEventListener('click', (e) => {
+    if (!anno.coordMode) return;
+    e.stopPropagation();
+    const w = view.worldAtClient(e.clientX, e.clientY);
+    if (!w) return;
+    showCoordAt(e.clientX, e.clientY, w);
+    const text = `${w.x.toFixed(1)}, ${w.z.toFixed(1)}`;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).catch(() => {});
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); } catch { /* 剪贴板不可用也不能报错 */ }
+      ta.remove();
+    }
+    readout.classList.add('copied');
+    coordHint.textContent = '已复制';
+    clearTimeout(copiedTimer);
+    copiedTimer = setTimeout(() => {
+      readout.classList.remove('copied');
+      coordHint.textContent = '点击复制';
+    }, 1200);
+  }, true);
+
   // 工具常驻顶栏：点一下进入标注（用这个工具），再点同一个工具就退出（等于原来的"完成"）
-  for (const btn of document.querySelectorAll('.anno-tool')) {
+  for (const btn of document.querySelectorAll('.anno-tool:not([data-readtool])')) {
     btn.addEventListener('click', () => {
       const tool = btn.dataset.tool;
       if (!state.detail) { btn.blur(); return; } // 还没识别到地图：没地方画
@@ -3487,20 +5241,19 @@ async function initAnnos() {
       btn.blur();
     });
   }
-  for (const btn of document.querySelectorAll('#anno-widths button')) {
-    btn.addEventListener('click', () => {
-      anno.style.width = Number(btn.dataset.width) || 4;
-      document.querySelectorAll('#anno-widths button').forEach((b) => b.classList.toggle('active', b === btn));
+  const widthSel = $('#anno-widths');
+  if (widthSel) {
+    widthSel.addEventListener('change', () => {
+      anno.style.width = Number(widthSel.value) || 4;
       view.setAnnoStyle({ width: anno.style.width });
-      btn.blur();
+      widthSel.blur();
     });
   }
-  for (const btn of document.querySelectorAll('.anno-color')) {
-    btn.addEventListener('click', () => {
-      anno.style.color = btn.dataset.color;
-      document.querySelectorAll('.anno-color').forEach((b) => b.classList.toggle('active', b === btn));
+  if (colorSel) {
+    colorSel.addEventListener('change', () => {
+      anno.style.color = colorSel.value;
       view.setAnnoStyle({ color: anno.style.color });
-      btn.blur();
+      colorSel.blur();
     });
   }
 
@@ -3515,17 +5268,18 @@ async function initAnnos() {
   view.onDrawModeChange = (mode) => {
     anno.active = Boolean(mode);
     // 工具条常驻：只切"哪个工具亮着"和「取消」能不能点（退出走「取消」/ Esc / 再点一次当前工具）
-    document.querySelectorAll('.anno-tool').forEach((b) => b.classList.toggle('active', Boolean(mode) && b.dataset.tool === mode.tool));
+    document.querySelectorAll('.anno-tool:not([data-readtool])').forEach((b) => b.classList.toggle('active', Boolean(mode) && b.dataset.tool === mode.tool));
     $('#anno-cancel').disabled = !mode;
     if (mode) {
       anno.style = { tool: mode.tool, color: mode.color, width: mode.width };
-      document.querySelectorAll('#anno-widths button').forEach((b) => b.classList.toggle('active', Number(b.dataset.width) === mode.width));
-      document.querySelectorAll('.anno-color').forEach((b) => b.classList.toggle('active', b.dataset.color === mode.color));
+      if (widthSel) widthSel.value = String(mode.width);
+      if (colorSel) colorSel.value = mode.color;
     }
   };
 
   // Ctrl+Z 撤销、回车结束路径（只在标注模式下）
   window.addEventListener('keydown', (e) => {
+    if (anno.coordMode && e.key === 'Escape') { setCoordMode(false); return; }
     if (!anno.active) return;
     const tag = (e.target && e.target.tagName) || '';
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
@@ -3603,12 +5357,18 @@ const QUEST_UI_DEFAULT = {
   // 三个筛选出厂都不选（用户 2026-11-11："软件默认任务过滤应该是一个不选"）：
   // 新装打开就能看到完整任务库，而不是"还没有勾选任何任务"的空列表。
   open: true, mapOnly: false, locationOnly: false, showKill: false, checkedOnly: false,
+  // 「击杀区」筛选（2026-12-09）：只显示有击杀区（shoot 目标带地点）的任务。
+  // 它和 showKill 是两件事：showKill = 地图上要不要画击杀区（现在由图例「任务标记 > 击杀区」控制），
+  // killOnly = 列表里要不要只看有击杀区的任务。
+  killOnly: false,
   taskColors: false,      // 同一张图多个已勾选、有地点的任务用不同颜色（默认关）
   logSync: true,          // 日志识别任务：自动同步任务栏/任务线（默认开）
   pendingCutoff: null,   // 转生弹窗里用户点「删除」时要写的切点 {mode, at}
   peerCheckedOnly: false, // 只看队友勾选的任务（房间共享的勾选）
-  showDone: false,        // 只看已完成的任务（默认关 = 这类不占列表；开了就**只剩**这一类）
-  showIgnored: false,     // 只看「不想做/失败」的任务（同上；这也是撤销放弃的唯一入口）
+  showDone: false,        // 勾上 = 把已完成的任务也放出来并置顶（不再"只看已完成"；默认藏起来）
+  showIgnored: false,     // 勾上 = 把「不想做/失败」的任务也放出来并置顶（和 showDone 同一套逻辑）
+  hideout: false,         // 「藏身处」筛选（2026-12-17）：列表换成藏身处升级需求（像任务一样列出设施每一级的材料）
+  story: false,           // 「剧情」筛选（2026-12-21）：列表多一个「剧情」大组，每条主线单独一组步骤
   groupByTrader: true,    // 按商人分组显示（关掉 = 一张平铺的列表）
   trader: '', levelMax: 0, query: '', opacity: 0.25,
   carryOpen: true,        // 底栏「本图要带」是否展开
@@ -3634,6 +5394,12 @@ const quest = {
   byMode: null,
   progressMode: null,    // 当前这套进度属于哪个模式（'regular' | 'pve' | 'pvps'）
   hiddenObjectives: new Set(), // 被用户"取消勾选"的目标 id（这些目标的地点不画到图上）
+  // 已经处理过的「清空任务进度」事件（mode@时间戳）：主进程那边万一重放，别反复清空 + 反复弹提示
+  resetSeen: new Set(),
+  // 已经按哪个转生切点清过进度（mode -> 切点毫秒）。**必须落盘**：
+  // 切点是持久化的，重启后渲染层会从存档把上一世的勾选读回来，只有"切点变了"才清一次；
+  // 不落盘就会每次启动都清，用户重启后手动勾的任务全被抹掉（2026-12-02）。
+  cutoffSeen: {},
   ui: { ...QUEST_UI_DEFAULT },
   peerIdx: { ids: new Set(), byTask: new Map(), byPeer: new Map() }, // 队友勾选的任务（房间共享）
   expanded: new Set(),
@@ -3715,17 +5481,40 @@ function applyQuestProgress(mode) {
  * 勾选 / 已完成 / 失败 必须一起清 —— 只靠日志快照重建是不够的，
  * quest.checked 是用户点出来的，日志里没有它）。
  */
+/**
+ * 清空**指定模式**的四个进度集合，返回清掉的项数。
+ *
+ * 按模式清而不是直接清 `quest.checked`：切到别的模式时收到 questReset，
+ * 清当前模式就清错了人（原来的写法有这个问题，只是很少被踩到）。
+ */
+function wipeModeProgress(mode) {
+  const p = quest.byMode && quest.byMode[normMode(mode)];
+  if (!p) return 0;
+  let n = 0;
+  for (const s of [p.checked, p.done, p.doneSkip, p.ignored]) {
+    if (s && s.size) { n += s.size; s.clear(); }
+  }
+  return n;
+}
+
 function resetQuestProgress(info) {
   try {
-    quest.checked.clear();
-    if (questLine.done) questLine.done.clear();
-    if (questLine.skip) questLine.skip.clear();
-    if (questLine.ignored) questLine.ignored.clear();
-    refreshQuests();
+    const mode = normMode((info && info.mode) || quest.progressMode || state.gameMode);
+    // 记下"这个切点已经处理过"：重启后 applyQuestLogProgress 靠它判断要不要再清一次
+    const at = Number(info && info.at) || 0;
+    if (at > 0) quest.cutoffSeen[mode] = at;
+    const n = wipeModeProgress(mode);
+    // 清的是当前模式才需要重画；切过去时 applyQuestProgress 会自己换集合
+    if (mode === quest.progressMode) {
+      refreshQuests();
+      qlRepaintSoon();
+    }
     saveQuestCfg();
-    qlRepaintSoon();
-    const n = info && info.removed ? `（清掉 ${info.removed} 条转生前日志）` : '';
-    storyToast(`已清空任务勾选 / 已完成 / 失败${n}`);
+    // 已经空了（applyQuestLogProgress 可能先清过）就别再弹一次提示
+    if (n) {
+      const extra = info && info.removed ? `（清掉 ${info.removed} 条转生前日志）` : '';
+      storyToast(`已清空任务勾选 / 已完成 / 失败${extra}`);
+    }
   } catch {}
 }
 
@@ -3736,6 +5525,9 @@ function resetQuestProgress(info) {
  * 就得有个地方能看见 —— 不然开关亮着、日志目录填错，界面上一点提示都没有。
  */
 function paintLogState() {
+  // 转生切点先画：它跟"读没读到"没关系，没进度的时候也得显示
+  paintLogCutoff();
+  paintPrestigeDenyBtn();
   const el = $('#set-log-state');
   if (!el) return;
   const p = state.questLogProgress;
@@ -3744,18 +5536,121 @@ function paintLogState() {
     return;
   }
   const t = new Date(p.at).toLocaleTimeString('zh-CN', { hour12: false });
-  const n = Number(p.count) || 0;
+  const mode = normMode(quest.progressMode || state.gameMode);
+  const mm = p.modes && p.modes[mode];
+  // 用**当前模式过滤后**的条数，不要用 p.count（那是全模式、全时间扫到的原始条数）——
+  // 设了转生切点后它仍显示 18 条，用户以为软件又全读了一遍（2026-12-01 报的）。
+  const n = mm && Number.isFinite(mm.count) ? mm.count : (Number(p.count) || 0);
   const off = quest.ui && quest.ui.logSync === false;
-  el.textContent = `${off ? '已暂停 · ' : ''}上次读取 ${t} · ${n} 条任务事件`;
+  el.textContent = `${off ? '已暂停 · ' : ''}上次读取 ${t} · ${n} 条生效的任务事件`;
+}
+
+/** 毫秒 -> 「2026/12/1 10:00」（本地时区，到分钟就够了） */
+function fmtMinute(ms) {
+  const d = new Date(ms);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/**
+ * 「已识别到转生：只识别 X 之后的日志」（用户 2026-12-01）。
+ *
+ * 没有这行的话，用户设完切点只会看到任务少了一堆，却不知道是软件主动不读的。
+ * 只在**当前模式真的设了切点**时显示 —— 切到别的模式（没设切点）就该收起来。
+ */
+function paintLogCutoff() {
+  const el = $('#set-log-cutoff');
+  if (!el) return;
+  const p = state.questLogProgress;
+  const mode = normMode(quest.progressMode || state.gameMode);
+  const cut = Number(p && p.modes && p.modes[mode] && p.modes[mode].cutoff);
+  if (!Number.isFinite(cut) || cut <= 0) {
+    el.hidden = true;
+    el.textContent = '';
+    return;
+  }
+  el.hidden = false;
+  el.innerHTML = `已识别到转生（${escapeHtml(modeLabel(mode))}）：`
+    + `<b>只识别 ${escapeHtml(fmtMinute(cut))} 之后的日志</b>，更早的任务通知不再计入。`
+    + '要换时间点上面的「我转生了」。';
+}
+
+/**
+ * 「我没转生」按钮（用户 2026-12-02）：**只有真的检测到转生才出现**。
+ *
+ * 它是给"软件判断错了"用的 —— 点了撤销切点、记住这次判断，以后不再问。
+ * 用户已经否过一次的那个转生时刻不再显示（否则这颗按钮一直挂着，像个坏掉的开关）。
+ */
+function paintPrestigeDenyBtn() {
+  const btn = $('#set-log-not-prestige');
+  if (!btn) return;
+  const p = state.questLogProgress;
+  const mode = normMode(quest.progressMode || state.gameMode);
+  const m = p && p.modes && p.modes[mode];
+  const pres = m && m.prestige;
+  // **只按"检测到转生"显示**（用户 2026-12-02：「'我没转生'按一次就消失了，
+  // 重启软件、重新设置转生都不能再按」）。`prestigeDenied` 只管**自动弹窗**要不要
+  // 再打扰，绝不能拿它隐藏按钮 —— 否则用户否认一次后，这颗"反悔/重设"的入口
+  // 就永久消失了，重启也回不来。
+  //
+  // 2026-12-02 第二次修（用户：「点击只读取转生后日志后，我没转生按钮消失了，
+  // 而且找不回来」）：光看 `prestige` 不够。用户点「只读取转生后日志」后，
+  // `quest:log-cutoff` 会把切点前的事件从 questLogEvents 里**真删掉**
+  // （见 main.js 里那段 filter），这个模式一条不剩 → rebuildQuestLogProgress 走
+  // "有切点没事件"那一支，`prestige` 被写成 null → 按钮跟着消失。
+  // 而事件已经删了，`detectPrestige` 再也算不出转生，重启都回不来。
+  //
+  // 切点本身就是"软件认定你转生了"的产物：**只要它在，就得留一个反悔入口**。
+  const hasCutoff = !!(m && Number(m.cutoff) > 0);
+  const detected = !!(pres && pres.prestige) || hasCutoff;
+  btn.hidden = !detected;
 }
 
 function applyQuestLogProgress(data) {
   state.questLogProgress = data || null;
   paintLogState();
-  if (!data || !quest.dump || !quest.ui || quest.ui.logSync === false) return false;
+  if (!data) return false;
+  // 主进程清掉了转生切点（换了日志目录）：内存里的「已处理」标记一起清掉，
+  // 否则下次 saveQuestCfg 又把旧值写回去，以后新设的切点不会触发清空上一世进度。
+  if (data.cutoffCleared && Object.keys(quest.cutoffSeen).length) {
+    quest.cutoffSeen = {};
+    saveQuestCfg();
+  }
+  if (!quest.dump || !quest.ui || quest.ui.logSync === false) return false;
   const mode = normMode(quest.progressMode || state.gameMode);
   const m = data.modes && data.modes[mode];
   if (!m) return false;
+
+  // ---- 转生切点变过：先清掉这个模式上一世的进度（用户 2026-12-02）----
+  // 用户原话：「如果选择的转生时间之后一个日志都没有，会出现 bug」。
+  // 主进程那边确实算出了 0 条（count=0），但渲染层的勾选/已完成是从本地存档恢复的，
+  // 下面这套逻辑只加不减，于是任务列表还是上一世全勾着，跟「0 条生效」自相矛盾。
+  //
+  // 判据必须是「切点是否变过」而不是「这次有没有事件」：切点落在 settings 里、重启后还在，
+  // 用后者的话，用户重启后重新勾的任务会被反复清掉。`cutoffSeen` 跟着存档走。
+  const cut = Number(m.cutoff) || 0;
+  if (!cut) {
+    // 撤销切点：把标记删掉，下次再设同一个时间还要能清一次
+    if (quest.cutoffSeen[mode]) {
+      delete quest.cutoffSeen[mode];
+      saveQuestCfg();
+    }
+  } else if (Number(quest.cutoffSeen[mode]) !== cut) {
+    quest.cutoffSeen[mode] = cut;
+    const wiped = wipeModeProgress(mode);
+    // 当场设切点时主进程**先**广播 questReset（那边已经清过并弹过提示），这里静默收尾；
+    // 重启后没有人再发 questReset，才由这里补清 —— 这正是以前漏掉的那条路。
+    const handledByReset = quest.resetSeen.has(`${mode}@${cut}`);
+    saveQuestCfg();
+    if (wiped) {
+      refreshQuests();
+      qlRepaintSoon();
+      if (!handledByReset) {
+        showQuestNotice(`转生切点（${fmtMinute(cut)}）之后没有任务日志，已清空上一世的任务进度`);
+      }
+    }
+  }
+
   const known = new Set((quest.dump.tasks || []).map((t) => t.id));
   let changed = false;
   const add = (set, id) => {
@@ -3789,17 +5684,29 @@ function applyQuestLogProgress(data) {
     if (questLine.done.has(id) || questLine.ignored.has(id) || questLine.skip.has(id)) continue;
     add(quest.checked, id);
   }
-  // 剧情步骤也吃日志（用户 2026-11-21）：objId 本身就是任务 id，done 里出现就把那一步勾上。
+  // 剧情步骤也吃日志（用户 2026-11-21）：objId 本身就是任务 id，done 里出现就算那一步完成。
   // 只处理**当前模式**的进度（和上面的任务进度同一个口径）。
+  // 用户 2026-12-21：完成第 8 条要顺带把前面 7 条也完成（和界面点「完成」同一套级联），
+  // 否则日志给一条中间/后面的步骤，前面全空着、进度也对不上。
   let storyChanged = false;
   if (story.index && story.index.size) {
     for (const id of m.done || []) {
       const hits = story.index.get(String(id));
       if (!hits) continue;
       for (const h of hits) {
-        if (story.checked.has(h.key)) continue;
-        story.checked.add(h.key);
-        storyChanged = true;
+        const keys = [h.key];
+        const visible = storyVisibleSteps(h.story);
+        const pos = visible.findIndex((x) => storyKey(h.story, x) === h.key);
+        if (pos > 0) {
+          for (const i of storyCascadeTargets(visible.length, pos, true)) {
+            keys.push(storyKey(h.story, visible[i]));
+          }
+        }
+        for (const k of keys) {
+          if (story.checked.has(k)) continue;
+          story.checked.add(k);
+          storyChanged = true;
+        }
       }
     }
   }
@@ -3824,6 +5731,8 @@ function applyQuestLogProgress(data) {
 function applyQuestMode(mode) {
   // 初始化还没跑（第一次广播可能先到）：initQuests() 会用当时的 state.gameMode 自己对齐
   if (!quest.byMode) return;
+  // 换模式 = 上一条提示说的那套进度已经不作数了，先收起来（用户 2026-12-01：提示位置固定且要及时消失）
+  hideNotice();
   const m = applyQuestProgress(mode);
   // 剧情进度也按模式分开：换集合 + 弹窗开着就重画
   applyStoryProgress(mode);
@@ -3863,7 +5772,15 @@ function applyQuestMode(mode) {
  * 从 logSyncBtn 的处理块里抽出来的（用户 2026-11-30：启动时也要检测，得复用）。
  */
 async function handlePrestigeResult(pres) {
-  if (pres !== 'cutoff' && pres !== 'delete' && pres !== 'manual') { quest.pendingCutoff = null; return; }
+  // 双保险：即使有旧的弹窗/缓存路径把 'delete' 送进来，也绝不执行删除。
+  // 界面上那颗按钮已经永久禁用了，这里再挡一道，免得"点了之后其他按钮也失效"。
+  if (pres === 'delete') {
+    quest.pendingCutoff = null;
+    notice('清空以往日志暂不可用（测试版，误删不可恢复）。请用「只读取转生后日志」。',
+      { ttl: 6000, warn: true });
+    return;
+  }
+  if (pres !== 'cutoff' && pres !== 'manual') { quest.pendingCutoff = null; return; }
   const c = quest.pendingCutoff;
   quest.pendingCutoff = null;
   if (!c) return;
@@ -3908,6 +5825,22 @@ function checkPrestigeOnStartup() {
 }
 
 /**
+ * 自动检测不到转生时间时，时间框默认用的时间（用户 2026-12-23 指定：2026/12/23 12:03）。
+ * 用户仍可点时间框手动修改。
+ */
+const PRESTIGE_FALLBACK_AT = '2026-12-23T12:03';
+
+/**
+ * 毫秒 -> `<input type="datetime-local">` 的 value（本地时区，**精确到分钟**）。
+ * 转生时间不需要秒：多一位反而难填，`step=60` 也要求值是分钟粒度（用户 2026-12-01）。
+ */
+function toLocalInput(ms) {
+  const d = new Date(ms);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/**
  * 转生提示。
  * @param {{force?:boolean}} [opts] force = 用户自己点「我转生了」，没自动检测到也照弹
  * @returns {Promise<'cancel'|'keep'|'cutoff'|'delete'|'skip'>} skip = 没检测到转生 / 已经处理过
@@ -3922,6 +5855,10 @@ async function askPrestigeNotice(opts = {}) {
   // 自动检测没认出转生、但用户自己点了「我转生了」——照样让他设切点
   if (!detected && !force) return 'skip';
   if (detected && prog.cutoff && !force) return 'skip';
+  // 用户说过"我没转生"（用户 2026-12-02）：同一个转生时刻不再问。
+  // force 例外 —— 那是用户自己又点了「我转生了」，说明他改主意了。
+  const deniedAt = Number(prog && prog.prestigeDenied) || 0;
+  if (!force && detected && deniedAt > 0 && deniedAt === Number(pres.at)) return 'skip';
   // **同一个切点只弹一次**（用户 2026-11-28：原来每次点按钮刷新任务都会再弹一遍）。
   // 按"模式 + 切点时间戳"去重：用户处理过之后就不再骚扰，真又转生一次（时间戳变了）才重弹。
   // 手动点「我转生了」不算打扰，不看这个账本。
@@ -3935,16 +5872,69 @@ async function askPrestigeNotice(opts = {}) {
 
   const label = mode === 'regular' ? 'PVP' : mode === 'pvps' ? 'PVPS' : 'PVE';
   const fmt = (ms) => (ms ? new Date(ms).toLocaleString('zh-CN', { hour12: false }) : '时间未知');
-  const hasAt = Number.isFinite(Number(pres && pres.at)) && Number(pres.at) > 0;
+  // **别写成 `Number.isFinite(Number(pres && pres.at)) && Number(pres.at) > 0`**：
+  // 前半句对 null 是安全的（Number(null)=0），但后半句 `Number(pres.at)` 在 pres 为 null
+  // 时直接抛 TypeError，整个 askPrestigeNotice 挂掉 —— 弹窗不出现、异常被
+  // unhandledrejection 吞掉，表现就是「PVP 模式下点『我转生了』没反应」
+  // （用户 2026-12-02 报的；PVP 没有对应日志事件时 pres 就是 null）。
+  const atMs = Number(pres && pres.at);
+  const hasAt = Number.isFinite(atMs) && atMs > 0;
+
+  // 顶上两行结论（用户 2026-12-01）：转生时间 / 转生过几次。
+  // 次数按"新手任务接取了几批"算 —— 三批 = 玩过三辈子 = 转生两次。
+  const whenEl = $('#prestige-when');
+  // **多次转生**（用户 2026-12-01）：日志里能认出几次就给几个时刻，升序。
+  const times = Array.isArray(pres && pres.prestiges)
+    ? pres.prestiges.map(Number).filter((n) => Number.isFinite(n) && n > 0).sort((a, b) => a - b)
+    : [];
+  if (whenEl) {
+    if (hasAt) {
+      whenEl.textContent = times.length > 1 ? `${fmt(pres.at)}（最近一次）` : fmt(pres.at);
+    } else {
+      whenEl.textContent = '需要你手动指定';
+    }
+    whenEl.classList.toggle('unknown', !hasAt);
+  }
+  const histRow = $('#prestige-hist-row');
+  const histEl = $('#prestige-hist');
+  if (histRow && histEl) {
+    // 只有一次转生时不摆这一行 —— 上面已经写着了，重复一遍是噪音
+    histRow.hidden = times.length < 2;
+    if (times.length >= 2) {
+      histEl.textContent = times.map((t, i) => `${i + 1}. ${fmt(t)}`).join('   ');
+      histEl.title = `日志里认出 ${times.length} 次转生（新手任务接了 ${times.length + 1} 批）`;
+    }
+  }
+  const countEl = $('#prestige-count');
+  if (countEl) {
+    const batches = Number(pres && pres.batches) || 0;
+    // 日志不全（2026-12-20）：只看到最近一世的一批新手任务，旧世那一批丢了 —— 按多一世算
+    const lives = batches + (pres && pres.inferred ? 1 : 0);
+    if (detected && lives >= 2) {
+      countEl.textContent = `${lives - 1} 次`;
+      countEl.title = pres && pres.inferred
+        ? `日志里只有最近这一世的一批新手任务，但它前面还有旧任务记录 —— 按玩过 ${lives} 世算`
+        : `日志里有 ${batches} 批新手任务接取，说明这个模式玩过 ${lives} 世`;
+      countEl.classList.remove('unknown');
+    } else {
+      countEl.textContent = '手动标记';
+      countEl.title = '自动检测没认出批次，是你自己点的「我转生了」';
+      countEl.classList.add('unknown');
+    }
+  }
 
   // 检测依据：用户 2026-11-22 放宽成"任何任务接取过两次"，所以把那个任务点名说出来
   const rep = (pres && pres.repeated && pres.repeated[0]) || null;
-  const why = rep
-    ? `日志里「${rep.name}」被接取过 ${rep.count} 次`
-    : '日志里有任务被重复接取过';
+  const why = pres && pres.inferred
+    ? '日志里在这批新手任务前面已经有旧任务记录'
+    : rep
+      ? `日志里「${rep.name}」被接取过 ${rep.count} 次`
+      : '日志里有任务被重复接取过';
   // 切点能不能自动定，分三种情况说清楚（见 src/prestige.js 的注释）
   const boundary = pres && pres.source === 'starter'
-    ? `这一世按六个新手任务最近一批的时间算：${fmt(pres.at)}`
+    ? pres.inferred
+      ? `日志里只找到一批新手任务，但它前面还有旧任务记录（旧世日志不全）—— 这一世从这批新手任务的时间算：${fmt(pres.at)}`
+      : `这一世按六个新手任务最近一批的时间算：${fmt(pres.at)}`
     : pres && pres.source === 'single'
       ? '只找到一批新手任务记录，分不清哪次才是转生 —— 请手动选择转生时间'
       : '日志里没有新手任务记录，请手动选择转生时间';
@@ -3958,21 +5948,51 @@ async function askPrestigeNotice(opts = {}) {
         + `不然上一世的任务会被当成「还在做」。`;
   }
 
-  // 手动选时间：有自动切点就预填它，没有就留空等用户填
+  // 时间框：始终显示、可手动修改（用户 2026-12-23：取消「手动选择转生时间」按钮）。
+  // 有自动切点就预填它；没有就用用户指定的默认时间 2026-12-23 12:03（用户 2026-12-23）。
   const manualBox = $('#prestige-manual');
   const timeInput = $('#prestige-time');
-  const toLocalInput = (ms) => {
-    const d = new Date(ms);
-    const pad = (n) => String(n).padStart(2, '0');
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  };
-  if (timeInput) timeInput.value = hasAt ? toLocalInput(pres.at) : '';  if (manualBox) manualBox.hidden = hasAt;   // 没有自动切点就直接展开让人选
+  if (timeInput) timeInput.value = hasAt ? toLocalInput(pres.at) : PRESTIGE_FALLBACK_AT;
+  if (manualBox) manualBox.hidden = false;
+
+  // 转生过多次：把历次时刻摆成小按钮，点一下就填进上面（省得手打）
+  const picks = $('#prestige-picks');
+  if (picks) {
+    picks.textContent = '';
+    if (times.length >= 2) {
+      picks.hidden = false;
+      const tip = document.createElement('span');
+      tip.className = 'prestige-picks-tip';
+      tip.textContent = '点一下填入：';
+      picks.appendChild(tip);
+      times.forEach((t, i) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'prestige-pick';
+        b.dataset.at = String(t);
+        b.textContent = `${i + 1}. ${fmt(t)}`;
+        b.title = `用第 ${i + 1} 次转生的时间当切点`;
+        picks.appendChild(b);
+      });
+    } else {
+      picks.hidden = true;
+    }
+  }
+
 
   // 没有切点就不许"只读取"/"删除" —— 否则等于把整份日志都作废
   const cutoffBtn = dlg.querySelector('button[value="cutoff"]');
   const deleteBtn = dlg.querySelector('button[value="delete"]');
   if (cutoffBtn) cutoffBtn.disabled = !hasAt;
-  if (deleteBtn) deleteBtn.disabled = !hasAt;
+  // 「清空以往日志」**永久禁用**（用户 2026-12-01：它应该完全点不了）。
+  //
+  // 转生识别还是测试版，误判的代价是把用户真实日志整段删掉、不可恢复；
+  // 而「只读取转生后日志」不动任何文件，效果一样。留着这颗按钮只是让人误点。
+  // 主进程的 deleteFiles 分支保留（以后识别稳了可以再放开），但界面这条路彻底封死。
+  if (deleteBtn) {
+    deleteBtn.disabled = true;
+    deleteBtn.title = '清空以往日志：会把转生之前的会话文件夹从硬盘删掉，不可恢复 —— 这一项暂不可用，请用「只读取转生后日志」。';
+  }
 
   quest.pendingCutoff = { mode, at: hasAt ? pres.at : null };
 
@@ -3994,17 +6014,35 @@ async function askPrestigeNotice(opts = {}) {
   return ['cancel', 'keep', 'cutoff', 'delete', 'manual'].includes(ret) ? ret : 'cancel';
 }
 
-/** 「手动选择转生时间」：展开时间输入框，确认后把切点换成用户选的那个 */
+/** 转生时间框接线：历次转生小按钮、点整个时间框弹出系统时间选择窗口（用户 2026-12-23） */
 function wirePrestigeManual() {
-  const btn = $('#prestige-manual-btn');
   const box = $('#prestige-manual');
   const input = $('#prestige-time');
   const ok = $('#prestige-time-ok');
   const dlg = $('#prestige-dialog');
-  if (!btn || !box || !input || !ok || !dlg) return;
-  btn.addEventListener('click', () => {
-    box.hidden = false;
-    input.focus();
+  if (!box || !input || !ok || !dlg) return;
+  // 历次转生的小按钮是每次弹窗时动态生成的，所以用事件委托挂在容器上
+  const picks = $('#prestige-picks');
+  if (picks) {
+    picks.addEventListener('click', (e) => {
+      const b = e.target && e.target.closest ? e.target.closest('.prestige-pick') : null;
+      if (!b) return;
+      const ms = Number(b.dataset.at);
+      if (Number.isFinite(ms) && ms > 0) input.value = toLocalInput(ms);
+      input.focus();
+    });
+  }
+  // 点时间框任意位置都打开系统时间选择窗口（原生 datetime-local 只有点日历图标才弹）
+  input.addEventListener('click', () => {
+    try { if (typeof input.showPicker === 'function') input.showPicker(); } catch {}
+  });
+  // 手动填了有效时间就放开「只读取转生后日志」（用户 2026-12-02）。
+  // 原来那颗按钮只看**自动检测到的时间**：PVP 这类没有对应日志事件的模式永远没有自动时间，
+  // 按钮一直是灰的，用户以为整条流程点不动 —— 其实手动框里填个时间就能用。
+  input.addEventListener('input', () => {
+    const ms = new Date(input.value).getTime();
+    const cut = dlg.querySelector('button[value="cutoff"]');
+    if (cut) cut.disabled = !(Number.isFinite(ms) && ms > 0);
   });
   ok.addEventListener('click', () => {
     const ms = new Date(input.value).getTime();
@@ -4022,15 +6060,48 @@ function wirePrestigeManual() {
 // 顶层接线（脚本在 body 末尾加载，DOM 已就绪）
 wirePrestigeManual();
 
+/** 会落盘的折叠分组：商人 / 未完成 / 已完成 / 忽略 等；剧情（__story__/__storyline__*）与
+ * 藏身处（__hideout__*）按用户 2026-12-21 要求“不记录行为，每次打开软件默认收起”，不写进设置。 */
+function persistedCollapsedGroups(set) {
+  const out = [];
+  for (const id of (set || quest.collapsedTraders)) {
+    if (id === '__story__' || id === '__hideout__') continue;
+    if (String(id).startsWith('__storyline__') || String(id).startsWith('__hideout__')) continue;
+    out.push(id);
+  }
+  return out;
+}
+
 function initQuests() {
   const cfg = (state.cfg && state.cfg.quests) || {};
   quest.ui = { ...QUEST_UI_DEFAULT, ...cfg };
+  // 上次按哪个切点清过进度：跟着存档走，否则每次重启都会把用户重勾的任务清掉
+  quest.cutoffSeen = { ...(cfg.cutoffSeen || {}) };
+  // 上次折叠起来的任务分组（用户 2026-12-21：“我把任务栏所有类全缩小了，重新开还是会展开”）
+  quest.collapsedTraders = new Set(
+    (Array.isArray(cfg.collapsedGroups) ? cfg.collapsedGroups : [])
+      .filter((id) => typeof id === 'string' && id !== '__story__' && id !== '__hideout__'
+        && !id.startsWith('__storyline__') && !id.startsWith('__hideout__'))
+  );
+  // 「清筛 / 还原」跨重启恢复（用户 2026-12-17）：正常清筛把 active + 快照一起存盘，重启后按钮还是
+  // 「还原」且能还原；从收集页跳转的临时显示全部从不存盘，所以这里读到的永远是用户自己的筛选。
+  if (cfg.showAll && cfg.showAll.active === true && cfg.showAll.snap && typeof cfg.showAll.snap === 'object') {
+    const snap = {};
+    for (const k of QUEST_SHOW_ALL_KEYS) {
+      // 老版本存的快照里没有后加的筛选键（比如 story）：缺省按出厂值补，别把新分类留在打开状态
+      snap[k] = Object.prototype.hasOwnProperty.call(cfg.showAll.snap, k) ? cfg.showAll.snap[k] : QUEST_UI_DEFAULT[k];
+    }
+    questShowAll.active = true;
+    questShowAll.temp = false;
+    questShowAll.snap = snap;
+  }
   quest.hiddenObjectives = new Set(Array.isArray(cfg.hiddenObjectives) ? cfg.hiddenObjectives : []);
   view.setQuestOpacity(quest.ui.opacity);
 
   // 进度按模式分开（用户 2026-11-12）：三份独立存档，切模式就换一套集合。
   // 全读进内存（每个模式四个 Set，几百个 id，很小），切模式时不用等配置往返。
   quest.byMode = loadProgressByMode(cfg);
+  applyQuestAlias();   // 旧勾选里的重复任务 id 折回保留的那条
   applyQuestProgress(state.gameMode);
   if (state.questLogProgress) applyQuestLogProgress(state.questLogProgress);
 
@@ -4100,29 +6171,61 @@ function initQuests() {
   if (setLogSyncBtn) setLogSyncBtn.addEventListener('click', toggleLogSync);
 
   // 「重新读取」：换过日志目录、或手动动过日志文件之后，立刻重扫一遍
+  // `{all:true}` = **扫整个日志目录**，不受"最近 12/40 个会话"的限制（用户 2026-12-11）。
+  // 注意别把 `all` 加到 applyLogSync（开开关那条路）上：那条每次启动都跑，全读会把
+  // 几个月前的"接取"重新灌进任务栏。
   const setLogRefresh = $('#set-log-refresh');
   if (setLogRefresh) {
     setLogRefresh.addEventListener('click', async () => {
       const el = $('#set-log-state');
       if (el) el.textContent = '正在重新读取日志…';
       try {
-        const data = await api.questLogSync();
+        const data = await api.questLogSync({ all: true });
         if (data) applyQuestLogProgress(data);
         else paintLogState();
       } catch {
-        if (el) el.textContent = '读取失败，看看 app.log 里的 [questlog] 行';
+        if (el) el.textContent = '读取失败，看看 app.log 里的 [任务] 行';
+        return;
       }
+      // 刚换过目录的话，这份日志里可能就有转生痕迹 —— 和启动时走同一套提示，
+      // 不然"重新读取"读完了却什么都不说，用户以为没生效（用户 2026-12-01 要测转生）。
+      try {
+        const pres = await askPrestigeNotice();
+        if (pres !== 'cancel') await handlePrestigeResult(pres);
+      } catch { /* 提示失败不影响识别结果 */ }
     });
   }
 
   // 「我转生了」：不等自动检测，用户自己说转生过就走一遍转生流程
+  const runPrestigeFlow = async () => {
+    const pres = await askPrestigeNotice({ force: true });
+    if (pres === 'cancel' || pres === 'skip') return;
+    await handlePrestigeResult(pres);
+    applyLogSync();
+  };
   const setLogPrestige = $('#set-log-prestige');
-  if (setLogPrestige) {
-    setLogPrestige.addEventListener('click', async () => {
-      const pres = await askPrestigeNotice({ force: true });
-      if (pres === 'cancel' || pres === 'skip') return;
-      await handlePrestigeResult(pres);
-      applyLogSync();
+  if (setLogPrestige) setLogPrestige.addEventListener('click', runPrestigeFlow);
+  // 顶栏「更多」里的「我转生了」（用户 2026-12-23）：和设置页那个按钮走同一套流程
+  const btnPrestige = $('#btn-prestige');
+  if (btnPrestige) btnPrestige.addEventListener('click', runPrestigeFlow);
+
+  // 「我没转生」（用户 2026-12-02）：软件判断错了。撤销切点 + 记住这次判断，
+  // 同一转生时刻以后不再弹窗、也不再显示这颗按钮。
+  const setLogNotPrestige = $('#set-log-not-prestige');
+  if (setLogNotPrestige) {
+    setLogNotPrestige.addEventListener('click', async () => {
+      const p = state.questLogProgress;
+      const mode = normMode(quest.progressMode || state.gameMode);
+      const m = p && p.modes && p.modes[mode];
+      // 设了切点之后事件被删干净，`prestige` 会是 null —— 这时用切点时刻当"那次误判的转生时刻"，
+      // 否则 at=0，主进程不会记下这次否认（下次检测到同样的痕迹又会来问）。
+      const at = Number(m && m.prestige && m.prestige.at) || Number(m && m.cutoff) || 0;
+      // 本次会话先记账：主进程落盘回来之前又触发一次检测也不会再弹
+      if (at > 0) prestigeDismissed.add(`${mode}@${at}`);
+      try { await api.questPrestigeDeny({ mode, at }); } catch { /* 存不下来也别拦着用 */ }
+      showQuestNotice(`已记住：${modeLabel(mode)} 没有转生，不会再提示`);
+      paintPrestigeDenyBtn();
+      paintLogCutoff();
     });
   }
   // 「本图要带」标题栏：点一下收起/展开（清单长的时候给它腾地方，状态记在本机）
@@ -4137,6 +6240,7 @@ function initQuests() {
 
   // 搜索（防抖，输入时列表实时收窄）。**只重画列表**（listOnly）：
   // 搜索词跟地图标记 / 图例 / 地图下拉 / 「本图要带」都没关系，重算那一坨纯属浪费。
+  // 搜索不算「自己改了筛选条件」：清筛态（按钮显示「还原」）下搜索不会把按钮变回「清筛」（用户 2026-12-17）。
   $('#quest-q').addEventListener('input', (e) => {
     quest.ui.query = e.target.value;
     clearTimeout(quest.searchTimer);
@@ -4148,6 +6252,8 @@ function initQuests() {
     const btn = $(sel);
     btn.classList.toggle('active', Boolean(quest.ui[key]));
     btn.addEventListener('click', () => {
+      // 商人分组只是排版方式不是筛选：点它不算离开「显示全部」
+      if (key !== 'groupByTrader') cancelQuestShowAll();
       quest.ui[key] = !quest.ui[key];
       btn.classList.toggle('active', quest.ui[key]);
       refreshQuests();
@@ -4157,18 +6263,83 @@ function initQuests() {
   chip('#qc-map', 'mapOnly');
   chip('#qc-loc', 'locationOnly');
   chip('#qc-checked', 'checkedOnly');
-  chip('#qc-peer', 'peerCheckedOnly');
   chip('#qc-done', 'showDone');
   chip('#qc-ignored', 'showIgnored');
-  chip('#qc-kill', 'showKill');
+  chip('#qc-kill', 'killOnly');
   chip('#qc-group', 'groupByTrader');
 
+  // 「清筛 / 还原」（用户 2026-12-17，在「队友勾」右边、第一排）：点一下 = 只打开「已完成 +
+  // 不想做/失败 + 藏身处」，按钮变「还原」；再点一下把点之前那套筛选原样放回去。
+  const showAllBtn = $('#qc-showall');
+  if (showAllBtn) {
+    showAllBtn.addEventListener('click', () => {
+      if (questShowAll.active) restoreQuestShowAll();
+      else applyQuestShowAll();
+      refreshQuests();
+      saveQuestCfg();
+      showAllBtn.blur();
+    });
+  }
+  // 临时显示全部（收集页跳转）的覆盖层：点一下恢复原本的位置与筛选
+  const toolsCover = $('#quest-tools-cover');
+  if (toolsCover) {
+    toolsCover.addEventListener('click', () => {
+      if (!(questShowAll.active && questShowAll.temp)) return;
+      restoreQuestShowAll();
+      refreshQuests();
+      saveQuestCfg();
+    });
+  }
+  // 「队伍 / 个人」模式开关（用户 2026-12-23）：和「清筛」一样竖排在清筛左边。
+  // 点「队伍」= 切到队伍模式（peerCheckedOnly）：不遮挡筛选区；任务列表在「未完成」下面按人
+  // （自己 / 队友昵称）分组，并强制取消「商人分组」；再点一下回到个人模式。
+  // 筛选条件本身不动，退出队伍模式后还是原来那套。
+  // 它和「商人分组」一样只是分组方式，不影响「清筛 / 还原」（用户 2026-12-23）。
+  const peerModeBtn = $('#qc-peer');
+  if (peerModeBtn) {
+    peerModeBtn.addEventListener('click', () => {
+      quest.ui.peerCheckedOnly = !quest.ui.peerCheckedOnly;
+      if (quest.ui.peerCheckedOnly) quest.ui.groupByTrader = false;
+      paintQuestFilterUi();
+      refreshQuests();
+      saveQuestCfg();
+      peerModeBtn.blur();
+    });
+  }
+  // 「藏身处」筛选（用户 2026-12-17，在商人分类右边）：点开 = 列表换成藏身处升级需求
+  const hideoutBtn = $('#qc-hideout');
+  if (hideoutBtn) {
+    hideoutBtn.addEventListener('click', () => {
+      cancelQuestShowAll();
+      quest.ui.hideout = !quest.ui.hideout;
+      paintQuestFilterUi();
+      refreshQuests();
+      saveQuestCfg();
+      hideoutBtn.blur();
+    });
+  }
+  // 「剧情」筛选（用户 2026-12-21）：像藏身处一样单独成组，但每条主线各分一组
+  const storyBtn = $('#qc-story');
+  if (storyBtn) {
+    storyBtn.addEventListener('click', () => {
+      cancelQuestShowAll();
+      quest.ui.story = !quest.ui.story;
+      paintQuestFilterUi();
+      refreshQuests();
+      saveQuestCfg();
+      storyBtn.blur();
+    });
+  }
+  paintQuestFilterUi();
+
   $('#quest-trader').addEventListener('change', (e) => {
+    cancelQuestShowAll();
     quest.ui.trader = e.target.value;
     refreshQuests();
     saveQuestCfg();
   });
   $('#quest-level').addEventListener('change', (e) => {
+    cancelQuestShowAll();
     quest.ui.levelMax = Number(e.target.value) || 0;
     refreshQuests();
     saveQuestCfg();
@@ -4234,6 +6405,10 @@ function checkedCountByMap() {
 function renderMapSelect() {
   const sel = $('#map-select');
   if (!sel) return;
+  // 用户正在操作这个下拉就别重建（用户 2026-12-12 报「选择地图的按钮按不动」）：
+  // 重建 innerHTML 会把已经展开的原生列表直接关掉，用户点一下、列表刚出来就消失，
+  // 看起来就是"点了没反应"。焦点在里面 = 正在选，等他选完（change 之后再刷）。
+  if (document.activeElement === sel) return;
   const counts = checkedCountByMap();
   const cur = sel.value;
   const html = '<option value="">-- 选择地图 --</option>' + state.maps
@@ -4252,6 +6427,27 @@ function renderMapSelect() {
   if (cur) sel.value = cur;
 }
 
+// 重名任务合并表：{ 被去掉的 id -> 保留的 id }，从 quests-dump 的 alias 字段来
+let questAliasMap = null;
+
+/** 把旧勾选/已完成记录里被合并掉的 id 折到保留任务上（幂等） */
+function applyQuestAlias() {
+  if (!questAliasMap || !quest.byMode) return;
+  for (const p of Object.values(quest.byMode)) {
+    if (!p) continue;
+    for (const field of ['checked', 'done', 'doneSkip', 'ignored']) {
+      const set = p[field];
+      if (!set || typeof set.forEach !== 'function') continue;
+      const mapped = new Set();
+      for (const id of set) mapped.add(questAliasMap[String(id)] || id);
+      p[field] = mapped;
+    }
+  }
+  if (quest.progressMode && quest.byMode[quest.progressMode]) {
+    quest.checked = quest.byMode[quest.progressMode].checked;
+  }
+}
+
 /** 载入任务库（只需一次；走 app:// 静态协议，和图标/地图同一套） */
 function ensureQuestData() {
   if (quest.dump) return Promise.resolve(quest.dump);
@@ -4261,6 +6457,9 @@ function ensureQuestData() {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const dump = await res.json();
     quest.dump = dump;
+    // 重名任务去掉后，旧存档里指向被合并 id 的勾选要折回主任务，否则会"凭空消失"
+    questAliasMap = dump.alias && typeof dump.alias === 'object' ? dump.alias : null;
+    applyQuestAlias();
     // fence 上游叫「商人」，按用户要求显示成「黑商」（复制一份，别改原 dump）
     quest.tradersById = new Map((dump.traders || []).map((t) => [
       t.id, t.slug === 'fence' ? { ...t, name: '黑商' } : t,
@@ -5275,7 +7474,6 @@ function renderQuestLines() {
       if (!qlSetTaskIgnored(id, want)) return;
       // qlSetTaskIgnored 内部只刷了左边任务栏；这边这一环的「不想做/失败」标签/按钮文案也得跟着变
       qlRender();
-      if (want) flashQuestStat('已标「不想做/失败」 · 已取消勾选，地图上不再画它（筛选里打开「不想做/失败」能看回来）');
     });
   }
   // 每环右侧的「完成 / 撤销」按钮（比勾选框好点，手不用瞄准那个小方块）
@@ -5305,7 +7503,7 @@ function renderQuestLines() {
     step.addEventListener('click', (e) => {
       if (e.target.closest('.ql-check, .ql-done-btn')) return;
       const id = step.getAttribute('data-task');
-      if (id) focusQuest(id, { fromLine: true });
+      if (id) viewTask(id, { fromLine: true });
     });
   }
   // 整条线的「全部完成 / 撤销」：一次改十几环，最后在按钮那儿放一朵大的
@@ -5789,7 +7987,7 @@ function qgBindNodes() {
     qgApplyFocus();
     qgRenderBar();
     // 选中即定位：左边任务栏立刻滚到它（取消选中时不跳，免得来回晃）
-    if (!same) focusQuest(id, { fromLine: true });
+    if (!same) viewTask(id, { fromLine: true });
   });
 
   // 节点左侧的勾选框 = 加进任务栏（quest.checked），不是「已完成」
@@ -6057,13 +8255,12 @@ function qgRenderBar() {
     // 放弃 = 它不再算"进行中"，图里画哪些节点可能要变（scopeAll 关着时按任务栏里的算），
     // 所以整张重画一次；工具条也跟着换文案（不想做/失败 ↔ 撤销）
     renderQuestGraph();
-    if (want) flashQuestStat('已标「不想做/失败」 · 已取消勾选，地图上不再画它（筛选里打开「不想做/失败」能看回来）');
   });
   // 选中节点 -> 在左边任务栏里定位它（同样走 focusQuest 的 fromLine 分支，筛选会自动让路）
   const locateBtn = $('#qg-locate');
   if (locateBtn) locateBtn.addEventListener('click', () => {
     const id = questLine.focus;
-    if (id) focusQuest(id, { fromLine: true });
+    if (id) viewTask(id, { fromLine: true });
   });
 }
 
@@ -6351,6 +8548,7 @@ const STORY_KIND = { goal: '完成目标', item: '物品收集', key: '钥匙需
 const story = {
   data: null,
   loading: null,
+  tried: false,          // 任务栏「剧情」占位用：加载过（成功或失败）就不再显示"正在加载"
   // 剧情进度**按模式分开存**（用户 2026-11-21：「剧情也是 PVE/PVP/PVPS 分开的吧？不是的话应该分开」）。
   // checked/choices 永远是"当前模式"那一份的**同一个引用**（切模式见 applyStoryProgress），
   // 所以下面所有增删都直接落在该模式的存档上，别整体重设这两个变量。
@@ -6362,7 +8560,6 @@ const story = {
   current: null,        // 当前展开的剧情 id
   worldOffset: { x: 0, z: 0 }, // 上游剧情点整体世界坐标偏移（story-point-fixes.json 的 _offset）
   saveTimer: null,
-  toastTimer: null,
 };
 window.__story = story; // 可视化自检用
 
@@ -6450,11 +8647,18 @@ function loadStorylines() {
       } catch { /* 分支文件缺失不影响默认剧情 */ }
       // 数据齐了才能建 objId -> 步骤 的索引（日志同步靠它）
       buildStoryIndex();
+      // 用户 2026-12-21：剧情的一级类（「剧情」）和二级类（每条主线）每次打开软件都
+      // 默认收起，也不把折叠行为写进设置（collapsedTraders 只存在内存里）。
+      for (const sl of story.data.storylines || []) quest.collapsedTraders.add('__storyline__' + sl.id);
+      quest.collapsedTraders.add('__story__');
     } catch (e) {
       console.warn('剧情数据缺失', e);
       story.data = null;
       story.index = null;
     }
+    story.tried = true;
+    // 任务栏「剧情」占位分组：数据到了就重画列表（用户 2026-12-21）
+    if (quest.ui && quest.ui.story && quest.dump) refreshQuests({ listOnly: true });
     return story.data;
   })();
   return story.loading;
@@ -6528,6 +8732,11 @@ function buildStoryIndex() {
   return index;
 }
 
+/** 任务栏「剧情」开着时，剧情进度一变就把列表重画（用户 2026-12-21） */
+function syncStoryToList() {
+  if (quest.ui && quest.ui.story && quest.dump) refreshQuests({ listOnly: true });
+}
+
 function saveStoryCfg() {
   clearTimeout(story.saveTimer);
   story.saveTimer = setTimeout(() => {
@@ -6543,26 +8752,20 @@ function saveStoryCfg() {
 }
 
 /**
- * 顶部横栏提示（用户 2026-11-30）：比 storyToast 更显眼，且能停久一点。
- * 点一下关掉，6 秒后自动收起。
+ * 提醒级通知（原「顶部横栏」）：取消勾选的任务被日志又勾回来时，告诉他换「不想做/失败」。
+ * 位置和普通通知一样（renderer/common/notice.js 定的固定位置），只是换琥珀色、停久一点。
  */
 function showQuestNotice(text) {
-  const el = $('#quest-notice');
-  if (!el) { storyToast(text); return; }
-  el.textContent = text;
-  el.classList.remove('hidden');
-  clearTimeout(showQuestNotice._timer);
-  showQuestNotice._timer = setTimeout(() => el.classList.add('hidden'), 6000);
+  notice(text, { ttl: 6000, warn: true });
 }
-$('#quest-notice')?.addEventListener('click', () => $('#quest-notice')?.classList.add('hidden'));
 
+/**
+ * 普通通知。**所有提示都走这里**，位置固定在窗口水平居中、贴上方。
+ * 以前这里自己管一个 2.8 秒的定时器，结果被重复调用时定时器被无限续命，提示永远不消失
+ * （用户 2026-12-01 报的"这个提示不会消失"）—— 现在计时/去重都交给 notice.js。
+ */
 function storyToast(text) {
-  const el = $('#story-toast');
-  if (!el) return;
-  el.textContent = text;
-  el.classList.remove('hidden');
-  clearTimeout(story.toastTimer);
-  story.toastTimer = setTimeout(() => el.classList.add('hidden'), 2800);
+  notice(text, { ttl: NOTICE_TTL });
 }
 
 /** 数据里的相对路径（storyline-icons/…、storyline-images/…）-> app:// 协议 */
@@ -6620,8 +8823,10 @@ function renderStorySteps(sl) {
   if (prog) prog.textContent = `${done} / ${total}`;
 
   const visibleSteps = storyVisibleSteps(sl);
+  const activeIndex = storyActiveStepIndex(visibleSteps.map((s) => storyStepDone(sl, s)));
   box.innerHTML = visibleSteps.map((s, visibleIndex) => {
-    const on = story.checked.has(storyKey(sl, s));
+    const on = storyStepDone(sl, s);
+    const isNext = visibleIndex === activeIndex;
     const badge = STORY_KIND[s.kind] || '';
     const items = (s.items || []).length
       ? `<div class="story-items">${s.items.map((i) => `<span class="story-item">${escapeHtml(i.name)}${i.count ? ` × ${i.count}` : ''}</span>`).join('')}</div>`
@@ -6651,19 +8856,22 @@ function renderStorySteps(sl) {
         worldX: m.worldX, worldY: m.worldY, worldZ: m.worldZ,
       }));
       const payload = { mapId, name: group[0].mapName, title: s.title, points };
-      const place = mapGroups.length > 1 ? `在地图上找 ${gi + 1}` : '在地图上找';
+      const place = mapGroups.length > 1 ? `定位 ${gi + 1}` : '定位';
       const label = points.length > 1 ? `${place}（${points.length} 处）` : place;
       const floors = [...new Set(group.map((m) => m.floor).filter(Boolean))].join('、');
       const tip = `${group[0].mapName || ''}${floors ? ` · ${floors}` : ''}${points.length > 1 ? ` · 共 ${points.length} 处` : ''}`;
-      return `<button type="button" class="story-jump" data-jump='${storyAttrJson(payload)}' title="${escapeHtml(tip || '在地图上找')}">${label}</button>`;
+      return `<button type="button" class="story-jump" data-jump='${storyAttrJson(payload)}' title="${escapeHtml(tip || '定位')}">${label}</button>`;
     }).join('');
-    return `<div class="story-step${on ? ' done' : ''}${s.kind === 'choice' ? ' choice' : ''}" data-pos="${visibleIndex}" data-shots='${storyAttrJson(shots)}'>
-      <label class="story-check" title="勾选=已完成">
-        <input type="checkbox" data-obj="${escapeHtml(storyKey(sl, s))}"${on ? ' checked' : ''}>
+    // 完成按钮（用户 2026-12-21）：勾选框换成「完成」；路线选择步骤的完成由选项决定，不画按钮。
+    const doneBtn = s.kind === 'choice'
+      ? ''
+      : `<button type="button" class="quest-row-done story-done-btn${on ? ' on' : ''}" data-done-pos="${visibleIndex}">${on ? '已完成' : '完成'}</button>`;
+    return `<div class="story-step${on ? ' done' : ''}${isNext ? ' checked' : ''}${s.kind === 'choice' ? ' choice' : ''}" data-pos="${visibleIndex}" data-shots='${storyAttrJson(shots)}'>
+      <span class="story-check" title="${isNext ? '已自动勾选：完成当前这一步后，下一条会自动勾上' : (on ? '已完成' : '未完成')}">
         <span>${visibleIndex + 1}</span>
-      </label>
+      </span>
       <div class="story-body">
-        <div class="story-step-title">${escapeHtml(s.title)}${badge ? `<span class="story-kind">${badge}</span>` : ''}${jump}</div>
+        <div class="story-step-title">${escapeHtml(s.title)}${badge ? `<span class="story-kind">${badge}</span>` : ''}<span class="story-kind story-next"${isNext ? '' : ' hidden'}>下一个</span>${jump}${doneBtn}</div>
         ${guide}
         ${items}${opts}
       </div>
@@ -6689,29 +8897,46 @@ function renderStorySteps(sl) {
     }
   };
 
-  /** 把 story.checked 的结果刷回每一行（级联会一次改好几行，别只改被点的那一行） */
+  /** 把完成状态刷回每一行（级联会一次改好几行，别只改被点的那一行；下一条自动勾选也跟着挪） */
   const repaintSteps = () => {
+    const flags = visibleSteps.map((s) => storyStepDone(sl, s));
+    const next = storyActiveStepIndex(flags);
     for (const row of box.querySelectorAll('.story-step')) {
       const pos = Number(row.getAttribute('data-pos'));
       const step = visibleSteps[pos];
       if (!step) continue;
-      const isOn = story.checked.has(storyKey(sl, step));
-      const input = row.querySelector('input[data-obj]');
-      if (input) input.checked = isOn;
-      row.classList.toggle('done', isOn);
+      const isDone = flags[pos];
+      const isNext = pos === next;
+      row.classList.toggle('done', isDone);
+      row.classList.toggle('checked', isNext);
+      const num = row.querySelector('.story-check');
+      if (num) num.title = isNext ? '已自动勾选：完成当前这一步后，下一条会自动勾上' : (isDone ? '已完成' : '未完成');
+      const nb = row.querySelector('.story-next');
+      if (nb) nb.hidden = !isNext;
+      const btn = row.querySelector('.story-done-btn');
+      if (btn) {
+        btn.classList.toggle('on', isDone);
+        btn.textContent = isDone ? '已完成' : '完成';
+      }
     }
     const p = storyProgress(sl);
     if (prog) prog.textContent = `${p.done} / ${p.total}`;
   };
 
-  for (const cb of box.querySelectorAll('input[data-obj]')) {
-    cb.addEventListener('change', () => {
-      const key = cb.getAttribute('data-obj');
-      const pos = Number(cb.closest('.story-step')?.getAttribute('data-pos'));
-      if (cb.checked) story.checked.add(key); else story.checked.delete(key);
-      applyCascade(pos, cb.checked);
+  // 勾选 → 完成（用户 2026-12-21）：点「完成」= 这一步和前面全部完成，下一条自动勾上；再点已完成的 = 撤销这一步和后面。
+  for (const b of box.querySelectorAll('.story-done-btn')) {
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const pos = Number(b.closest('.story-step')?.getAttribute('data-pos'));
+      const step = visibleSteps[pos];
+      if (!step) return;
+      const want = !storyStepDone(sl, step);
+      const key = storyKey(sl, step);
+      if (want) story.checked.add(key); else story.checked.delete(key);
+      applyCascade(pos, want);
       repaintSteps();
       saveStoryCfg();
+      syncStoryToList();
     });
   }
   // 路线选择按钮：点选/取消，存盘；同一组只保留一个选中值。
@@ -6730,6 +8955,7 @@ function renderStorySteps(sl) {
       }
       saveStoryCfg();
       // 选择可能改变后续步骤（门票 24 -> 53/60 步），立刻按新变体重画。
+      syncStoryToList();
       renderStorySteps(sl);
     });
   }
@@ -6906,8 +9132,7 @@ function initStories() {
   applyStoryProgress(state.gameMode);
   if (story.data) buildStoryIndex();   // 数据已经加载过就先建索引
 
-  const open = $('#story-open');
-  if (open) open.addEventListener('click', storyOpen);
+  // 任务栏头部的「剧情」按钮已删（用户 2026-12-21）：剧情仍可从任务的「剧情」筛选里看
   // 清空**本模式**的剧情进度（用户 2026-11-22）：老存档那份全局进度迁移时进了当前模式，
   // 想换个模式重来就得有地方清。勾错了也用它。
   const reset = $('#story-reset');
@@ -6918,11 +9143,12 @@ function initStories() {
       const n = story.checked.size;
       const c = Object.keys(story.choices).length;
       if (!n && !c) return;
-      if (!confirm(`清空 ${label} 模式下的剧情进度？（${n} 个已勾选步骤${c ? ` + ${c} 处路线选择` : ''}，其它模式不受影响）`)) return;
+      if (!confirm(`清空 ${label} 模式下的剧情进度？（${n} 个已完成步骤${c ? ` + ${c} 处路线选择` : ''}，其它模式不受影响）`)) return;
       story.checked.clear();                       // 指向 byMode[mode].checked 的同一个引用
       for (const k of Object.keys(story.choices)) delete story.choices[k];
       saveStoryCfg();
       renderStoryList();
+      syncStoryToList();
       storyToast(`已清空 ${label} 模式的剧情进度`);
     });
   }
@@ -7111,37 +9337,58 @@ function saveQuestCfg() {
     // **必须三份都带上** —— 主进程 config:set 对 quests 是整体替换（浅合并），
     // 只传当前模式会把另外两个模式的存档抹掉。
     const byMode = serializeByMode(quest.byMode);
-    api.setConfig({
-      quests: {
-        byMode,
-        hiddenObjectives: [...quest.hiddenObjectives],
-        open: quest.ui.open !== false,
-        mapOnly: quest.ui.mapOnly !== false,
-        locationOnly: quest.ui.locationOnly !== false,
-        // 关键：必须带上 filtersRev。主进程 config:set 对 quests 是整体替换，
-        // 少写这个键 -> 下次启动 migrateQuestFilters 认为还是老存档，把三个筛选又拨回出厂值。
-        filtersRev: 2,
-        showKill: Boolean(quest.ui.showKill),
-        taskColors: quest.ui.taskColors === true,
-        logSync: quest.ui.logSync !== false,
-        // 按商人分组（默认开）：关掉就是一张平铺的大列表，行上会补商人名
-        groupByTrader: quest.ui.groupByTrader !== false,
-        checkedOnly: Boolean(quest.ui.checkedOnly),
-        peerCheckedOnly: Boolean(quest.ui.peerCheckedOnly),
-        showDone: Boolean(quest.ui.showDone),
-        trader: quest.ui.trader || '',
-        levelMax: Number(quest.ui.levelMax) || 0,
-        opacity: Number(quest.ui.opacity) || 0.18,
-        // 底栏「本图要带」的收起/展开（记住上次的选择）
-        carryOpen: quest.ui.carryOpen !== false,
-        // 任务线：展开的线 + 视图偏好（进度在 byMode 里，见上）
-        showIgnored: Boolean(quest.ui.showIgnored),
-        lineExpanded: [...questLine.expanded],
-        lineAutoHide: questLine.autoHide !== false,
-        lineSingle: Boolean(questLine.showSingle),
-        lineView: questLine.view === 'graph' ? 'graph' : 'list',
-      },
-    }).catch(() => {});
+    // 从收集页识物窗口跳过来的「临时显示全部」（用户 2026-12-17）不存盘：
+    // 存盘这一刻把跳转前的快照当成 quest.ui 写进去，重启后读到的就是用户自己的筛选选择。
+    const liveUi = quest.ui;
+    const tempSnap = (questShowAll.active && questShowAll.temp && questShowAll.snap) ? questShowAll.snap : null;
+    if (tempSnap) quest.ui = { ...liveUi, ...tempSnap };
+    const questsPatch = {
+      byMode,
+      hiddenObjectives: [...quest.hiddenObjectives],
+      open: quest.ui.open !== false,
+      mapOnly: quest.ui.mapOnly !== false,
+      locationOnly: quest.ui.locationOnly !== false,
+      // 关键：必须带上 filtersRev。主进程 config:set 对 quests 是整体替换，
+      // 少写这个键 -> 下次启动 migrateQuestFilters 认为还是老存档，把三个筛选又拨回出厂值。
+      filtersRev: 2,
+      // 上次按哪个转生切点清过进度：不落盘的话，每次重启都会把用户重勾的任务再清一遍
+      cutoffSeen: { ...quest.cutoffSeen },
+      showKill: Boolean(quest.ui.showKill),
+      // 「击杀区」筛选（只看有击杀区的任务），2026-12-09 起和 showKill 分开存
+      killOnly: Boolean(quest.ui.killOnly),
+      taskColors: quest.ui.taskColors === true,
+      logSync: quest.ui.logSync !== false,
+      // 按商人分组（默认开）：关掉就是一张平铺的大列表，行上会补商人名
+      groupByTrader: quest.ui.groupByTrader !== false,
+      checkedOnly: Boolean(quest.ui.checkedOnly),
+      peerCheckedOnly: Boolean(quest.ui.peerCheckedOnly),
+      showDone: Boolean(quest.ui.showDone),
+      trader: quest.ui.trader || '',
+      levelMax: Number(quest.ui.levelMax) || 0,
+      opacity: Number(quest.ui.opacity) || 0.18,
+      // 底栏「本图要带」的收起/展开（记住上次的选择）
+      carryOpen: quest.ui.carryOpen !== false,
+      // 任务线：展开的线 + 视图偏好（进度在 byMode 里，见上）
+      showIgnored: Boolean(quest.ui.showIgnored),
+      // 「藏身处」筛选（2026-12-17）：记住上次是不是开着藏身处分类
+      hideout: Boolean(quest.ui.hideout),
+      // 「剧情」筛选（2026-12-21）：记住上次是不是开着剧情分类
+      story: Boolean(quest.ui.story),
+      // 「清筛 / 还原」跨重启记住（用户 2026-12-17）：只存正常清筛（temp=false）；
+      // 临时显示全部（收集页跳转）存 null，重启后按钮就是「清筛」、筛选是用户自己的。
+      showAll: (questShowAll.active && !questShowAll.temp)
+        ? { active: true, snap: { ...(questShowAll.snap || {}) } }
+        : null,
+      lineExpanded: [...questLine.expanded],
+      lineAutoHide: questLine.autoHide !== false,
+      lineSingle: Boolean(questLine.showSingle),
+      lineView: questLine.view === 'graph' ? 'graph' : 'list',
+      // 任务栏分组折叠状态跨重启记住（用户 2026-12-21）；临时显示全部（收集页跳转）不存盘
+      collapsedGroups: persistedCollapsedGroups(
+        (tempSnap && questShowAll.collapsedSnap) ? questShowAll.collapsedSnap : quest.collapsedTraders),
+    };
+    quest.ui = liveUi;
+    api.setConfig({ quests: questsPatch }).catch(() => {});
   }, 400);
 }
 
@@ -7167,6 +9414,7 @@ function syncQuestLayer() {
     quest.colorCoded = false;
     syncQuestColorStrips();
     view.setQuests([]);
+    view.setQuestKill({ on: false, zones: 0, spots: 0 });
     return 0;
   }
   // 谁勾了这个任务：'' = 我，其它是队友的 peerId
@@ -7184,9 +9432,16 @@ function syncQuestLayer() {
   }
 
   const items = [];
+  // 图例「任务标记 > 击杀区」的计数（2026-12-09）：本图已勾选任务一共有几个击杀区。
+  // **和 showKill 无关** —— 击杀区没画出来时图例也要显示"有几个"，用户才知道有没有/要不要打开。
+  let killZoneCount = 0;
+  let killSpotCount = 0;
   for (const task of quest.dump.tasks || []) {
     const owners = ownersOf.get(task.id);
     if (!owners) continue;
+    const kill = taskKillZones(task, mapId, { hiddenObjectives: quest.hiddenObjectives });
+    killZoneCount += kill.zones.length;
+    killSpotCount += kill.spots.length;
     const loc = taskLocation(task, mapId, { showKill: quest.ui.showKill, hiddenObjectives: quest.hiddenObjectives });
     if (!loc.zones.length && !loc.spots.length) continue;
     const tr = quest.tradersById.get(task.trader);
@@ -7196,6 +9451,9 @@ function syncQuestLayer() {
       label: `${task.name}${tr ? ` · ${tr.name}` : ''}`,
       zones: loc.zones,
       spots: loc.spots,
+      // 这个任务的击杀区（不受 showKill 影响）：图例「击杀区」的「→」定位、悬停数据都从这里取
+      killZones: kill.zones,
+      killSpots: kill.spots,
       mine: owners.has(''),
       peers,
       ownersText: questOwnersText(owners),
@@ -7213,8 +9471,62 @@ function syncQuestLayer() {
     });
   }
   view.setQuests(items);
+  // 手机投影：把本图的任务点推给手机（走 HTTP 轮询，见 server.js 的 setMarks）。
+  // 只发渲染需要的最少字段：多边形只留 outline，点只留 [x,z]。
+  // 同一个签名不重复推 —— setQuests 在一次状态刷新里可能被调好几次。
+  pushMobileMarks(items, mapId);
+  // 图例「任务标记 > 击杀区」：开关状态（= showKill）+ 本图击杀区总数（没画出来也要有数）
+  view.setQuestKill({ on: Boolean(quest.ui.showKill), zones: killZoneCount, spots: killSpotCount });
   syncQuestColorStrips();
   return items.length;
+}
+
+// ---------------------------------------------------------------- 手机投影：任务点
+// 手机端要显示"任务位置"，但那是渲染层算出来的（zones 是 outline 多边形，spots 是点），
+// 主进程根本不知道。所以这里精简后推过去，主进程塞进内嵌服务端，手机轮询 /m/api/marks 取。
+//
+// 为什么走轮询不走 WS：这些数据只在"勾任务 / 切图 / 取消勾选"时变，低频；
+// 而位置是高频的，必须走 WS。两种数据用两条路，各按各的节奏。
+let mobileMarksTimer = 0;
+let mobileMarksSig = '';
+
+function mobileMarksPayload(items, mapId) {
+  const out = [];
+  for (const it of items) {
+    const zones = [];
+    for (const z of it.zones || []) {
+      if (!Array.isArray(z.outline) || z.outline.length < 3) continue;
+      const ring = [];
+      for (const p of z.outline) {
+        if (Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1])) {
+          ring.push([Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10]);
+        }
+      }
+      if (ring.length >= 3) zones.push(ring);
+    }
+    const spots = [];
+    for (const s of it.spots || []) {
+      if (Number.isFinite(s.x) && Number.isFinite(s.z)) {
+        spots.push([Math.round(s.x * 10) / 10, Math.round(s.z * 10) / 10]);
+      }
+    }
+    if (!zones.length && !spots.length) continue;
+    out.push({ id: it.id, label: it.label || '', color: it.color || '', zones, spots });
+  }
+  return { map: mapId, items: out };
+}
+
+function pushMobileMarks(items, mapId) {
+  let payload = null;
+  try { payload = mobileMarksPayload(items, mapId); } catch { return; }
+  const sig = JSON.stringify(payload);
+  if (sig === mobileMarksSig) return;
+  mobileMarksSig = sig;
+  clearTimeout(mobileMarksTimer);
+  // 400ms 防抖：切图 / 勾任务会连着触发好几次，没必要每次都跨进程推一遍
+  mobileMarksTimer = setTimeout(() => {
+    try { api.mobileMarks(payload); } catch {}
+  }, 400);
 }
 
 /** 把颜色同步到已经画出来的任务行右侧条带（勾选后不整表重画也要立刻变色） */
@@ -7288,10 +9600,739 @@ function updateQuestGroupCount(row) {
     : String(total);
 }
 
-/** 轻量刷新状态栏的勾选数（勾选时不重算 filtered，只改数字） */
-function refreshQuestStatLight() {
-  const stat = $('#quest-stat');
-  if (stat) stat.textContent = stat.textContent.replace(/已勾选 \d+/, `已勾选 ${quest.checked.size}`);
+// ---------------------------------------------------------------------------
+// 任务栏「显示全部」（用户 2026-12-17，在「队友勾」右边）
+// ---------------------------------------------------------------------------
+// 任务栏「清筛 / 还原」（用户 2026-12-17，原叫「显示全部」，在「队友勾」右边、第一排）
+// 点一下：筛选切成「只打开已完成 + 不想做/失败 + 藏身处」，其它筛选（本图/有地点/击杀区/
+// 已勾/队友勾/商人/等级/搜索）全关，按钮变「还原」；再点一下把点之前那套筛选原样放回去。
+// 自己动手改了别的筛选 -> 退出这个状态（按钮变回「清筛」，旧快照作废）。
+// 正常清筛/还原跨重启记住（active + 快照存盘）；从收集页识物窗口跳任务时的「临时显示全部」
+// （temp=true）不存盘，筛选块盖一层覆盖层，点它恢复原本的位置与筛选，重启回到用户自己的筛选。
+// ---------------------------------------------------------------------------
+const questShowAll = { active: false, temp: false, snap: null, scrollTop: 0, collapsedSnap: null };
+const QUEST_SHOW_ALL_KEYS = [
+  'mapOnly', 'locationOnly', 'killOnly', 'checkedOnly', 'peerCheckedOnly',
+  'showDone', 'showIgnored', 'hideout', 'story', 'trader', 'levelMax', 'query',
+];
+
+/**
+ * 清筛后所有分类默认缩起来（用户 2026-12-17）：已完成 / 不想做失败 / 未完成 + 里面每个商人 /
+ * 藏身处 / 队友分组全部收起来，让用户先看到一组标题，想看的再点开。
+ */
+function collapseAllQuestGroups() {
+  const ids = new Set(['__done__', '__ignored__', '__undone__', '__hideout__', '__peer_shared__', '__story__']);
+  for (const sl of (story.data && story.data.storylines) || []) ids.add('__storyline__' + sl.id);
+  for (const fac of (hideoutUpgradeUi.list || [])) ids.add('__hideout__' + fac.key);
+  if (quest.tradersById) for (const id of quest.tradersById.keys()) ids.add(String(id));
+  for (const t of (quest.dump && quest.dump.tasks) || []) {
+    if (t && t.trader) ids.add(String(t.trader));
+  }
+  for (const id of ids) quest.collapsedTraders.add(id);
+}
+
+/** 把清筛前记下的折叠状态放回去（还原 / 手动改筛选退出清筛时用） */
+function restoreQuestCollapsedState() {
+  const snap = questShowAll.collapsedSnap;
+  questShowAll.collapsedSnap = null;
+  if (!snap) return;
+  quest.collapsedTraders.clear();
+  for (const k of snap) quest.collapsedTraders.add(k);
+}
+
+/** 把 quest.ui 的筛选状态同步到任务栏控件（清筛 / 还原 / 藏身处切换 / 定位任务后都走它） */
+function paintQuestFilterUi() {
+  const set = (sel, on) => { const el = $(sel); if (el) el.classList.toggle('active', Boolean(on)); };
+  // 只有启动了房间功能才显示「队伍 / 个人」模式开关（用户 2026-12-23）；
+  // 房间关掉时如果还停在队伍模式，自动回个人模式
+  const roomOn = !!(state.cfg && state.cfg.room && state.cfg.room.enabled);
+  if (!roomOn && quest.ui.peerCheckedOnly) quest.ui.peerCheckedOnly = false;
+  const peerOn = Boolean(quest.ui.peerCheckedOnly);
+  // 队伍模式强制取消「商人分组」（用户 2026-12-23）：列表按人分类，不按商人
+  if (peerOn) quest.ui.groupByTrader = false;
+  set('#qc-map', quest.ui.mapOnly);
+  set('#qc-loc', quest.ui.locationOnly);
+  set('#qc-kill', quest.ui.killOnly);
+  set('#qc-checked', quest.ui.checkedOnly);
+  set('#qc-peer', quest.ui.peerCheckedOnly);
+  const peerModeBtn = $('#qc-peer');
+  if (peerModeBtn) {
+    peerModeBtn.classList.toggle('hidden', !roomOn);
+    peerModeBtn.textContent = quest.ui.peerCheckedOnly ? '个人' : '队伍';
+    peerModeBtn.setAttribute('aria-pressed', quest.ui.peerCheckedOnly ? 'true' : 'false');
+  }
+  set('#qc-done', quest.ui.showDone);
+  set('#qc-ignored', quest.ui.showIgnored);
+  set('#qc-group', quest.ui.groupByTrader !== false);
+  const groupBtn = $('#qc-group');
+  if (groupBtn) groupBtn.disabled = peerOn;
+  set('#qc-hideout', quest.ui.hideout);
+  set('#qc-story', quest.ui.story);
+  const tr = $('#quest-trader'); if (tr) tr.value = quest.ui.trader || '';
+  const lv = $('#quest-level'); if (lv) lv.value = String(Number(quest.ui.levelMax) || 0);
+  const q = $('#quest-q'); if (q && q.value !== (quest.ui.query || '')) q.value = quest.ui.query || '';
+  const btn = $('#qc-showall');
+  if (btn) {
+    btn.classList.toggle('active', questShowAll.active);
+    btn.textContent = questShowAll.active ? '还原' : '清筛';
+  }
+  // 临时显示全部（收集页跳转）：筛选这一整块盖住不让点
+  const cover = $('#quest-tools-cover');
+  if (cover) cover.classList.toggle('hidden', !(questShowAll.active && questShowAll.temp));
+}
+
+function applyQuestShowAll() {
+  if (!questShowAll.active) {
+    const snap = {};
+    for (const k of QUEST_SHOW_ALL_KEYS) snap[k] = quest.ui[k];
+    questShowAll.snap = snap;
+    // 记住清筛前的折叠状态，还原时放回去
+    questShowAll.collapsedSnap = new Set(quest.collapsedTraders);
+  }
+  questShowAll.active = true;
+  quest.ui.mapOnly = false;
+  quest.ui.locationOnly = false;
+  quest.ui.killOnly = false;
+  quest.ui.checkedOnly = false;
+  quest.ui.peerCheckedOnly = false;
+  // 用户 2026-12-17 补充：清筛时藏身处也要打开，像已完成一样单独成一组分类（放在「未完成」下面）
+  quest.ui.hideout = true;
+  quest.ui.story = true;
+  quest.ui.showDone = true;
+  quest.ui.showIgnored = true;
+  quest.ui.trader = '';
+  quest.ui.levelMax = 0;
+  quest.ui.query = '';
+  // 用户 2026-12-17：清筛后所有的类默认缩起来，而不是展开
+  collapseAllQuestGroups();
+  paintQuestFilterUi();
+}
+
+/**
+ * 从「收集」页识物窗口跳任务（用户 2026-12-17）：临时显示全部 ——
+ * 筛选块盖一层「查看任务中，点击恢复原本位置与筛选」的覆盖层，点它才恢复；不存盘，重启就回到用户自己的筛选。
+ */
+function enterTempQuestShowAll() {
+  if (!questShowAll.active) applyQuestShowAll();
+  questShowAll.temp = true;
+  const list = $('#quest-list');
+  questShowAll.scrollTop = list ? list.scrollTop : 0;
+  paintQuestFilterUi();
+}
+
+function restoreQuestShowAll() {
+  if (!questShowAll.active) return;
+  const snap = questShowAll.snap || {};
+  for (const k of QUEST_SHOW_ALL_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(snap, k)) quest.ui[k] = snap[k];
+  }
+  const wasTemp = questShowAll.temp;
+  const scrollTop = questShowAll.scrollTop;
+  questShowAll.active = false;
+  questShowAll.temp = false;
+  questShowAll.snap = null;
+  questShowAll.scrollTop = 0;
+  restoreQuestCollapsedState();
+  paintQuestFilterUi();
+  // 临时显示全部点覆盖层恢复：等列表按原本筛选重建完，再滚回原本的位置
+  if (wasTemp) {
+    const list = $('#quest-list');
+    if (list) setTimeout(() => { list.scrollTop = scrollTop; }, 0);
+  }
+}
+
+function cancelQuestShowAll() {
+  if (!questShowAll.active) return;
+  questShowAll.active = false;
+  questShowAll.temp = false;
+  questShowAll.snap = null;
+  questShowAll.scrollTop = 0;
+  restoreQuestCollapsedState();
+  const btn = $('#qc-showall');
+  if (btn) { btn.classList.remove('active'); btn.textContent = '清筛'; }
+  const cover = $('#quest-tools-cover');
+  if (cover) cover.classList.add('hidden');
+}
+
+// ---------------------------------------------------------------------------
+// 任务栏「藏身处」筛选（用户 2026-12-17，在商人分类右边）
+// 像任务一样列出藏身处升级需求：每个设施一组（像商人组），组里每一级一行（像任务行）——
+//   勾选（淡蓝）= 只标当前这一级（已建到的最高级；用户 2026-12-21：已完成的不再勾选）。
+//          等级数据仍是 settings.hideoutLevelsByMode，改级别后收集窗口 / 查价浮窗里的藏身处需求跟着消失；
+//   展开 = 这一级要交的材料（物品图标 + 名称 + 数量，需战局内找到的标红）+ 前置设施等级。
+// 数据走主进程 IPC hideout:upgrades（market-dump.hideout.modules + 中文名/图标）。
+// ---------------------------------------------------------------------------
+const hideoutUpgradeUi = { list: null, loading: null, tried: false };
+
+function ensureHideoutUpgrades() {
+  if (hideoutUpgradeUi.list && hideoutUpgradeUi.list.length) return Promise.resolve(hideoutUpgradeUi.list);
+  if (hideoutUpgradeUi.loading) return hideoutUpgradeUi.loading;
+  hideoutUpgradeUi.loading = (async () => {
+    try {
+      const list = await api.hideoutUpgrades();
+      hideoutUpgradeUi.list = Array.isArray(list) ? list : [];
+      // 用户 2026-12-21：藏身处也是层级分类 —— 一级「藏身处」、二级每个设施一组；
+      // 一级和二级每次打开软件都默认收起（折叠状态只在内存里，不写进设置）。
+      quest.collapsedTraders.add('__hideout__');
+      for (const fac of hideoutUpgradeUi.list) quest.collapsedTraders.add('__hideout__' + fac.key);
+    } catch (e) {
+      console.warn('藏身处升级清单读取失败', e);
+      hideoutUpgradeUi.list = [];
+    } finally {
+      hideoutUpgradeUi.loading = null;
+      hideoutUpgradeUi.tried = true;
+    }
+    return hideoutUpgradeUi.list;
+  })();
+  return hideoutUpgradeUi.loading;
+}
+
+function hideoutBuiltLevel(key) {
+  return Math.max(0, Number(hideoutLevelsCfg()[key]) || 0);
+}
+
+/** 藏身处升级明细（展开后）：前置设施等级 + 需求物品（图标 / 数量 / 名称 / 需战局内找到） */
+function hideoutDetail(lv) {
+  const detailBox = document.createElement('div');
+  detailBox.className = 'quest-detail hideout-detail';
+  if (lv.stations && lv.stations.length) {
+    const line = document.createElement('div');
+    line.className = 'quest-obj';
+    line.innerHTML = '<span class="quest-obj-type">前置设施</span>'
+      + `<span class="quest-obj-text">${escapeHtml(lv.stations.map((s) => `${s.name} Lv${s.level}`).join('、'))}</span>`;
+    detailBox.appendChild(line);
+  }
+  for (const r of (lv.requirements || [])) {
+    const line = document.createElement('div');
+    line.className = 'quest-obj hideout-req' + (r.fir ? ' fir' : '');
+    const icon = r.icon
+      ? `<img class="hideout-req-icon" loading="lazy" alt="" src="app://data/item-icons/${escapeHtml(r.icon)}" />`
+      : '<span class="hideout-req-icon"></span>';
+    line.innerHTML = icon
+      + `<span class="quest-obj-type">×${r.count}</span>`
+      + `<span class="quest-obj-text">${escapeHtml(r.name || r.id)}</span>`
+      + (r.fir ? '<span class="hideout-req-fir">需战局内找到</span>' : '');
+    detailBox.appendChild(line);
+  }
+  if (!detailBox.childElementCount) {
+    detailBox.innerHTML = '<div class="quest-obj"><span class="quest-obj-text">这一级没有材料需求</span></div>';
+  }
+  return detailBox;
+}
+
+/**
+ * 藏身处升级的一行（像任务行）：左侧不设勾选框，右侧一颗大「完成」按钮（用户 2026-12-17：
+ * 「藏身处，完成按钮做大，左侧不需要勾选框」）；点名字展开材料明细。
+ * 「完成」= 已建到这一级（和设置页「藏身处设施等级」同一份数据）；再点「已完成」撤销（退回上一级）。
+ * 已完成的（已建）行只留一排任务名、按钮也缩小（用户 2026-12-17：「完成的任务就只留下一排任务名，完成按钮也缩小」）。
+ */
+function hideoutRow(fac, lv) {
+  const built = hideoutBuiltLevel(fac.key);
+  const isBuilt = lv.level <= built;
+  // 只有「下一级」（built+1）展开多行；已建的、以及更后面的等级都压成只剩名字
+  // （用户 2026-12-19：非下一级的跟已完成的一样，缩小为只剩名字）
+  const isNext = lv.level === built + 1;
+  // 淡蓝"勾选"只标「正准备升级的下一级」（built + 1），已建好的等级不再勾选。
+  // 用户 2026-12-21 纠正：情报中心做到 2 级、正在做 3 级，亮的应该是 3 级（不是已建的 2 级）。
+  const isCurrent = isNext;
+  const compact = isBuilt || !isNext;
+  const rowKey = `h:${fac.key}:${lv.level}`;
+  const rowEl = document.createElement('div');
+  rowEl.className = 'quest-row hideout-row' + (isCurrent ? ' checked' : '') + (compact ? ' compact' : '');
+  rowEl.dataset.hideoutKey = fac.key;
+  rowEl.dataset.hideoutLevel = String(lv.level);
+
+  const mainEl = document.createElement('div');
+  mainEl.className = 'quest-row-main' + (compact ? ' hideout-main-compact' : '');
+
+  const text = document.createElement('div');
+  text.className = 'quest-row-text';
+  const name = document.createElement('div');
+  name.className = 'quest-row-name';
+  name.textContent = `${fac.name} ${lv.level} 级`;
+  if (compact) {
+    // 已完成的 / 非下一级的：只留一排任务名（不要副标题、不要角标，高度压到一行）
+    text.appendChild(name);
+  } else {
+    const reqs = lv.requirements || [];
+    const firCount = reqs.filter((r) => r.fir).length;
+    const sub = document.createElement('div');
+    sub.className = 'quest-row-sub';
+    const subParts = [`升级需求 ${reqs.length} 项`];
+    if (firCount) subParts.push(`其中 ${firCount} 项需战局内找到`);
+    if (lv.stations && lv.stations.length) {
+      subParts.push('需先建 ' + lv.stations.map((s) => `${s.name} Lv${s.level}`).join('、'));
+    }
+    sub.textContent = subParts.join(' · ');
+    const badges = document.createElement('div');
+    badges.className = 'quest-row-badges';
+    badges.innerHTML = '<span class="qbadge lv" title="下一级要建的就是它">下一级</span>';
+    text.append(name, sub, badges);
+  }
+
+  const actions = document.createElement('div');
+  actions.className = 'quest-row-actions hideout-actions';
+  const doneBtn = document.createElement('button');
+  doneBtn.type = 'button';
+  doneBtn.className = 'hideout-done-btn' + (isBuilt ? ' on' : '') + (compact ? ' compact' : '');
+  doneBtn.textContent = isBuilt ? '已完成' : '完成';
+  doneBtn.title = isBuilt
+    ? '点一下撤销：这一级退回未建（已建等级退回到上一级）'
+    : '记成已建到这一级（和设置页「藏身处设施等级」是同一份数据）';
+  doneBtn.addEventListener('click', (e) => {
+    e.stopPropagation(); // 别顺手把这一行展开/收起
+    const cur = hideoutBuiltLevel(fac.key);
+    // 完成第 N 级 = 已建到 N 级（比它低的自动跟着完成）；撤销第 N 级 = 退回到 N-1 级
+    saveHideoutLevel(fac.key, isBuilt ? Math.min(cur, lv.level - 1) : Math.max(cur, lv.level));
+    refreshQuests();   // 这一级上下都要跟着变状态，整组重画最省事
+  });
+  actions.appendChild(doneBtn);
+
+  mainEl.append(text, actions);
+  rowEl.appendChild(mainEl);
+
+  mainEl.addEventListener('click', (e) => {
+    if (doneBtn.contains(e.target)) return;
+    if (quest.expanded.has(rowKey)) quest.expanded.delete(rowKey);
+    else quest.expanded.add(rowKey);
+    const old = rowEl.querySelector('.quest-detail');
+    if (old) old.remove();
+    else rowEl.appendChild(hideoutDetail(lv));
+  });
+  if (quest.expanded.has(rowKey)) rowEl.appendChild(hideoutDetail(lv));
+  return rowEl;
+}
+
+/**
+ * 藏身处分类（像「已完成 / 不想做/失败」一样单独成组，排在「未完成」下面）。
+ * 用户 2026-12-17：「清筛时藏身处也要打开，也要像已完成一样分类」「藏身处分一个大类，不分小类」——
+ * 整个藏身处只有这一个分组，里面直接把每个设施的每一级平铺成行（不再按设施再分小类）。
+ * 返回 { levels, built }（状态栏用），没数据时返回 null。
+ */
+function appendHideoutSection(list, mapId) {
+  if (!list) return null;
+  // 数据还没回来 / 读失败：放一个占位分组，加载完自动重画
+  if (!hideoutUpgradeUi.list || !hideoutUpgradeUi.list.length) {
+    const sec = document.createElement('section');
+    sec.className = 'quest-trader-group quest-bucket';
+    const head = document.createElement('div');
+    head.className = 'quest-trader-head quest-bucket-head';
+    head.innerHTML = '<span class="legend-caret">▼</span><span class="quest-trader-name">藏身处</span>';
+    sec.appendChild(head);
+    const body = document.createElement('div');
+    body.className = 'quest-bucket-body';
+    if (!hideoutUpgradeUi.tried) {
+      body.innerHTML = '<div class="quest-empty">正在加载藏身处数据…</div>';
+      ensureHideoutUpgrades().then(() => { if (quest.ui.hideout) refreshQuests({ listOnly: true }); });
+    } else {
+      body.innerHTML = '<div class="quest-empty">藏身处数据没加载出来：读不到 data/market-dump.json。等几秒再点一次「藏身处」（价格刷新会在后台重抓）；一直这样就把软件目录下 data 文件夹里的 market-dump.json 补回来。</div>';
+    }
+    sec.appendChild(body);
+    list.appendChild(sec);
+    return null;
+  }
+
+  // 搜索词（和任务共用同一个搜索框）：设施名或需求物品名命中才留
+  const q = String(quest.ui.query || '').trim().toLowerCase();
+  const rowsData = [];
+  let builtTotal = 0;
+  for (const fac of hideoutUpgradeUi.list) {
+    const facMatch = !q
+      || String(fac.name || '').toLowerCase().includes(q)
+      || String(fac.key || '').toLowerCase().includes(q);
+    const levels = (fac.levels || []).filter((lv) => facMatch
+      || (lv.requirements || []).some((r) => String(r.name || '').toLowerCase().includes(q)));
+    if (!levels.length) continue;
+    const built = hideoutBuiltLevel(fac.key);
+    builtTotal += levels.filter((lv) => lv.level <= built).length;
+    // 「已勾」筛选对藏身处也生效（用户 2026-12-21）：只显示每个设施正准备升级的下一级
+    const shown = quest.ui.checkedOnly ? levels.filter((lv) => lv.level === built + 1) : levels;
+    for (const lv of shown) rowsData.push({ fac, lv });
+  }
+  const bucket = questBucketSection({ id: '__hideout__', name: '藏身处', count: rowsData.length }, mapId, (body) => {
+    if (!rowsData.length) {
+      body.innerHTML = quest.ui.checkedOnly
+        ? '<div class="quest-empty">按「已勾」筛选后，没有正准备升级的藏身处（全部满级或没有匹配）。</div>'
+        : '<div class="quest-empty">没有匹配的藏身处升级，换个关键词试试。</div>';
+      return;
+    }
+    // 用户 2026-12-21：按设施分成二级组（像剧情的主线分组那样），不再用橙色粗线平铺；
+    // 每个设施组都有自己的折叠键，默认收起（见 ensureHideoutUpgrades 的初始化）。
+    for (const fac of hideoutUpgradeUi.list) {
+      const facRows = rowsData.filter((r) => r.fac.key === fac.key);
+      if (!facRows.length) continue;
+      body.appendChild(hideoutFacilitySection(fac, facRows));
+    }
+  });
+  list.appendChild(bucket);
+  return { levels: rowsData.length, built: builtTotal };
+}
+
+/** 藏身处二级组：一个设施一组，默认收起，组里是该设施的等级行 */
+function hideoutFacilitySection(fac, rows) {
+  const id = '__hideout__' + fac.key;
+  const sec = document.createElement('section');
+  sec.className = 'quest-trader-group quest-subgroup hideout-group';
+  const collapsed = quest.collapsedTraders.has(id);
+  sec.classList.toggle('collapsed', collapsed);
+
+  const built = hideoutBuiltLevel(fac.key);
+  const builtShown = rows.filter((r) => r.lv.level <= built).length;
+  const head = document.createElement('div');
+  head.className = 'quest-trader-head';
+  const facilityDone = rows.length > 0 && builtShown === rows.length;
+  head.innerHTML = `
+    <span class="legend-caret">${collapsed ? '▶' : '▼'}</span>
+    <span class="quest-trader-name"></span>
+    <span class="quest-trader-count"></span>`;
+  head.querySelector('.quest-trader-name').textContent = fac.name || fac.key;
+  head.querySelector('.quest-trader-count').innerHTML = facilityDone
+    ? '<span class="quest-done-check" title="全部完成">✓</span>'
+    : builtShown
+      ? `<span class="quest-trader-checked">✓${builtShown}</span> / ${rows.length}`
+      : String(rows.length);
+  head.addEventListener('click', () => {
+    const willCollapse = !quest.collapsedTraders.has(id);
+    if (willCollapse) quest.collapsedTraders.add(id);
+    else quest.collapsedTraders.delete(id);
+    sec.classList.toggle('collapsed', willCollapse);
+    head.querySelector('.legend-caret').textContent = willCollapse ? '▶' : '▼';
+    if (willCollapse) alignCollapsedHeadIfStuck(sec, $('#quest-list'));
+  });
+  sec.appendChild(head);
+
+  const body = document.createElement('div');
+  body.className = 'quest-rows';
+  for (const r of rows) body.appendChild(hideoutRow(r.fac, r.lv));
+  sec.appendChild(body);
+  return sec;
+}
+
+// ---------------------------------------------------------------------------
+// 任务栏「剧情」筛选（用户 2026-12-21）：逻辑像藏身处（单独一个大组，排在藏身处后面），
+// 但每条主线各自分一组（不再是粗橙线平铺）。组里每步一行，能勾选（和剧情弹窗同一份进度、
+// 同一套前后级联）、展开看攻略/物品/路线选择、跳地图点位。
+// ---------------------------------------------------------------------------
+function storyStepDone(sl, s) {
+  return s.kind === 'choice'
+    ? Boolean(story.choices[storyChoiceKey(sl, s)])
+    : story.checked.has(storyKey(sl, s));
+}
+
+function storyStepDetail(sl, s) {
+  const detail = document.createElement('div');
+  detail.className = 'quest-detail quest-story-detail';
+  const shots = (s.images || []).map(storyAsset);
+  detail.setAttribute('data-shots', JSON.stringify(shots));
+  if (s.guideHtml) {
+    const g = document.createElement('div');
+    g.className = 'story-guide rich';
+    g.innerHTML = s.guideHtml.replace(/<img src="([^"]+)"/g, (m, p) => `<img src="${storyAsset(p)}" alt="" loading="lazy" data-shot="${escapeHtml(p)}"`);
+    detail.appendChild(g);
+  } else if (s.guide) {
+    const g = document.createElement('div');
+    g.className = 'story-guide';
+    g.textContent = s.guide;
+    detail.appendChild(g);
+  }
+  if ((s.items || []).length) {
+    const items = document.createElement('div');
+    items.className = 'story-items';
+    for (const it of s.items) {
+      const chip = document.createElement('span');
+      chip.className = 'story-item';
+      chip.textContent = `${it.name}${it.count ? ` × ${it.count}` : ''}`;
+      items.appendChild(chip);
+    }
+    detail.appendChild(items);
+  }
+  if ((s.options || []).length) {
+    const choiceKey = storyChoiceKey(sl, s);
+    const chosen = story.choices[choiceKey] || '';
+    const opts = document.createElement('div');
+    opts.className = 'story-opts';
+    for (const o of s.options) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'story-opt' + (chosen === o.value ? ' on' : '');
+      b.dataset.value = o.value;
+      const t = document.createElement('b');
+      t.textContent = o.title || '';
+      b.appendChild(t);
+      if (o.desc) {
+        const d = document.createElement('span');
+        d.textContent = o.desc;
+        b.appendChild(d);
+      }
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!o.value) return;
+        if (story.choices[choiceKey] === o.value) delete story.choices[choiceKey];
+        else story.choices[choiceKey] = o.value;
+        saveStoryCfg();
+        // 选择可能改变后续步骤（分支变体），弹窗开着要重画，任务栏也重画
+        const dlg = $('#story-dialog');
+        if (story.current === sl.id && dlg && dlg.open) renderStorySteps(sl);
+        refreshQuests({ listOnly: true });
+        // 任务栏点开的剧情详情卡也开着的话：重画卡片里的内容，让选中态跟上
+        const card = $('#info-card');
+        if (card && !card.classList.contains('hidden') && card.dataset.storyKey) {
+          const oldDetail = card.querySelector('.quest-story-detail');
+          if (oldDetail) card.replaceChild(storyStepDetail(sl, s), oldDetail);
+        }
+      });
+      opts.appendChild(b);
+    }
+    detail.appendChild(opts);
+  }
+  // 攻略截图放大
+  for (const img of detail.querySelectorAll('.story-guide img')) {
+    img.addEventListener('click', (e) => {
+      e.stopPropagation();
+      let list = [];
+      try { list = JSON.parse(detail.getAttribute('data-shots') || '[]'); } catch { list = []; }
+      const src = img.getAttribute('src');
+      const i = list.indexOf(src);
+      storyShowShot(list.length ? list : [src], i >= 0 ? i : 0);
+    });
+    img.addEventListener('error', () => img.classList.add('missing'));
+  }
+  return detail;
+}
+
+function storyQuestRow(sl, s, visibleIndex, visibleSteps, mapId) {
+  const key = storyKey(sl, s);
+  const done = storyStepDone(sl, s);
+  // 勾选（进行中）自动算：已完成条目的下一条；一条都没完成就不勾（用户 2026-12-21）
+  const activeIndex = storyActiveStepIndex(visibleSteps.map((x) => storyStepDone(sl, x)));
+  const active = visibleIndex === activeIndex;
+  const rowEl = document.createElement('div');
+  rowEl.className = 'quest-row quest-story-row' + (active ? ' checked' : '') + (done ? ' done' : '');
+  rowEl.dataset.storyRow = key;
+  const mainEl = document.createElement('div');
+  mainEl.className = 'quest-row-main';
+
+  // 左边显示步骤序号；勾选状态（淡蓝高亮）自动算，不再用手点勾选框标完成。
+  const checkHit = document.createElement('span');
+  checkHit.className = 'story-index';
+  checkHit.title = active ? '已自动勾选：已完成条目的下一条' : (done ? '这一步已完成' : '');
+  const numCircle = document.createElement('span');
+  numCircle.className = 'story-num-circle';
+  numCircle.textContent = String(visibleIndex + 1);
+  checkHit.appendChild(numCircle);
+  checkHit.addEventListener('click', (e) => e.stopPropagation());
+
+  const text = document.createElement('div');
+  text.className = 'quest-row-text';
+  const name = document.createElement('div');
+  name.className = 'quest-row-name';
+  name.textContent = s.title || '';
+  const badges = document.createElement('div');
+  badges.className = 'quest-row-badges';
+  const kind = document.createElement('span');
+  kind.className = 'qbadge story-kind-badge';
+  kind.textContent = STORY_KIND[s.kind] || '步骤';
+  const num = document.createElement('span');
+  num.className = 'qbadge';
+  num.textContent = `${visibleIndex + 1}/${visibleSteps.length}`;
+  badges.append(kind, num);
+  const maps = (s.maps && s.maps.length) ? s.maps : (s.map ? [s.map] : []);
+  if (mapId && maps.some((m) => m && m.id === mapId)) {
+    const here = document.createElement('span');
+    here.className = 'qbadge lv';
+    here.textContent = '本图';
+    badges.appendChild(here);
+  }
+  text.append(name, badges);
+
+  const actions = document.createElement('div');
+  actions.className = 'quest-row-actions quest-story-actions';
+  for (const [mapIdJump, group] of storyPointGroups(maps)) {
+    const points = group.map((m) => ({
+      x: m.x, y: m.y, w: m.w, h: m.h, floor: m.floor,
+      worldX: m.worldX, worldY: m.worldY, worldZ: m.worldZ,
+    }));
+    const payload = { mapId: mapIdJump, name: group[0].mapName, title: s.title, points };
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'story-jump';
+    b.textContent = points.length > 1 ? `定位(${points.length})` : '定位';
+    b.title = `${group[0].mapName || ''}${points.length > 1 ? ` · 共 ${points.length} 处` : ''}`;
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      jumpToStoryMap(payload);
+    });
+    actions.appendChild(b);
+  }
+  // 绿色 √（已完成）+「完成」按钮：和普通任务行一样，完成 = 这一步和前面全部完成，下一条自动勾选。
+  if (done) {
+    const tick = document.createElement('span');
+    tick.className = 'quest-row-tick';
+    tick.textContent = '✓';
+    tick.title = '这一步已完成';
+    tick.setAttribute('aria-label', '已完成');
+    actions.appendChild(tick);
+  }
+  if (s.kind !== 'choice') {
+    const doneBtn = document.createElement('button');
+    doneBtn.type = 'button';
+    doneBtn.className = 'quest-row-done' + (done ? ' on' : '');
+    doneBtn.textContent = done ? '已完成' : '完成';
+    doneBtn.title = done
+      ? '点一下撤销：这一步和后面已完成的步骤都会取消'
+      : '记成已完成：前面没完成的步骤会一起标完成，下一条自动勾选';
+    doneBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const want = !storyStepDone(sl, s);
+      if (want) story.checked.add(key); else story.checked.delete(key);
+      for (const i of storyCascadeTargets(visibleSteps.length, visibleIndex, want)) {
+        const k = storyKey(sl, visibleSteps[i]);
+        if (want) story.checked.add(k); else story.checked.delete(k);
+      }
+      saveStoryCfg();
+      const dlg = $('#story-dialog');
+      if (story.current === sl.id && dlg && dlg.open) renderStorySteps(sl);
+      refreshQuests({ listOnly: true });
+    });
+    actions.appendChild(doneBtn);
+  }
+
+  mainEl.append(checkHit, text, actions);
+  mainEl.addEventListener('click', (e) => {
+    if (checkHit.contains(e.target) || actions.contains(e.target)) return;
+    // 用户 2026-12-21：点剧情条目不再在行内展开，像其他任务的「详情」一样打开独立详情窗口，攻略放里面
+    showStoryCard(sl, s, visibleIndex, visibleSteps);
+  });
+  rowEl.appendChild(mainEl);
+  return rowEl;
+}
+
+/** 剧情条目的「详情」窗口（用户 2026-12-21）：复用任务详情卡 #info-card，里面是这一步的攻略/物品/路线 */
+function showStoryCard(sl, s, visibleIndex, visibleSteps) {
+  const card = $('#info-card');
+  if (!card) return;
+  const kind = STORY_KIND[s.kind] || '';
+  const num = visibleIndex != null && visibleSteps
+    ? `步骤 ${visibleIndex + 1}/${visibleSteps.length}` : '';
+  const done = storyStepDone(sl, s);
+  const active = visibleIndex != null && Array.isArray(visibleSteps)
+    && visibleIndex === storyActiveStepIndex(visibleSteps.map((x) => storyStepDone(sl, x)));
+  card.dataset.storyKey = storyKey(sl, s);
+  delete card.dataset.taskId;
+  card.innerHTML = `
+    <button class="close" id="info-close">×</button>
+    <h4>${escapeHtml(s.title || '')}</h4>
+    <div class="row">${escapeHtml(sl.name || '')}${kind ? ` · ${escapeHtml(kind)}` : ''}${num ? ` · ${escapeHtml(num)}` : ''}${done ? ' · 已完成' : ''}${active ? ' · 下一个' : ''}</div>`;
+  card.appendChild(storyStepDetail(sl, s));
+  card.classList.remove('hidden');
+  card.scrollTop = 0;
+  card.querySelector('#info-close').addEventListener('click', () => {
+    card.classList.add('hidden');
+    card.dataset.storyKey = '';
+    view.clearSwitchLink();
+  });
+}
+
+function appendStorySection(list, mapId) {
+  if (!list) return null;
+  if (!story.data) {
+    const sec = document.createElement('section');
+    sec.className = 'quest-trader-group quest-bucket';
+    const head = document.createElement('div');
+    head.className = 'quest-trader-head quest-bucket-head';
+    head.innerHTML = '<span class="legend-caret">▼</span><span class="quest-trader-name">剧情</span>';
+    sec.appendChild(head);
+    const body = document.createElement('div');
+    body.className = 'quest-bucket-body';
+    if (!story.tried) {
+      body.innerHTML = '<div class="quest-empty">正在加载剧情数据…</div>';
+      loadStorylines().then(() => { if (quest.ui.story) refreshQuests({ listOnly: true }); });
+    } else {
+      body.innerHTML = '<div class="quest-empty">剧情数据没加载出来：读不到 data/storylines.json。等几秒再点一次「剧情」；一直这样就重新装一版，或把软件目录下 data 文件夹里的 storylines.json 补回来。</div>';
+    }
+    sec.appendChild(body);
+    list.appendChild(sec);
+    return null;
+  }
+
+  const q = String(quest.ui.query || '').trim().toLowerCase();
+  const checkedOnly = Boolean(quest.ui.checkedOnly);
+  const groups = [];
+  let totalShown = 0;
+  let totalDone = 0;
+  for (const sl of (story.data.storylines || [])) {
+    const visible = storyVisibleSteps(sl);
+    const slMatch = !q || String(sl.name || '').toLowerCase().includes(q);
+    // 「已勾」= 该主线（二级类）已完成条目的下一条（用户 2026-12-21：显示下一条，不是已完成的）
+    const activeIndex = storyActiveStepIndex(visible.map((s) => storyStepDone(sl, s)));
+    const steps = [];
+    for (let i = 0; i < visible.length; i++) {
+      const s = visible[i];
+      const done = storyStepDone(sl, s);
+      if (checkedOnly && i !== activeIndex) continue;
+      if (!slMatch) {
+        const hay = [s.title, s.guide, ...(s.items || []).map((x) => x.name), ...(s.options || []).map((x) => `${x.title} ${x.desc || ''}`)]
+          .join(' ').toLowerCase();
+        if (!hay.includes(q)) continue;
+      }
+      steps.push({ s, i, done });
+    }
+    if (!steps.length) continue;
+    const prog = storyProgress(sl);
+    totalShown += steps.length;
+    totalDone += steps.filter((x) => x.done).length;
+    groups.push({ sl, visible, prog, steps });
+  }
+
+  const bucket = questBucketSection({ id: '__story__', name: '剧情', count: totalShown }, mapId, (body) => {
+    if (!groups.length) {
+      body.innerHTML = checkedOnly
+        ? '<div class="quest-empty">按「已勾」筛选后，没有已开始的剧情（先完成一步，下一条才会被勾选）。</div>'
+        : '<div class="quest-empty">没有匹配的剧情，换个关键词试试。</div>';
+      return;
+    }
+    for (const g of groups) {
+      const sl = g.sl;
+      const sec = document.createElement('section');
+      sec.className = 'quest-trader-group quest-story-group quest-subgroup';
+      const id = '__storyline__' + sl.id;
+      const collapsed = quest.collapsedTraders.has(id);
+      sec.classList.toggle('collapsed', collapsed);
+      const head = document.createElement('div');
+      head.className = 'quest-trader-head quest-story-head';
+      const storyDone = g.prog.total > 0 && g.prog.done === g.prog.total;
+      head.innerHTML = `<span class="legend-caret">${collapsed ? '▶' : '▼'}</span><span class="quest-trader-name"></span><span class="quest-trader-en"></span><span class="quest-trader-count"></span>`;
+      const icoWrap = document.createElement('span');
+      icoWrap.innerHTML = storyIconHtml(sl);
+      const icoEl = icoWrap.firstElementChild;
+      if (icoEl) {
+        const img = icoEl.querySelector('img');
+        if (img) img.addEventListener('error', () => img.remove());
+        head.insertBefore(icoEl, head.querySelector('.quest-trader-name'));
+      }
+      head.querySelector('.quest-trader-name').textContent = sl.name;
+      head.querySelector('.quest-trader-count').innerHTML = storyDone
+        ? '<span class="quest-done-check" title="全部完成">✓</span>'
+        : g.prog.done
+          ? `<span class="quest-trader-checked">✓${g.prog.done}</span> / ${g.prog.total}`
+          : String(g.prog.total);
+      head.addEventListener('click', () => {
+        const willCollapse = !quest.collapsedTraders.has(id);
+        if (willCollapse) quest.collapsedTraders.add(id); else quest.collapsedTraders.delete(id);
+        sec.classList.toggle('collapsed', willCollapse);
+        head.querySelector('.legend-caret').textContent = willCollapse ? '▶' : '▼';
+        if (willCollapse) alignCollapsedHeadIfStuck(sec, $('#quest-list'));
+      });
+      sec.appendChild(head);
+      const rows = document.createElement('div');
+      rows.className = 'quest-rows';
+      for (const x of g.steps) rows.appendChild(storyQuestRow(sl, x.s, x.i, g.visible, mapId));
+      sec.appendChild(rows);
+      body.appendChild(sec);
+    }
+  });
+  list.appendChild(bucket);
+  return { steps: totalShown, done: totalDone, stories: groups.length };
 }
 
 function refreshQuests({ listOnly = false } = {}) {
@@ -7302,13 +10343,15 @@ function refreshQuests({ listOnly = false } = {}) {
 
   if (!quest.dump) {
     list.innerHTML = '<div class="quest-empty">正在加载任务数据…</div>';
-    $('#quest-stat').textContent = '未加载';
     renderQuestCarry(); // 没数据就没有"要带"清单，顺手把底栏藏掉
     return;
   }
 
   const tasks = quest.dump.tasks || [];
   const mapId = currentMapId();
+  // 藏身处分类（用户 2026-12-17）：开「藏身处」= 在任务列表里多一个「藏身处」分组（像已完成一样置顶成组）
+  const wantHideout = Boolean(quest.ui.hideout);
+  const wantStory = Boolean(quest.ui.story);
   // 队友勾选的任务（房间共享）：筛选「队友勾选」用 ids，列表角标/展开明细用 byTask
   const peerIdx = peerQuestIndex(state.room && state.room.quests);
   quest.peerIdx = peerIdx;
@@ -7322,28 +10365,56 @@ function refreshQuests({ listOnly = false } = {}) {
     checked: quest.checked,
     peerCheckedOnly: Boolean(quest.ui.peerCheckedOnly),
     peerChecked: peerIdx.ids,
+    // 「击杀区」筛选（2026-12-09）：只看有击杀区的任务；画不画击杀区由 showKill（图例「击杀区」）管
+    killOnly: Boolean(quest.ui.killOnly),
     showKill: Boolean(quest.ui.showKill),
     levelMax: Number(quest.ui.levelMax) || 0,
-    // 已完成的任务默认从列表里隐掉（勾选没动，地图上照旧画）
+    // 「已完成」「不想做/失败」同一套归档筛选逻辑（用户 2026-12-11 统一）：平时都藏起来；
+    // 勾上之后不光放出来，还要**各自置顶成一个分组**（已完成在前，不想做/失败在后），
+    // 下面再套一个「未完成」组装剩下的。所以这里不能当"只看"用。
     doneIds: questLine.done,
     showDone: Boolean(quest.ui.showDone),
-    // 「不想做/失败」同理：默认隐掉，打开筛选才看得到（那是撤销的地方）
     ignoredIds: questLine.ignored,
     showIgnored: Boolean(quest.ui.showIgnored),
   };
   const filtered = filterTasks(tasks, quest.tradersById, filterOpts);
+  const peerOn = Boolean(quest.ui.peerCheckedOnly);
+  // 队伍模式下「已完成 / 不想做·失败」等其他分类组照常显示（用户 2026-12-23）：
+  // 不受「只看我/队友勾选」限制，仍按其他筛选条件（本图/有地点/搜索…）过滤。
+  const filteredAll = peerOn
+    ? filterTasks(tasks, quest.tradersById, { ...filterOpts, peerCheckedOnly: false })
+    : filtered;
   // 列表空了但"其实只是被已完成/不想做/失败筛掉了"：得说清楚，否则用户以为任务数据丢了。
-  // 注意这两个开关现在是"只看"语义（见 filterTasks 的注释），所以只在**都没开**时才提示，
-  // 否则用户已经在看那份清单了，再提示"点上面的已完成就能看回来"是自相矛盾的。
+  // 两个归档开关现在都是"放出来 + 置顶"，所以只在两个都没开时才提示"点上面的筛选就能看回来"。
   const noStatusFilter = !filterOpts.showDone && !filterOpts.showIgnored;
   // 这两个数字只为了"列表空了但其实是已完成/不想做/失败被隐藏了"那句提示。
   // 有搜索词时不光算它没用（空列表该说"没有匹配的任务"），而且要多跑两遍全量 filterTasks。
+  // 两类的隐藏数都要**按 id 再筛一遍**：勾上之后 filterTasks 返回的是"全部 + 该类置顶"，
+  // 直接取 length 会把普通任务也数进去（2026-12-11 统一语义时踩到）。
   const hiddenDoneCount = (!filterOpts.query && !filtered.length && noStatusFilter && filterOpts.doneIds.size)
-    ? filterTasks(tasks, quest.tradersById, { ...filterOpts, showDone: true }).length
+    ? filterTasks(tasks, quest.tradersById, { ...filterOpts, showDone: true })
+      .filter((t) => filterOpts.doneIds.has(t.id)).length
     : 0;
   const hiddenIgnoredCount = (!filterOpts.query && !filtered.length && noStatusFilter && filterOpts.ignoredIds.size)
-    ? filterTasks(tasks, quest.tradersById, { ...filterOpts, showIgnored: true }).length
+    ? filterTasks(tasks, quest.tradersById, { ...filterOpts, showIgnored: true })
+      .filter((t) => filterOpts.ignoredIds.has(t.id)).length
     : 0;
+  // 勾了「已完成」/「不想做/失败」：两类各自拎出来单独置顶（排在所有商人分组前面），
+  // 剩下的进「未完成」组照旧按商人分组。两边是同一套逻辑（用户 2026-12-11：
+  // 「就是会把 不想做/失败 和 未完成分成两类」）。
+  // 队伍模式（用户 2026-12-23）：这两个分类组用 filteredAll（照常显示），
+  // 「未完成」里剩下的才用只看被勾选的 filtered（按人分类）。
+  const pinDone = Boolean(quest.ui.showDone);
+  const pinIgnored = Boolean(quest.ui.showIgnored);
+  const doneTasks = pinDone ? filteredAll.filter((t) => questLine.done.has(t.id)) : [];
+  // 一条任务同时被标了完成和不想做/失败时只进「已完成」组，别在两组里各出现一次
+  const ignoredTasks = pinIgnored
+    ? filteredAll.filter((t) => questLine.ignored.has(t.id) && !questLine.done.has(t.id))
+    : [];
+  const restBase = peerOn ? filtered : filteredAll;
+  const restTasks = (pinDone || pinIgnored)
+    ? restBase.filter((t) => !questLine.done.has(t.id) && !questLine.ignored.has(t.id))
+    : restBase;
   let drawn;
   if (listOnly && quest.lastDrawn != null) {
     drawn = quest.lastDrawn;   // 搜索只改列表：地图那一坨一个都不重算
@@ -7356,27 +10427,30 @@ function refreshQuests({ listOnly = false } = {}) {
   }
 
   list.innerHTML = '';
+  let hideoutStat = null;
+  let storyStat = null;
   if (!tasks.length) {
     list.innerHTML = '<div class="quest-empty">任务数据没有加载出来，请重新打开程序试试。</div>';
-  } else if (!filtered.length) {
+  } else if (!filtered.length && !doneTasks.length && !ignoredTasks.length && !wantHideout && !wantStory) {
     let hint;
     if (hiddenDoneCount || hiddenIgnoredCount) {
       const parts = [];
       if (hiddenDoneCount) parts.push(`${hiddenDoneCount} 个<b>已完成</b>`);
       if (hiddenIgnoredCount) parts.push(`${hiddenIgnoredCount} 个<b>不想做/失败</b>`);
-      hint = `当前筛选下只剩 ${parts.join(' / ')} 的任务，它们默认被隐藏了。<br>点上面的「已完成」/「不想做/失败」可以单独看那份清单。`;
-    } else if (!noStatusFilter) {
-      // 已经开着一个状态筛选，但这份清单是空的：别说"被隐藏了"，直接告诉他这份清单里没有
-      const which = quest.ui.showDone && quest.ui.showIgnored ? '已完成 / 不想做/失败' : (quest.ui.showDone ? '已完成' : '不想做/失败');
-      hint = `「${which}」清单里没有符合当前筛选的任务。<br>这类清单只显示被标成该状态的任务，试试关掉"本图"或"有地点"。`;
-    } else if (quest.ui.checkedOnly && quest.ui.peerCheckedOnly) {
-      hint = '我和队友没有"都勾选"的任务。<br>两个筛选都开着时 = 只看交集（想看我或队友勾的，关掉其中一个）。';
-    } else if (quest.ui.peerCheckedOnly) {
-      hint = peerIdx.ids.size
-        ? '队友勾选的任务里没有符合当前筛选的。<br>试试关掉"本图"或"有地点"。'
-        : '还没有看到队友勾选的任务。<br>需要三件事同时成立：房间联机已连上、服务端支持共享勾选（新服务端）、队友那边确实勾了任务。';
+      hint = `当前筛选下只剩 ${parts.join(' / ')} 的任务，它们默认被隐藏了。<br>点上面的「已完成」/「不想做/失败」可以把它们放出来并置顶。`;
+    } else if (quest.ui.showDone) {
+      // 「已完成」是"放出来 + 置顶"，不是"只看"：列表空说明是别的筛选卡住了
+      hint = '当前筛选下没有任务。<br>「已完成」会把已完成的任务放到最前面（不是只看已完成），试试关掉"本图"或"有地点"。';
+    } else if (quest.ui.showIgnored) {
+      // 「不想做/失败」和「已完成」同一套：也是"放出来 + 置顶"，列表空同样是别的筛选卡住了
+      hint = '当前筛选下没有任务。<br>「不想做/失败」会把标成该状态的任务放到最前面（不是只看它们），试试关掉"本图"或"有地点"。';
     } else if (quest.ui.checkedOnly) {
+      // 「队伍模式」+「已勾选」同时开 = 只看我勾的再按人分组，所以提示跟单开「已勾选」一样
       hint = '还没有勾选任何任务。<br>取消"已勾选"筛选，搜索任务名后点左侧方框勾选。';
+    } else if (quest.ui.peerCheckedOnly) {
+      hint = (quest.checked.size || peerIdx.ids.size)
+        ? '队伍模式里没有符合当前筛选的。<br>试试关掉"本图"或"有地点"。'
+        : '还没有勾选任何任务。<br>勾选任务后，这里会按「自己 / 队友昵称」分组显示队伍里的任务。';
     } else {
       hint = (quest.ui.mapOnly !== false && mapId) ? '当前地图没有符合筛选的任务。<br>试试关掉"本图"或"有地点"。' : '没有匹配的任务，换个关键词试试。';
     }
@@ -7384,37 +10458,123 @@ function refreshQuests({ listOnly = false } = {}) {
   } else {
     // 不再截断行数：任务库一共 500 多条，以前只画前 400 行，
     // 关掉「本图」看全部时最后那一百个任务就永远看不见了。
-    if (quest.ui.groupByTrader === false) {
-      // 不分商人：全部任务平铺成一张列表，按等级/名字排（行上补商人名，否则看不出是谁给的任务）
-      const flat = [...filtered].sort((a, b) => (a.level || 0) - (b.level || 0) || String(a.name).localeCompare(String(b.name), 'zh'));
-      const rows = document.createElement('div');
-      rows.className = 'quest-rows quest-rows-flat';
-      for (const t of flat) rows.appendChild(questRow(t, mapId, { showTrader: true }));
-      list.appendChild(rows);
-    } else {
-      const groups = groupTasks(filtered, quest.tradersById);
-      const frag = document.createDocumentFragment();
-      for (const g of groups) frag.appendChild(questTraderSection(g, mapId));
-      list.appendChild(frag);
+    // 勾了「已完成」/「不想做/失败」：各自一个分组钉在最上面（已完成在前），
+    // 下面再套一个「未完成」组装剩下的（用户 2026-12-09 要的已完成组、当天补的未完成组；
+    // 2026-12-11 又把不想做/失败统一成同一套："就是会把 不想做/失败 和 未完成分成两类"）。
+    // 未完成组里仍按商人分。折叠状态记在 '__done__' / '__ignored__' / '__undone__' 上。
+    // 「队伍任务」（原「队友勾」，用户 2026-12-21 改名并改分组）：开着筛选就按**谁勾选**分组，
+    // 一个勾选的人一组：最上面「自己」，下面每个队友一组（用户给的样式：
+    // 自己 / 任务n 任务a 任务b / 队友名字 / 任务a 任务k 任务b）。同一条任务被几个人勾了，
+    // 就在每个人的组里各出现一次（"可以重复"）；地图上的点仍按任务去重 —— syncQuestLayer
+    // 一条任务只出一个 item，勾选人合并进 ownersText，所以图上不会重复画点（"但是图上的点不重复"）。
+    // 「自己」组不依赖队友共享：老版本客户端连进来不上报勾选时，自己的勾选也必须看得到。
+    // 不再有单独的「共同勾选」组，也不再要求 ≥2 个队友才分（用户 2026-12-21）。
+    const peerIds = [...peerIdx.byPeer.keys()];
+    const peerSplit = Boolean(quest.ui.peerCheckedOnly);
+    const sortByLevel = (arr) => arr.sort((a, b) => (a.level || 0) - (b.level || 0) || String(a.name).localeCompare(String(b.name), 'zh'));
+    const fillPeerSections = (host) => {
+      const mineTasks = restTasks.filter((t) => quest.checked.has(t.id));
+      if (mineTasks.length) {
+        host.appendChild(questTraderSection({
+          trader: { id: '__peer_self__', name: '自己', nickname: '' },
+          count: mineTasks.length,
+          tasks: sortByLevel(mineTasks),
+        }, mapId));
+      }
+      for (const pid of peerIds) {
+        const set = peerIdx.byPeer.get(pid);
+        const mine = set ? restTasks.filter((t) => set.has(t.id)) : [];
+        if (!mine.length) continue;
+        host.appendChild(questTraderSection({
+          trader: { id: `__peer__${pid}`, name: peerNameOf(pid), nickname: '队友' },
+          count: mine.length,
+          tasks: sortByLevel(mine),
+        }, mapId));
+      }
+    };
+    const fillRest = (host) => {
+      if (peerSplit) {
+        fillPeerSections(host);
+        return;
+      }
+      if (quest.ui.groupByTrader === false) {
+        // 不分商人：全部任务平铺成一张列表，按等级/名字排（行上补商人名，否则看不出是谁给的任务）
+        const flat = [...restTasks].sort((a, b) => (a.level || 0) - (b.level || 0) || String(a.name).localeCompare(String(b.name), 'zh'));
+        const rows = document.createElement('div');
+        rows.className = 'quest-rows quest-rows-flat';
+        for (const t of flat) rows.appendChild(questRow(t, mapId, { showTrader: true }));
+        host.appendChild(rows);
+        return;
+      }
+      const groups = groupTasks(restTasks, quest.tradersById);
+      for (const g of groups) host.appendChild(questTraderSection(g, mapId));
+    };
+    // 已完成桶（用户 2026-12-21）：和「未完成」一样按商人再分一层，不再是一整块平铺。
+    const fillDone = (host) => {
+      if (quest.ui.groupByTrader === false) {
+        const flat = [...doneTasks].sort((a, b) => (a.level || 0) - (b.level || 0) || String(a.name).localeCompare(String(b.name), 'zh'));
+        const rows = document.createElement('div');
+        rows.className = 'quest-rows quest-rows-flat';
+        for (const t of flat) rows.appendChild(questRow(t, mapId, { showTrader: true }));
+        host.appendChild(rows);
+        return;
+      }
+      for (const g of groupTasks(doneTasks, quest.tradersById)) host.appendChild(questTraderSection(g, mapId));
+    };
+    if (pinDone && doneTasks.length) {
+      list.appendChild(questBucketSection(
+        { id: '__done__', name: '已完成', count: doneTasks.length },
+        mapId,
+        fillDone,
+      ));
     }
+    // 「不想做/失败」和「已完成」一样是一份独立分组钉在上面（用户 2026-12-11：
+    // 「就是会把 不想做/失败 和 未完成分成两类」）。折叠状态记在 '__ignored__' 上。
+    if (pinIgnored && ignoredTasks.length) {
+      list.appendChild(questTraderSection({
+        trader: { id: '__ignored__', name: '不想做/失败', nickname: '' },
+        count: ignoredTasks.length,
+        tasks: ignoredTasks,
+      }, mapId));
+    }
+    // 已完成 / 不想做 / 藏身处 / 剧情 / 队伍模式 任意一个开着，剩下的任务都要收进「未完成」一类
+    // （用户 2026-12-21：取消勾选已完成和不想做后，未完成不能不分类；
+    //  用户 2026-12-23：队伍模式不遮挡筛选区，在「未完成」下面按人分类，所以队伍模式也要进「未完成」桶）
+    const wantUndoneBucket = pinDone || pinIgnored || wantHideout || wantStory || Boolean(quest.ui.peerCheckedOnly);
+    if (wantUndoneBucket && restTasks.length) {
+      list.appendChild(questBucketSection(
+        { id: '__undone__', name: '未完成', count: restTasks.length },
+        mapId,
+        fillRest,
+      ));
+    } else if (!wantUndoneBucket) {
+      fillRest(list);
+    }
+    // 藏身处分类（用户 2026-12-17）：像已完成 / 不想做/失败 一样单独成组，但排在「未完成」下面
+    if (wantHideout) hideoutStat = appendHideoutSection(list, mapId);
+    // 剧情分类（用户 2026-12-21）：排在藏身处下面；每条主线在「剧情」大组里各自成组
+    if (wantStory) storyStat = appendStorySection(list, mapId);
   }
   syncQuestColorStrips();
   list.scrollTop = keepScroll;
 
-  // 状态栏
-  const mapName = state.detail ? state.detail.name : null;
-  const checkedOnMap = [...quest.checked].filter((id) => {
-    const t = tasks.find((x) => x.id === id);
-    return t && mapId && (t.maps || []).includes(mapId);
-  }).length;
-  $('#quest-stat').textContent = mapName
-    ? `本图 ${filtered.length} 个 · 已勾选 ${quest.checked.size}（本图 ${checkedOnMap}）${peerIdx.ids.size ? ` · 队友勾选 ${peerIdx.ids.size}` : ''} · 画了 ${drawn}`
-    : `共 ${tasks.length} 个任务 · 已勾选 ${quest.checked.size}（等待识别地图）`;
-  // 以前这里还有一条横幅（"勾选的 N 个任务在这张图上没有位置 · 切到 XX · 另有 M 个任务
-  // 公开数据里没有坐标"）。用户原话（2026-11-11）："把任务栏里面的『勾选的xx任务在这张图上
-  // 没有位置  切到xxx 另有xx个任务公开数据里没有坐标』去掉"。
-  // 位置信息现在只在**任务行**上（`位置在 XX` / `无坐标` 角标）+ 展开明细里的切图按钮，
-  // 不再在列表底部额外挂一条常驻提示。
+  // 任务栏下方的统计行已删（用户 2026-12-21）：数量在筛选 chip / 分组标题上已经看得见，
+  // 不再额外占一整条底栏。
+}
+
+/**
+ * 折叠分类时只在「这一类已经滚到下面、类名贴在任务栏上方」才调整滑块（用户 2026-12-22）。
+ * 分类头是 sticky 的：列表往下滚过这一组后，它的顶边越过列表可视区上沿、类名就贴住了顶部；
+ * 只有此时折叠才把这一组对齐到顶部（下面正好接下一组）。类名还在列表里正常显示时，
+ * 安静折叠、滑块一动不动。
+ */
+function alignCollapsedHeadIfStuck(sec, list) {
+  if (!list) return;
+  if (sec.getBoundingClientRect().top > list.getBoundingClientRect().top + 1) return;
+  requestAnimationFrame(() => {
+    const top = sec.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop;
+    list.scrollTop = Math.max(0, top);
+  });
 }
 
 /**
@@ -7430,6 +10590,10 @@ function questTraderSection(group, mapId) {
   sec.classList.toggle('collapsed', collapsed);
 
   const checkedInGroup = group.tasks.filter((t) => quest.checked.has(t.id)).length;
+  // 二级分类（商人组/队伍成员组等）里的任务全部已完成：只在计数处显示绿勾，标题栏不再整条变蓝。
+  // 一级的「已完成」「不想做/失败」也是用本函数画的，但它们不是二级类，不参与（用户 2026-12-21）
+  const isTopBucket = group.trader.id === '__done__' || group.trader.id === '__ignored__';
+  const allDoneInGroup = !isTopBucket && group.tasks.length > 0 && group.tasks.every((t) => questLine.done.has(t.id));
   const head = document.createElement('div');
   head.className = 'quest-trader-head';
   head.innerHTML = `
@@ -7440,27 +10604,20 @@ function questTraderSection(group, mapId) {
   head.querySelector('.quest-trader-name').textContent = group.trader.name;
   head.querySelector('.quest-trader-en').textContent = group.trader.nickname || '';
   const countEl = head.querySelector('.quest-trader-count');
-  countEl.innerHTML = checkedInGroup
-    ? `<span class="quest-trader-checked">✓${checkedInGroup}</span> / ${group.count}`
-    : String(group.count);
+  countEl.innerHTML = allDoneInGroup
+    ? '<span class="quest-done-check" title="全部完成">✓</span>'
+    : checkedInGroup
+      ? `<span class="quest-trader-checked">✓${checkedInGroup}</span> / ${group.count}`
+      : String(group.count);
   head.addEventListener('click', () => {
     const willCollapse = !quest.collapsedTraders.has(group.trader.id);
     if (willCollapse) quest.collapsedTraders.add(group.trader.id);
     else quest.collapsedTraders.delete(group.trader.id);
+    saveQuestCfg(); // 折叠状态跨重启记住
     sec.classList.toggle('collapsed', willCollapse);
     head.querySelector('.legend-caret').textContent = willCollapse ? '▶' : '▼';
-    // 用户 2026-11-15：在某个商人组中间点折叠，内容一收，视口会落到下一个商人的
-    // 任务中间。折叠后把这一组的标题对齐到任务栏顶部 —— 下面正好接下一个商人的条。
-    if (willCollapse) {
-      const list = $('#quest-list');
-      if (list) {
-        requestAnimationFrame(() => {
-          // sec 不是 sticky，它的 rect 反映真实内容位置；用内容坐标算，滚动位置多深都准
-          const top = sec.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop;
-          list.scrollTop = Math.max(0, top);
-        });
-      }
-    }
+    // 只在「类名贴在任务栏上方」时才对齐滑块，见 alignCollapsedHeadIfStuck
+    if (willCollapse) alignCollapsedHeadIfStuck(sec, $('#quest-list'));
   });
   sec.appendChild(head);
 
@@ -7469,6 +10626,49 @@ function questTraderSection(group, mapId) {
   // 整组全画：不再按总行数截断（见 refreshQuests 里的说明）
   for (const task of group.tasks) rows.appendChild(questRow(task, mapId));
   sec.appendChild(rows);
+  return sec;
+}
+
+/**
+ * 整桶分组：「未完成」这种横跨所有商人的大组（2026-12-09 用户：
+ * 勾「已完成」后要"上面是「已完成」组，下面是「未完成」组"）。
+ * 和 questTraderSection 的区别是组里的内容由调用方填 ——
+ * 「未完成」桶里还要按商人再分一层。折叠状态和商人组共用 quest.collapsedTraders
+ * （键是 '__undone__' 这种伪 id，不会撞真实商人 id）。
+ */
+function questBucketSection(bucket, mapId, fillBody) {
+  const sec = document.createElement('section');
+  sec.className = 'quest-trader-group quest-bucket';
+  const collapsed = quest.collapsedTraders.has(bucket.id);
+  sec.classList.toggle('collapsed', collapsed);
+
+  const head = document.createElement('div');
+  head.className = 'quest-trader-head quest-bucket-head';
+  head.innerHTML = `
+    <span class="legend-caret">${collapsed ? '▶' : '▼'}</span>
+    <span class="quest-trader-name"></span>
+    <span class="quest-trader-count"></span>`;
+  head.querySelector('.quest-trader-name').textContent = bucket.name;
+  head.querySelector('.quest-trader-count').textContent = String(bucket.count);
+  // 折叠行为和商人组一致：收起后把这一组的标题对齐到任务栏顶部
+  head.addEventListener('click', () => {
+    const willCollapse = !quest.collapsedTraders.has(bucket.id);
+    if (willCollapse) quest.collapsedTraders.add(bucket.id);
+    else quest.collapsedTraders.delete(bucket.id);
+    if (!/^__storyline__|^__hideout__/.test(String(bucket.id))) saveQuestCfg(); // 折叠状态跨重启记住
+    sec.classList.toggle('collapsed', willCollapse);
+    head.querySelector('.legend-caret').textContent = willCollapse ? '▶' : '▼';
+    if (willCollapse) alignCollapsedHeadIfStuck(sec, $('#quest-list'));
+  });
+  sec.appendChild(head);
+
+  const body = document.createElement('div');
+  body.className = 'quest-bucket-body';
+  fillBody(body);
+  // 有二级分类（商人/队伍成员/剧情主线/藏身处设施）时，一级桶头不再 sticky（用户 2026-12-21：
+  // 「如果有二级类，滚动下去后一级类就不要贴着任务栏上面一起动了」）；平铺列表没有二级类，保持原样
+  if (body.querySelector('.quest-trader-group')) head.classList.add('has-subgroups');
+  sec.appendChild(body);
   return sec;
 }
 
@@ -7503,7 +10703,6 @@ function questRow(task, mapId, opts = {}) {
       renderQuestCarry();
       renderLegend();
       renderMapSelect();
-      refreshQuestStatLight();
     }
     saveQuestCfg();
     // 勾上 = 我正在做这个任务 -> 任务线上它前面的环节按定义已经做完了，顺手推断一次
@@ -7572,6 +10771,19 @@ function questRow(task, mapId, opts = {}) {
   // 这样不用先在地图上找到这个任务的标记也能看攻略。
   const actions = document.createElement('div');
   actions.className = 'quest-row-actions';
+  // 已完成的任务：在「详情」「已完成」两颗按钮**左边**点一个绿色 √（用户 2026-12-09 要求）。
+  // 放在按钮左侧的竖排按钮组外面，所以 actions 现在是 [√][按钮列] 两栏。
+  const rowDone = !QUEST_LINE_DETACHED && qlIsDone(task.id);
+  if (rowDone) {
+    const tick = document.createElement('span');
+    tick.className = 'quest-row-tick';
+    tick.textContent = '✓';
+    tick.title = '这个任务已完成';
+    tick.setAttribute('aria-label', '已完成');
+    actions.appendChild(tick);
+  }
+  const actionBtns = document.createElement('div');
+  actionBtns.className = 'quest-row-action-btns';
   const detailBtn = document.createElement('button');
   detailBtn.type = 'button';
   detailBtn.className = 'quest-detail-btn';
@@ -7581,14 +10793,13 @@ function questRow(task, mapId, opts = {}) {
     e.stopPropagation(); // 别顺手把这一行展开/收起
     showQuestCard({ id: task.id, label: task.name }, null);
   });
-  actions.appendChild(detailBtn);
+  actionBtns.appendChild(detailBtn);
   // 「已完成」就放在「详情」正下方（用户指定的位置）：
   // 挂在展开明细底部的话，一行展开后它会掉到整个块的最右下角，找不到；
   // 放这儿则不管展不展开都固定在这一行右上角。
   // 剥离态：这颗「完成」按钮整个不画（它写的就是任务线进度，摘掉任务线就没有意义了）。
   // 注意「已完成」筛选仍然照旧工作 —— done 集合还是从配置里读进来的。
   if (!QUEST_LINE_DETACHED) {
-    const rowDone = qlIsDone(task.id);
     const doneBtn = document.createElement('button');
     doneBtn.type = 'button';
     doneBtn.className = 'quest-row-done' + (rowDone ? ' on' : '');
@@ -7604,14 +10815,10 @@ function questRow(task, mapId, opts = {}) {
       // advance：任务行上的「完成」和任务线里的「完成」是同一件事，勾选也得挪到下一环
       if (!qlSetTaskDone(task.id, want, { at, advance: true })) return;
       // 标记完成 = 这一行马上从列表里消失（已完成默认不显示），不提示一句会像"点丢了"
-      if (want) {
-        flashQuestStat(before
-          ? `已标记完成 · 连同前置 ${before} 环一起标了（它们被「隐藏已完成」收起来了，关掉就能看到）`
-          : '已标记完成 · 任务列表默认不再显示它（筛选里打开「已完成」能看回来）');
-      }
     });
-    actions.appendChild(doneBtn);
+    actionBtns.appendChild(doneBtn);
   }
+  actions.appendChild(actionBtns);
   main.append(checkHit, text, colorStrip, actions);
   row.appendChild(main);
 
@@ -7662,13 +10869,16 @@ function questDetail(task, mapId) {
     const targets = [...(o.zones || []), ...(o.spots || [])].filter((p) => !mapId || p.map === mapId);
     const target = targets[0] || null;
 
-    // 次要目标显示/隐藏勾选框：勾选 = 在地图上显示（默认），取消 = 不再显示它的地点
-    if (target && o.id) {
+    // 次要目标勾选框（用户 2026-12-15：全部次级目标都允许勾选，包括
+    // 「收藏家」那种一件件找物品、没有地图上可定位地点的目标）。
+    // 取消勾选的含义：这个目标不再计入「本图要带」清单，有地点时也一并不画。
+    // 只要目标有 id 就给框 —— 以前写了 `target &&`，纯文字目标连勾都勾不了。
+    if (o.id) {
       const box = document.createElement('input');
       box.type = 'checkbox';
       box.className = 'quest-obj-box';
       box.checked = !quest.hiddenObjectives.has(o.id);
-      box.title = '取消勾选后，这个目标的地点不再显示在地图上';
+      box.title = target ? '取消勾选后，这个目标的地点不再显示在地图上' : '取消勾选后，这个目标需要的物品不再计入「本图要带」';
       box.addEventListener('click', (e) => {
         e.stopPropagation(); // 不触发任务行的展开/收起
         if (box.checked) quest.hiddenObjectives.delete(o.id);
@@ -7774,29 +10984,11 @@ function questDetail(task, mapId) {
     const want = !questLine.ignored.has(task.id);
     if (!qlSetTaskIgnored(task.id, want)) return;
     // 标完这一行就从列表里消失了，不提示一句会像"点丢了"
-    if (want) flashQuestStat('已标「不想做/失败」 · 已取消勾选，地图上不再画它（筛选里打开「不想做/失败」能看回来）');
   });
   acts.appendChild(skipBtn);
   wrap.appendChild(acts);
 
   return wrap;
-}
-
-/** 状态栏临时说一句话，过几秒自动回到 refreshQuests 写的那句 */
-let questStatTimer = null;
-function flashQuestStat(text) {
-  const el = $('#quest-stat');
-  if (!el) return;
-  if (!questStatTimer) el.dataset.keep = el.textContent;
-  el.textContent = text;
-  clearTimeout(questStatTimer);
-  questStatTimer = setTimeout(() => {
-    questStatTimer = null;
-    if (el.dataset.keep != null) {
-      el.textContent = el.dataset.keep;
-      delete el.dataset.keep;
-    }
-  }, 2800);
 }
 
 /**
@@ -7948,6 +11140,14 @@ function questOwnersOf(taskId) {
 }
 
 /**
+ * 收集页 / 任务线共用的「查看任务」定位（用户 2026-12-21）：
+ * 临时显示全部 + 展开未完成分组，再滚动高亮那一行，和收集页点任务完全一致。
+ */
+function viewTask(id, opts = {}) {
+  focusQuest(id, { expandUndone: true, keepShowAll: true, ...opts });
+}
+
+/**
  * 侧边栏里点某个任务（或点地图上的区域点、点任务线里的一环）：展开并滚动到它。
  *
  * opts.fromLine = 从「任务线」窗口跳过来的。这条路要保证**一定看得见**那一行，
@@ -7961,26 +11161,47 @@ function focusQuest(taskId, opts = {}) {
   setQuestPanelOpen(true);
   quest.expanded.add(id);
 
+  // 从「收集」页识物窗口跳过来（用户 2026-12-17）：切成临时的显示全部（筛选块盖一层覆盖层，
+  // 点它恢复原本的位置与筛选；不存盘，重启回到用户自己的筛选），
+  // 并且后面不再按目标状态去改「已完成 / 不想做/失败」两个开关 —— 否则刚切好的显示全部立刻被改回去。
+  if (opts.keepShowAll) enterTempQuestShowAll();
+
   // 任务可能被筛选条件挡着，先放开过滤再找
   if (quest.ui.checkedOnly && !quest.checked.has(id)) { quest.ui.checkedOnly = false; $('#qc-checked').classList.remove('active'); }
-  if (quest.ui.peerCheckedOnly) { quest.ui.peerCheckedOnly = false; $('#qc-peer').classList.remove('active'); }
+  if (quest.ui.peerCheckedOnly) { quest.ui.peerCheckedOnly = false; paintQuestFilterUi(); }
   if (quest.ui.trader) { quest.ui.trader = ''; $('#quest-trader').value = ''; }
   if (quest.ui.levelMax) { quest.ui.levelMax = 0; $('#quest-level').value = '0'; }
 
   // 商人分组折叠着的话，那一行虽然在 DOM 里但 display:none，scrollIntoView 等于没滚
   const task = (quest.dump.tasks || []).find((t) => String(t.id) === id);
   if (task && task.trader) quest.collapsedTraders.delete(task.trader);
+  // 从收集页跳过来：用户要「展开未完成的类」——大桶 + 里面每个商人类全展开
+  if (opts.expandUndone) {
+    quest.collapsedTraders.delete('__undone__');
+    // 「显示全部」时目标也可能落在已完成 / 不想做/失败 / 藏身处 桶里：一起展开，别让它藏在折叠的组里
+    quest.collapsedTraders.delete('__done__');
+    quest.collapsedTraders.delete('__ignored__');
+    quest.collapsedTraders.delete('__hideout__');
+    for (const t of (quest.dump.tasks || [])) {
+      if (!t || !t.trader || questLine.done.has(String(t.id)) || questLine.ignored.has(String(t.id))) continue;
+      quest.collapsedTraders.delete(String(t.trader));
+    }
+  }
 
-  // 「已完成」「不想做/失败」是"只看"语义：定位谁就把列表切到谁所在的那份清单。
+  // 「已完成」「不想做/失败」都是"勾上才放出来 + 置顶"（同一套逻辑）：定位谁就把列表切到
+  // 谁所在的那份清单 —— 目标被归档了就得把对应的开关打开，否则它压根不在列表里。
   // 必须**双向**同步 —— 之前只在目标是已完成/不想做/失败时打开，定位一个普通任务时不会关掉，
-  // 于是列表里只剩已完成的行，要定位的任务根本不在 DOM 里（用户报的"定位不到"）。
+  // 于是列表里只剩归档的行，要定位的任务根本不在 DOM 里（用户报的"定位不到"）。
   const isDone = questLine.done.has(id);
   const isIgnored = questLine.ignored.has(id);
-  if (quest.ui.showDone !== isDone || quest.ui.showIgnored !== isIgnored) {
-    quest.ui.showDone = isDone;
-    quest.ui.showIgnored = isIgnored;
-    $('#qc-done').classList.toggle('active', isDone);
-    $('#qc-ignored').classList.toggle('active', isIgnored);
+  if (!opts.keepShowAll) {
+    cancelQuestShowAll();   // 手动定位任务：按目标状态同步筛选，「显示全部」态作废（按钮变回「显示全部」）
+    if (quest.ui.showDone !== isDone || quest.ui.showIgnored !== isIgnored) {
+      quest.ui.showDone = isDone;
+      quest.ui.showIgnored = isIgnored;
+      $('#qc-done').classList.toggle('active', isDone);
+      $('#qc-ignored').classList.toggle('active', isIgnored);
+    }
   }
 
   refreshQuests();
@@ -8001,6 +11222,60 @@ function focusQuest(taskId, opts = {}) {
 }
 
 /**
+ * 从「收集」页识物窗口点藏身处需求行（用户 2026-12-17）：展开任务栏「藏身处」大类里对应的那一级
+ * （打开藏身处分类 + 展开「藏身处」桶 + 展开那一行看材料明细 + 滚动并高亮），
+ * 和跳任务一样走临时的显示全部（筛选块盖覆盖层，点它恢复原本位置与筛选，不存盘）。
+ */
+function focusHideoutUpgrade(target, opts = {}) {
+  const key = target && target.key ? String(target.key) : '';
+  if (!key || !quest.dump) return;
+  const level = Math.max(1, Number(target.level) || 0);
+  const keepShowAll = opts.keepShowAll === true;
+  setQuestPanelOpen(true);
+  if (keepShowAll) enterTempQuestShowAll();
+  else cancelQuestShowAll();
+
+  // 打开藏身处分类；可能把它挡在外面的筛选（搜索词 / 只看的勾选 / 商人 / 等级）让路
+  quest.ui.hideout = true;
+  if (quest.ui.query) quest.ui.query = '';
+  if (quest.ui.checkedOnly) quest.ui.checkedOnly = false;
+  if (quest.ui.peerCheckedOnly) quest.ui.peerCheckedOnly = false;
+  if (quest.ui.trader) quest.ui.trader = '';
+  if (quest.ui.levelMax) quest.ui.levelMax = 0;
+  paintQuestFilterUi();
+
+  // 展开「藏身处」桶 + 目标那一级（已建的行平时只留一排任务名，点开才看材料明细）
+  quest.collapsedTraders.delete('__hideout__');
+  // 设施也单独成二级组（2026-12-21）：定位到某个设施时，把它那一组也展开
+  quest.collapsedTraders.delete('__hideout__' + key);
+  quest.expanded.add(`h:${key}:${level}`);
+  refreshQuests();
+
+  const findRow = () => {
+    for (const el of document.querySelectorAll('#quest-list .hideout-row')) {
+      if (el.dataset.hideoutKey === key && Number(el.dataset.hideoutLevel) === level) return el;
+    }
+    return null;
+  };
+  const focusRow = () => {
+    const row = findRow();
+    if (!row) return false;
+    row.scrollIntoView({ block: 'center' });
+    row.classList.add('hot');
+    setTimeout(() => row.classList.remove('hot'), 2200);
+    return true;
+  };
+  if (focusRow()) return;
+  // 藏身处数据还在异步加载：加载完会自己重画一次，这里再定位（别重复加载失败后重试）
+  if (hideoutUpgradeUi.tried) return;
+  ensureHideoutUpgrades().then(() => {
+    if (!quest.ui.hideout) return;
+    refreshQuests();
+    focusRow();
+  });
+}
+
+/**
  * 队友 -> 地图：把房间快照里的成员喂给渲染层，并维护右侧「房间成员」图例。
  * 图例只在"成员集合/是否在本图/他的标注数"变化时重建 —— 位置每秒都在更新，
  * 跟着重建会把用户展开的分组一直打断。
@@ -8015,6 +11290,14 @@ function applyRoomView(roomState) {
   const mine = (annosByMap[mapId] || []).filter((a) => a && a.owner !== myId);
   view.setPeers(peers);
   view.setPeerAnnos(mine);
+  // 队友的右键/长按标点（手机长按走同一条房间协议）：只画当前图的，颜色按 peer id 取，
+  // 和队友箭头/轨迹同一套配色。进房 welcome 里就带这批数据，不用等他再标一次。
+  const pins = (roomState && roomState.pins) || {};
+  const pinsHere = {};
+  for (const [pid, pin] of Object.entries(pins)) {
+    if (pin && !pin.clear && pin.map === mapId) pinsHere[pid] = pin;
+  }
+  view.setPeerPins(pinsHere, peers);
   // 队友的勾选任务变了：任务图层要重算（合并显示 + 图例里的「XX勾选的任务」）
   const quests = (roomState && roomState.quests) || {};
   const qSig = questsFingerprint(quests);
@@ -8089,6 +11372,156 @@ init().catch((e) => {
   document.querySelector('#empty-hint p').textContent = '初始化失败: ' + e.message;
   $('#empty-hint').classList.add('show');
 });
+
+// ── 更多（用户 2026-12-21）────────────────────────────────────────────
+// 收集/图例/任务栏/资料库/导入截图/大地图/小地图雷达/手机投影/三狗报告 共 9 个按钮，
+// 默认后 5 个收在「更多」小窗里，前 4 个固定主界面。点小窗底部「编辑」进入拖动模式：
+// 在主界面（#toolbar-pinned）与小窗（#more-tools-list）之间拖动 = 切换显示位置，
+// 同区内拖动 = 调整顺序；松手即存 localStorage。
+function initMoreTools() {
+  const pop = $('#more-tools-pop');
+  const btn = $('#btn-more-tools');
+  const pinned = $('#toolbar-pinned');
+  const list = $('#more-tools-list');
+  const editBtn = $('#more-tools-edit');
+  const hint = $('#more-tools-hint');
+  if (!pop || !btn || !pinned || !list || !editBtn || !hint) return;
+
+  const storage = window.localStorage;
+  let editing = false;
+  let dragEl = null;   // 正在拖动的工具按钮（null = 没在拖）
+  const toolEl = (id) => document.getElementById(id);
+  const readDomLayout = () => ({
+    pinned: [...pinned.querySelectorAll('button')].map((b) => b.id),
+    more: [...list.querySelectorAll('button')].map((b) => b.id),
+  });
+
+  const syncEmpty = () => {
+    let empty = list.querySelector('.more-empty');
+    if (!list.querySelector('button')) {
+      if (!empty) { empty = document.createElement('div'); empty.className = 'more-empty'; list.appendChild(empty); }
+      empty.textContent = editing ? '把按钮拖到这里' : '没有收起的按钮';
+    } else if (empty) empty.remove();
+  };
+
+  const applyLayout = (layout) => {
+    const lay = normalizeLayout(layout);
+    for (const id of lay.pinned) { const el = toolEl(id); if (el) pinned.appendChild(el); }
+    for (const id of lay.more) { const el = toolEl(id); if (el) list.appendChild(el); }
+    syncEmpty();
+  };
+
+  const setEditing = (on) => {
+    editing = !!on;
+    pop.classList.toggle('editing', editing);
+    document.body.classList.toggle('toolbar-editing', editing);
+    editBtn.textContent = editing ? '完成' : '编辑';
+    hint.classList.toggle('hidden', !editing);
+    for (const id of TOOL_IDS) {
+      const el = toolEl(id);
+      if (el) el.classList.toggle('tool-drag', editing);
+    }
+    syncEmpty();
+  };
+
+  const openPop = () => { pop.classList.remove('hidden'); btn.classList.add('active'); };
+  const closePop = () => {
+    if (editing) { saveLayout(storage, readDomLayout()); setEditing(false); }
+    pop.classList.add('hidden');
+    btn.classList.remove('active');
+  };
+
+  // 插入位置：主界面横排看 x（折行时先比 y），小窗竖排看 y
+  const insertRef = (zone, dragEl, x, y) => {
+    const horizontal = zone === pinned;
+    const kids = [...zone.querySelectorAll(':scope > button')].filter((el) => el !== dragEl);
+    for (const el of kids) {
+      const r = el.getBoundingClientRect();
+      if (horizontal) {
+        if (y < r.top) return el;
+        if (y <= r.bottom && x < r.left + r.width / 2) return el;
+      } else if (y < r.top + r.height / 2) {
+        return el;
+      }
+    }
+    return null;
+  };
+
+  applyLayout(loadLayout(storage));
+
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (pop.classList.contains('hidden')) openPop(); else closePop();
+  });
+
+  editBtn.addEventListener('click', () => {
+    if (editing) saveLayout(storage, readDomLayout());
+    setEditing(!editing);
+  });
+
+  // 指针落在哪个投放区（外扩 6px，方便拖到边上）
+  const zoneAt = (x, y) => {
+    for (const z of [list, pinned]) {
+      const r = z.getBoundingClientRect();
+      if (x >= r.left - 6 && x <= r.right + 6 && y >= r.top - 6 && y <= r.bottom + 6) return z;
+    }
+    return null;
+  };
+
+  const onPointerMove = (e) => {
+    if (!dragEl) return;
+    const zone = zoneAt(e.clientX, e.clientY);
+    if (!zone) return;
+    const ref = insertRef(zone, dragEl, e.clientX, e.clientY);
+    if (dragEl.parentNode !== zone || dragEl.nextSibling !== ref) zone.insertBefore(dragEl, ref);
+    syncEmpty();
+  };
+
+  const endDrag = () => {
+    if (!dragEl) return;
+    dragEl.classList.remove('dragging');
+    dragEl = null;
+    if (editing) saveLayout(storage, readDomLayout());
+    syncEmpty();
+    document.removeEventListener('pointermove', onPointerMove, true);
+    document.removeEventListener('pointerup', endDrag, true);
+    document.removeEventListener('pointercancel', endDrag, true);
+  };
+
+  for (const zone of [list, pinned]) {
+    // 编辑态：点按钮不触发工具本身；非编辑态：点了小窗里的工具就收起小窗
+    zone.addEventListener('click', (e) => {
+      if (editing) { e.preventDefault(); e.stopPropagation(); return; }
+      if (zone === list) closePop();
+    }, true);
+    // 用指针事件自己拖（不走 HTML5 拖放：提权后外部拖放会被 UIPI 拦掉，这条通道更稳）
+    zone.addEventListener('pointerdown', (e) => {
+      if (!editing || e.button !== 0) return;
+      const t = e.target instanceof Element ? e.target.closest('button[id]') : null;
+      if (!t || !TOOL_IDS.includes(t.id)) return;
+      e.preventDefault();
+      dragEl = t;
+      t.classList.add('dragging');
+      document.addEventListener('pointermove', onPointerMove, true);
+      document.addEventListener('pointerup', endDrag, true);
+      document.addEventListener('pointercancel', endDrag, true);
+    });
+  }
+
+  // 点外面 / Esc 收起（拖拽过程中不关）
+  document.addEventListener('mousedown', (e) => {
+    if (pop.classList.contains('hidden') || dragEl) return;
+    const t = e.target;
+    if (pop.contains(t) || btn.contains(t)) return;
+    closePop();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || pop.classList.contains('hidden')) return;
+    e.stopPropagation();
+    closePop();
+  }, true);
+}
+initMoreTools();
 
 // ── 设置模块折叠（用户 2026-11-14）──────────────────────────────────
 // 每个卡片标题点一下就收起内容；状态记在 localStorage，下次打开保持原样。
