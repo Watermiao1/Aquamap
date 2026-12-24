@@ -8375,7 +8375,10 @@ async function syncSystemHotkeysForLock(force) {   // eslint-disable-line no-unu
       if (!accel) continue;
       // Fork：默认 F3 的 mode=hook，要进入下面的 game 门控，在塔科夫前台时由
       // globalShortcut 补收 Raw Input 收不到的按键；离开游戏立刻释放。
-      const forkOcrSystem = name === 'ocrHotkey' && slot.mode === 'hook';
+      // 组合键 / uiohook 不可用时的兜底已经由 applyHotkey 永久注册（mode=global），
+      // 鼠标侧键也没有 system 路径；它们都不能再被台账当成动态键注销。
+      if (name === 'ocrHotkey' && slot.mode !== 'hook') continue;
+      const forkOcrSystem = name === 'ocrHotkey';
       // 2026-12-23 定稿：字母/数字/F 键（含 Shift+普通键）一律走 uiohook 监听，
       // 不再用 globalShortcut 注册；这里跳过，避免系统层吞键。
       if (!forkOcrSystem && uiohook && letterAccelParts(accel)) {
@@ -10245,8 +10248,10 @@ function setupIpc() {
     const mode = old.mode || resolvedGameMode().mode;
     const payload = ocrMatchedPayload(it, mode, old.text || it.name, it.name, 1);
     const upAt = (payload.match && payload.match.updated) || null;
-    payload.priceAt = upAt || econFetchedAt;
-    payload.priceClock = clockText(upAt || econFetchedAt);
+    // 与普通查价同一口径：小字显示本地价格快照时间，上游单件时间放悬停提示。
+    payload.priceAt = econFetchedAt || upAt || null;
+    payload.priceClock = clockText(payload.priceAt);
+    payload.priceUpstreamAt = upAt;
     payload.picked = true;
     showOcrPriceWin(payload);
     if (ocrAnchor && ocrAnchor.pt) {

@@ -20,10 +20,9 @@ test('字母热键走 uiohook 而不是 globalShortcut', () => {
   // keydown 里必须调用
   const kd = main.slice(main.indexOf("uIOhook.on('keydown'"), main.indexOf("uIOhook.on('keyup'"));
   assert.ok(kd.includes('handleLetterHotkey(e)'), 'keydown 没接字母热键');
-  // applyHotkey 里单字母分支
-  const ap = main.slice(main.indexOf('function applyHotkey('), main.indexOf('function applyHotkey(') + 2000);
-  // 2026-11-26：F1~F12 也走 uiohook（globalShortcut 会吞掉游戏自己的 F2）
-  assert.ok(ap.includes('/^([A-Za-z0-9]|F([1-9]|1[0-2]))$/.test(want)'), 'applyHotkey 没识别单键/F 键');
+  // applyHotkey 里单键分支（上游 2.6.9 改用 letterAccelParts 统一解析）
+  const ap = main.slice(main.indexOf('function applyHotkey('), main.indexOf('function applyOcrHotkey('));
+  assert.ok(ap.includes('if (uiohook && letterAccelParts(want))'), 'applyHotkey 没识别单键/F 键');
   assert.ok(ap.includes('registerLetterHotkey(name, want, action)'), '单字母没改走字母监听');
   assert.ok(ap.includes('clearLetterHotkey(name)'), '切键时没清理旧的字母监听');
 });
@@ -54,24 +53,28 @@ test('字母热键用专用 helper，超时销毁重建（防队列错位导致�
 
 test('uiohook 没加载时退回 globalShortcut（不至于热键全废）', () => {
   const main = read('main.js');
-  const ap = main.slice(main.indexOf('function applyHotkey('), main.indexOf('function applyHotkey(') + 2000);
-  assert.ok(ap.includes('if (uiohook &&'), '没判断 uiohook 是否可用');
+  const ap = main.slice(main.indexOf('function applyHotkey('), main.indexOf('function applyOcrHotkey('));
+  assert.ok(ap.includes('if (uiohook && letterAccelParts(want))'), '没判断 uiohook 是否可用');
+  assert.ok(ap.includes('globalShortcut.register(acc, action)'), '钩子不可用时没退回系统热键');
 });
 
 test('识物在游戏前台时补充系统热键：Raw Input 下 F3 不依赖低级钩子', () => {
   const main = read('main.js');
-  assert.match(main, /const SYSTEM_HOTKEY_NAMES = \['bigMapHotkey', 'ocrHotkey'\]/,
-    '游戏前台动态系统热键名单漏了 OCR');
+  const gate = main.slice(main.indexOf('const SYSTEM_HOTKEY_GATE = {'), main.indexOf('const SYSTEM_HOTKEY_NAMES'));
+  assert.match(gate, /ocrHotkey:\s*'game'/, '动态系统热键门控漏了 OCR');
   assert.match(main, /SYSTEM_HOTKEY_ACTIONS = \{[\s\S]{0,180}?ocrHotkey: \(\) => triggerOcrFromSystemHotkey\(\)/,
     'OCR 系统热键没有接到专用入口');
   const action = main.slice(main.indexOf('function triggerOcrFromSystemHotkey('), main.indexOf('function handleLetterHotkey('));
   assert.match(action, /mouseLockedForHotkey\(\)/, '系统热键路径没判断鼠标锁定');
   assert.match(action, /locked === true\) return settle\(false/, '鼠标锁定时会误弹 OCR');
   assert.match(action, /锁定判断超时，直接触发/, '锁定查询卡住时 F3 又会永久失灵');
-  const sync = main.slice(main.indexOf('async function syncSystemHotkeysForForeground()'), main.indexOf('async function toggleBigMap('));
-  assert.match(sync, /name === 'ocrHotkey' && slot\.mode !== 'hook'/, '组合热键会被错误注销');
-  assert.match(sync, /globalShortcut\.register\(accel, action\)/, '游戏前台没有真正注册系统热键');
-  assert.match(sync, /globalShortcut\.unregister\(accel\)/, '离开游戏后没释放系统热键');
+  const sync = main.slice(main.indexOf('async function syncSystemHotkeysForLock('), main.indexOf('async function toggleBigMap('));
+  assert.match(sync, /if \(name === 'ocrHotkey'\) return HOTKEY_SLOTS\.ocrHotkey\.mode === 'hook'/,
+    '默认 F3 没进入游戏前台系统热键门控');
+  assert.match(sync, /if \(name === 'ocrHotkey' && slot\.mode !== 'hook'\) continue;/, '组合热键会被错误注销');
+  assert.match(sync, /if \(!forkOcrSystem && uiohook && letterAccelParts\(accel\)\)/, 'F3 被上游单键跳过分支吞掉了');
+  assert.match(sync, /globalShortcut\.register\(acc, \(\) => fireSystemHotkeyOnce\(name, action\)\)/, '游戏前台没有真正注册系统热键');
+  assert.match(sync, /globalShortcut\.unregister\(acc\)/, '离开游戏后没释放系统热键');
   const hook = main.slice(main.indexOf('function handleLetterHotkey('), main.indexOf('const inputHookReasons'));
   assert.match(hook, /entry\.name === 'ocrHotkey' && systemHotkeyLive\.get\('ocrHotkey'\)/, '钩子与系统热键可能重复触发两次 OCR');
 });

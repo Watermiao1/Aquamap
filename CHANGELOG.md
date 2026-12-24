@@ -16,6 +16,48 @@ npm run changelog -- --from v2.1.0 --to HEAD       # 指定区间
 
 ---
 
+## [2.6.9] — 2026-12-24
+
+### 用户要求
+
+“他更新到了 2.6.9 版本了，更新了一些新功能，给他弄来，然后加上我的联机功能，看看 F3 全局那个他修了么？”
+
+### 上游来源与合并方式
+
+- 交付来自 Watermiao1/Aquamap 的 **v2.6.9 官方 Release**。检查时上游 `main`、`v2.6.9` tag 与 API 仍指向 `4b2e198`（`package.json` 是 2.6.7），普通 `git fetch` 拿不到 2.6.9 源码。
+- 从官方增量资产 `Aquamap-2.6.7-2.6.9-update.zip` 还原 `resources/app.asar` 与 `app.asar.unpacked`，建立本地快照 `934829e` 再合入 `feat/ocr-room-flow`。这是 Release 源码快照，**不是上游官方 Git 提交**；版本按 Release 标为 2.6.9，并恢复源码仓库需要的构建配置与 `qrcode` 依赖。
+
+### 带入的 2.6.9 功能
+
+- 手机投影：工具栏生成二维码，同一局域网用手机浏览器打开 `/m/`，和电脑走同一套房间协议；内嵌服务端挂载 `web/m` 静态页，新增二维码依赖。
+- 收集窗口：任务/藏身处/剧情需求与数量统一记录，OCR 查价浮窗同步显示数量与 +/− 控件。
+- 多次截图定位失败时可“通过截图识别截图目录”，从游戏保存提示里认路径并填进设置。
+- 任务栏新增「藏身处」「剧情」与「清筛」，工具栏新增「更多」折叠和可折叠标注工具条。
+- 主界面右上角新增地图旋转工具；右下角显示当前渲染方式；包含上游的 Shift 卡死修复、地图/任务/物品数据与资源更新。
+
+### F3 全局热键：上游有没有修
+
+- **没有。** 2.6.9 源码注释仍明确写“识物 F3 不在这里……走 uiohook 监听”，并把系统热键统一成只观察、不吞键的 uiohook。塔科夫使用 Raw Input 时，uiohook 仍只在 Aquamap 自己是前台窗口时收得到，游戏内 F3 原版依然可能无反应。
+- 上游确实补强了小地图：建窗关闭 `backgroundThrottling`，大地图收起/隐藏后会 `invalidate()` 并让雷达续排一帧；这部分直接吸收。该改动没有覆盖 OCR 虚线框与结果浮窗，也没有让 uiohook 穿透 Raw Input。
+- 因此 Fork 继续保留三处修复：小地图和两个 OCR 浮窗关闭后台节流；游戏在前台时临时用 `globalShortcut` 补收 F3；OCR 入口仍先确认鼠标未锁定。
+
+### 合并冲突与 Fork 功能保留
+
+- `main.js`：把 OCR 接回上游新的 `SYSTEM_HOTKEY_GATE` 框架，并在 `syncSystemHotkeysForLock()` 加明确例外。上游会把所有单键 F 键交给 uiohook 并跳过系统注册，Fork 只让 `mode=hook` 的 OCR 走动态系统热键；用户自配的 `Ctrl+Alt+Q` 等永久组合键（`mode=global`）与鼠标侧键不会被同步循环注销。`handleLetterHotkey` 保留上游的按住防重复，并在系统热键已接管时直接 return，避免弹两次。
+- `main.js`：F3 候选点选继续使用同一份价格/需求口径；顺手把点选后的价格时间对齐上游 2.6.9 的新口径（小字显示本地快照时间，上游 `updated` 放悬停提示）。OCR 浮窗融合上游的收集数量面板、剧情/任务链接与 Fork 的模糊候选按钮。
+- `main.js`：房间创建/加入邀请、整段粘贴、随机凭证、SakuraFrp 诊断和 `serverListen` 全部保留。上游手机投影打开时会自动启动内嵌服务端，这里两个入口都改为传 `listenHost(settings.serverListen)`；若用户选择仅本机监听，直接提示需要改成“局域网 / EasyTier”，不会绕过设置偷偷绑定全部网卡。
+- `preload.js`：保留 Fork 的 `ocrPick`、`roomGenerate/roomBuildInvite/roomParseInvite/roomParseEndpoint` 与剪贴板读写，同时保留上游的手机投影、收集和任务/藏身处跳转接口。
+- `renderer/map.html`：冲突区采用 Fork 的无脑粘贴房间卡片；核对上游全部元素 id 均仍在合并后的页面里，未丢手机投影弹窗、收集条、旋转、更多工具等入口。`package-lock.json` 更新到 2.6.9 并锁住 `qrcode@1.5.4`。
+
+### 验证
+
+- `node --check` 通过主进程、preload、三个主要渲染文件、内嵌服务端与房间客户端；`git diff --check` 无空白错误。
+- 更新了被上游重构淘汰的 `letter-hotkey`、`upstream-data-time`、`ocr-price-time` 旧断言，并新增 `upstream-269-merge` 覆盖版本/依赖、F3 模式例外、手机投影监听范围、候选价格时间和后台节流。22 个文件、205 项关联门禁全过；OCR 浮窗候选脚本也在旧测试的假 DOM 中实际执行通过。
+- 全量 1385 项：1283 通过、100 失败（含 1 个文件级旧平台测试，本机 macOS 还包含既有 Windows 路径差异）。失败项是上游 Release 快照未同步更新旧测试：它们仍搜索 2.6.7 的源码字面量、旧窗口高度公式、英文数字格式或已改名的界面文案；没有把全量绿灯写成已验证事实。发布工作流保留全量报告为非阻断，并以 OCR、房间、邀请、热键、2.6.9 合并接缝等专项套件作为严格门禁；Windows CI 还要重新构建 `paddle_ocr.exe` 并真实打包。
+- 验证边界：macOS 宿主不启动 Windows Electron，不代替游戏内 Raw Input 真机；最终以 Windows CI 产物放入 Parallels 虚拟机做启动、手机投影/房间界面和 F3 实机复测。
+
+---
+
 ## [未发布]
 
 > 下一个版本的工作批次记在这里。
