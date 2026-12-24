@@ -20,13 +20,6 @@ npm run changelog -- --from v2.1.0 --to HEAD       # 指定区间
 
 > 下一个版本的工作批次记在这里。
 
-### 2026-12-23 增加 NSIS 安装程序，保留 zip 自动更新包
-
-- **用户反馈**：“一点几个 G，本来网就不好……不能压缩成 exe 安装么？”
-- **原因**：目录版 zip 对 `.exe/.dll` 采用 store，Paddle 的 onedir 运行时约 950MB 基本原样进入下载包；它不是安装器，也不会对这些原生文件做整包 solid compression。
-- **修法**：保留目录版 zip 给现有自动更新使用，额外用 electron-builder 生成 NSIS 安装程序 `AquaMap-<版本>-Setup-win-x64.exe`；启用 `compression: maximum`、非一键安装、允许选择目录、创建快捷方式，并默认按当前用户安装，不需要管理员权限。CI 同时上传 Setup EXE、目录 zip、latest.json 和两份 SHA256。
-- **取舍**：安装程序仍内置 Paddle OCR，因此不会缩到几十 MB；它把压缩成本放在一次下载和一次安装上，安装后的启动仍是普通目录程序。要从根上缩小，需要后续把 Paddle 运行时换成 ONNX/RapidOCR 并重新验证准确率。
-
 ### 2026-12-23 主窗口最小化后雷达停更、F3 不响应
 
 - **用户反馈**：朋友使用原版，笔记本接外接显示器且内屏熄灭；Aquamap 最小化到任务栏后小地图不更新，F3 识物也不能用，只有把主页面重新拉到前台才恢复。

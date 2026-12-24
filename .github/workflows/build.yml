@@ -160,15 +160,6 @@ jobs:
           # 让打进去的 update-check 指向本仓库（fork / 改名后不用改源码）
           AQUAMAP_UPDATE_REPO: ${{ github.repository }}
 
-      # 目录版 zip 继续供自动更新使用；NSIS 安装程序作为一次性安装入口。
-      # 安装时集中解压 Paddle/Electron 运行时，之后启动仍走普通目录程序，
-      # 不会像旧 portable 单文件那样每次启动都重新解包 950MB。
-      - name: Build installer (NSIS)
-        run: npm run dist:nsis
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-          AQUAMAP_UPDATE_REPO: ${{ github.repository }}
-
       # zip 是自动更新下载的对象。latest.json 是补充资产（给"不想调 API"的场景），
       # 但权威校验值在正文里的 SHA256 —— 自动更新从正文抓（见 src/update-check.js#findSha256）。
       - name: Pack release zip
@@ -180,10 +171,9 @@ jobs:
           node tools/make-release-zip.js --version "${{ steps.ver.outputs.version }}" --base-url "$BASE"
           mkdir -p release
           cp "dist/AquaMap-${{ steps.ver.outputs.version }}-win-x64.zip" release/
-          cp "dist/AquaMap-${{ steps.ver.outputs.version }}-Setup-win-x64.exe" release/
           cp dist/latest.json release/
           cd release
-          sha256sum *.zip *.exe > SHA256SUMS.txt
+          sha256sum *.zip > SHA256SUMS.txt
           cat SHA256SUMS.txt
           ls -lh
 
@@ -206,25 +196,20 @@ jobs:
           ZIP="AquaMap-${{ steps.ver.outputs.version }}-win-x64.zip"
           SHA=$(sha256sum "release/$ZIP" | cut -d' ' -f1)
           MB=$(( $(stat -c%s "release/$ZIP") / 1048576 ))
-          SETUP="AquaMap-${{ steps.ver.outputs.version }}-Setup-win-x64.exe"
-          SHA_SETUP=$(sha256sum "release/$SETUP" | cut -d' ' -f1)
-          SETUP_MB=$(( $(stat -c%s "release/$SETUP") / 1048576 ))
           # ghcr 不接受大写属主名，先转小写（fork 到自己账号后这里要跟着变）
           OWNER_LC=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')
           REPO_URL="https://github.com/${{ github.repository }}"
           {
-            echo "**淼图-Aqua Map ${{ steps.ver.outputs.version }}** — Windows x64 安装版 / 免安装目录版。"
+            echo "**淼图-Aqua Map ${{ steps.ver.outputs.version }}** — Windows x64 免安装目录版（zip 解压即用）。"
             echo
             echo "下载：\`$ZIP\`（约 ${MB}MB）"
-            echo "更推荐安装版：\`$SETUP\`（约 ${SETUP_MB}MB），下载后双击安装一次即可。"
             echo "校验：\`SHA256SUMS.txt\`（同目录），或直接比对下面的值"
             echo
             echo '```'
             echo "$SHA  $ZIP"
-            echo "$SHA_SETUP  $SETUP"
             echo '```'
             echo
-            echo "**怎么用**：安装版直接运行 Setup EXE；目录版解压到一个固定目录（例如 \`D:\\AquaMap\`），双击里面的 \`淼图-Aqua Map.exe\`。"
+            echo "**怎么用**：解压到一个固定目录（例如 \`D:\\AquaMap\`），双击里面的 \`淼图-Aqua Map.exe\`。"
             echo "以后有新版本时，在设置里点「检查更新 → 下载并安装」即可，**不要换目录**——"
             echo "自动更新是按「解压出来的那个文件夹」就地替换的。"
             echo "你的配置、标注、任务进度都在 \`Aquamap_data\` 子目录里，更新不会动它。"
