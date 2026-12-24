@@ -89,6 +89,7 @@ test('创建/加入向导：入口、随机按钮、邀请卡、SakuraFrp 指南
   for (const id of [
     'room-mode-host', 'room-mode-join', 'room-quick-host', 'room-random-id', 'room-random-pass',
     'room-address-normalize', 'room-invite', 'room-invite-copy', 'room-invite-copy-pass',
+    'room-invite-paste-input', 'room-invite-paste-join', 'room-manual-details',
     'room-sakura-open', 'room-diag', 'set-server-listen', 'set-server-public-url',
   ]) assert.ok(html.includes(`id="${id}"`), `缺少 #${id}`);
   assert.match(html, /data-room-pane="host"/, '缺少创建房间面板');
@@ -96,6 +97,7 @@ test('创建/加入向导：入口、随机按钮、邀请卡、SakuraFrp 指南
   assert.match(html, /仅本机（给 SakuraFrp 等穿透）/, '监听范围没有说明 loopback 用途');
   assert.match(html, /局域网 \/ EasyTier/, '全部网卡没有说明 EasyTier 用途');
   assert.match(html, /SakuraFrp 怎么填/, '缺少 SakuraFrp 使用提示');
+  assert.match(html, /粘贴朋友发来的邀请/, '加入页缺少一键粘贴入口');
   const live = read('renderer/common/settings-live.js');
   assert.match(live, /#set-server-listen[\s\S]*?serverListen/, '监听范围没接即时配置');
   assert.match(live, /#set-server-public-url[\s\S]*?serverPublicUrl/, '朋友连接地址没接配置');
@@ -106,12 +108,18 @@ test('邀请与穿透链路：随机凭证/地址拆分/剪贴板/Sakura 文档�
   const main = read('main.js');
   const js = read('renderer/map.js');
   assert.match(pre, /roomGenerate: \(\) => ipcRenderer\.invoke\('room:generate'\)/);
+  assert.match(pre, /roomBuildInvite: \(data\) => ipcRenderer\.invoke\('room:build-invite'/);
+  assert.match(pre, /roomParseInvite: \(text\) => ipcRenderer\.invoke\('room:parse-invite'/);
   assert.match(pre, /roomParseEndpoint: \(input, defaultPort\) => ipcRenderer\.invoke\('room:parse-endpoint'/);
   assert.match(pre, /copyText: \(text\) => ipcRenderer\.invoke\('clipboard:write'/);
+  assert.match(pre, /readText: \(\) => ipcRenderer\.invoke\('clipboard:read-text'/);
   assert.match(main, /ipcMain\.handle\('room:generate'/);
   assert.match(main, /ipcMain\.handle\('room:parse-endpoint'/);
   assert.match(main, /clipboard\.writeText\(s\)/);
   assert.match(js, /function normalizeRoomEndpointField/, '缺少粘贴地址拆分');
+  assert.match(js, /function joinFromInviteText/, '缺少整段邀请解析并加入');
+  assert.match(js, /api\.readText\(\)/, '没有读取剪贴板里的整段邀请');
+  assert.match(js, /api\.roomParseInvite\(raw\)/, '邀请文本没有交给主进程解析');
   assert.match(js, /room-invite-copy-pass[\s\S]{0,100}?copyRoomInvite\(true\)/, '含口令邀请没接线');
   assert.ok(js.includes('https://doc.natfrp.com/launcher/usage.html'), 'SakuraFrp 文档入口缺失');
   assert.match(js, /serverStart\(\{\s*port,[\s\S]{0,80}?listen/, '创建房间没把监听范围传给服务端');

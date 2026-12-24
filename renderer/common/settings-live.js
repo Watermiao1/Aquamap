@@ -104,6 +104,7 @@ export const LIVE_ACTIONS = [
   '#room-test', '#room-connect', '#room-disconnect',
   '#room-mode-host', '#room-mode-join', '#room-quick-host', '#room-random-id', '#room-random-pass',
   '#room-address-normalize', '#room-invite-copy', '#room-invite-copy-pass', '#room-sakura-open',
+  '#room-invite-paste-join',
   '#server-start', '#server-stop',
   '#set-mini-size-up', '#set-mini-size-up-capture', '#set-mini-size-down', '#set-mini-size-down-capture',
   // 都在 map.js 里自己接线，这里只是登记一下免得被"每个控件都要有归宿"的测试拦下

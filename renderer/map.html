@@ -308,31 +308,41 @@
                 <span>房间 <b id="room-invite-room">—</b></span>
               </div>
               <div class="room-actions">
-                <button type="button" id="room-invite-copy">复制邀请</button>
-                <button type="button" id="room-invite-copy-pass">连同口令一起复制</button>
+                <button type="button" id="room-invite-copy-pass" class="primary-action">复制完整邀请（含口令）</button>
+                <button type="button" id="room-invite-copy">复制不含口令</button>
               </div>
             </div>
           </div>
 
           <div class="room-pane" data-room-pane="join">
-            <div class="room-pane-title">连接到已有服务端</div>
-            <label>服务器地址 <input id="set-room-url" type="text" placeholder="主机名、IP 或 wss://域名" /></label>
-            <div class="room-row room-join-row">
-              <label>端口 <input id="set-room-port" type="number" min="1" max="65535" /></label>
-              <div class="room-endpoint-help">
-                <button type="button" id="room-address-normalize">拆分粘贴的地址</button>
-                <span class="hint">可直接粘贴 <code>host:端口</code> 或完整 URL</span>
+            <div class="room-paste-box">
+              <div class="room-pane-title">粘贴朋友发来的邀请</div>
+              <textarea id="room-invite-paste-input" rows="4" placeholder="把朋友发来的整段【Aquamap 房间邀请】粘贴到这里；也可以直接点下面按钮读取剪贴板"></textarea>
+              <div class="room-actions">
+                <button type="button" id="room-invite-paste-join" class="primary-action">从剪贴板粘贴并加入</button>
+                <span id="room-invite-paste-hint" class="room-hint"></span>
               </div>
             </div>
-            <details class="room-guide">
-              <summary>SakuraFrp 怎么填？</summary>
-              <ol>
-                <li>在 SakuraFrp 启动器创建隧道，本地目标填 <code>127.0.0.1</code> 和 Aquamap 的服务端端口。</li>
-                <li>公网使用优先选择 HTTPS / <code>wss://</code>；明文 <code>ws://</code> 不加密房间内容，也可能被穿透网关拦截。</li>
-                <li>把 SakuraFrp 给出的远程域名和端口填到上面的服务器地址与端口，再点“测试连接”。</li>
-                <li>如果提示 <code>501</code>，按提示换非内地节点，或改用支持 WebSocket 的 HTTPS/WSS 入口。</li>
-              </ol>
-              <button type="button" id="room-sakura-open">打开 SakuraFrp 使用文档</button>
+            <details id="room-manual-details" class="room-guide room-manual-details">
+              <summary>高级：手动填写服务器地址</summary>
+              <label>服务器地址 <input id="set-room-url" type="text" placeholder="主机名、IP 或 wss://域名" /></label>
+              <div class="room-row room-join-row">
+                <label>端口 <input id="set-room-port" type="number" min="1" max="65535" /></label>
+                <div class="room-endpoint-help">
+                  <button type="button" id="room-address-normalize">拆分粘贴的地址</button>
+                  <span class="hint">可直接粘贴 <code>host:端口</code> 或完整 URL</span>
+                </div>
+              </div>
+              <details class="room-guide">
+                <summary>SakuraFrp 怎么填？</summary>
+                <ol>
+                  <li>在 SakuraFrp 启动器创建隧道，本地目标填 <code>127.0.0.1</code> 和 Aquamap 的服务端端口。</li>
+                  <li>公网使用优先选择 HTTPS / <code>wss://</code>；明文 <code>ws://</code> 不加密房间内容，也可能被穿透网关拦截。</li>
+                  <li>把 SakuraFrp 给出的远程域名和端口填到上面的服务器地址与端口，再点“测试连接”。</li>
+                  <li>如果提示 <code>501</code>，按提示换非内地节点，或改用支持 WebSocket 的 HTTPS/WSS 入口。</li>
+                </ol>
+                <button type="button" id="room-sakura-open">打开 SakuraFrp 使用文档</button>
+              </details>
             </details>
           </div>
 

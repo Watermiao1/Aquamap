@@ -96,7 +96,7 @@ const { RoomClient, probeServer, parseServer, randomPeerId } = roomClientModule;
 // 在本机开房：把 server/server.js 直接 require 进主进程起监听（打包后没有 node/npm，
 // 用户没法自己跑 `npm run room`，见 src/local-server.js 的说明）
 const localServer = require('./src/local-server');
-const { generateRoomCredentials, listenHost } = require('./src/room-invite');
+const { generateRoomCredentials, listenHost, inviteText, parseInviteText } = require('./src/room-invite');
 const { MAPKEY_TO_SVG } = require('./src/constants');
 const { clampToWorkArea, dragTarget, defaultPos, clampMiniSize, resizeAroundCenter } = require('./src/mini-geometry');
 const { placePopup } = require('./src/popup-position');
@@ -7675,6 +7675,8 @@ function setupIpc() {
     return res;
   });
   ipcMain.handle('room:generate', () => generateRoomCredentials());
+  ipcMain.handle('room:build-invite', (_e, data) => inviteText(data || {}));
+  ipcMain.handle('room:parse-invite', (_e, text) => parseInviteText(text));
   ipcMain.handle('room:parse-endpoint', (_e, input, preferredPort) => {
     const raw = String(input == null ? '' : input).trim();
     const wanted = Number(preferredPort);
@@ -7690,6 +7692,7 @@ function setupIpc() {
     clipboard.writeText(s);
     return true;
   });
+  ipcMain.handle('clipboard:read-text', () => String(clipboard.readText() || '').slice(0, 8192));
   ipcMain.handle('room:status', () => (room ? room.snapshot() : null));
   ipcMain.handle('room:reconnect', () => {
     // 已经在连/已连上就不要重来一遍（"加入房间"会先写配置触发连接，再调这里兜底）

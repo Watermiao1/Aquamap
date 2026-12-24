@@ -1300,6 +1300,11 @@ function setRoomMode(mode) {
   state.roomUiMode = m;
   const card = $('#room-card');
   if (card) card.className = `settings-card room-card mode-${m}`;
+  if (m === 'join') {
+    const manual = $('#room-manual-details');
+    if (manual) manual.open = false;
+    card?.classList.remove('show-manual');
+  }
   for (const [id, on] of [['#room-mode-host', m === 'host'], ['#room-mode-join', m === 'join']]) {
     const b = $(id);
     if (!b) continue;
@@ -1391,26 +1396,24 @@ async function renderRoomInvite(serverState) {
     : '';
 }
 
-function currentRoomInviteText(includePass = false) {
+async function currentRoomInviteText(includePass = false) {
   const ep = state.roomInviteEndpoint;
   const roomId = $('#set-room-id').value.trim();
   const pass = $('#set-room-pass').value;
   if (!ep || !roomId) return '';
   const host = ep.secure ? `wss://${ep.host}` : ep.host;
-  const lines = ['一起用 Aquamap 房间联机：', `服务器：${host}`, `端口：${ep.port}`, `房间号：${roomId}`];
-  if (includePass && pass) lines.push(`口令：${pass}`);
-  return lines.join('\n');
+  return api.roomBuildInvite({ host, port: ep.port, roomId, pass, includePass });
 }
 
 async function copyRoomInvite(includePass = false) {
-  const text = currentRoomInviteText(includePass);
+  const text = await currentRoomInviteText(includePass);
   const hint = $('#room-invite-hint');
   if (!text) {
     if (hint) hint.textContent = '先生成房间并确认朋友连接地址';
     return;
   }
   const ok = await api.copyText(text);
-  if (hint) hint.textContent = ok ? (includePass ? '已复制（含口令）' : '已复制，口令未包含') : '复制失败';
+  if (hint) hint.textContent = ok ? (includePass ? '完整邀请已复制，朋友粘贴即可' : '已复制，口令未包含') : '复制失败';
   setTimeout(() => { if (hint && /已复制|复制失败/.test(hint.textContent)) hint.textContent = ''; }, 3000);
 }
 
@@ -3166,12 +3169,12 @@ $('#room-test').addEventListener('click', async () => {
   }
 });
 
-$('#room-connect').addEventListener('click', async () => {
+async function connectRoomFromForm() {
   await normalizeRoomEndpointField(false);
   const patch = roomFormPatch();
   if (!patch.url || !patch.roomId) {
     setRoomHint('至少要填「服务器地址」和「房间号」', 'room-hint bad', 20000);
-    return;
+    return null;
   }
   patch.enabled = true;
   $('#set-room-enabled').checked = true;
@@ -3185,6 +3188,40 @@ $('#room-connect').addEventListener('click', async () => {
   state.roomHintManual = null;
   renderRoomStatus(state.room);
   renderRoomDiagnosis();
+  return state.room;
+}
+
+$('#room-connect').addEventListener('click', connectRoomFromForm);
+
+async function joinFromInviteText(raw) {
+  const hint = $('#room-invite-paste-hint');
+  const say = (text, cls = 'room-hint') => { if (hint) { hint.textContent = text; hint.className = cls; } };
+  if (!String(raw || '').trim()) return say('剪贴板里没有邀请，请让朋友点“复制完整邀请”后再试', 'room-hint bad');
+  const invite = await api.roomParseInvite(raw);
+  if (!invite || !invite.ok) return say((invite && invite.error) || '邀请格式无法识别', 'room-hint bad');
+  // 识别出的结果写回原来的高级表单，后续连接/测试仍只用一套状态。
+  $('#set-room-url').value = invite.host;
+  $('#set-room-port').value = invite.port;
+  $('#set-room-id').value = invite.roomId;
+  $('#set-room-pass').value = invite.pass || '';
+  say('邀请识别成功，正在加入房间…', 'room-hint ok');
+  const snap = await connectRoomFromForm();
+  if (snap && snap.status === 'online') say('已识别并加入房间', 'room-hint ok');
+  else if (snap && (snap.status === 'connecting' || snap.status === 'reconnecting')) say('邀请已识别，正在连接…', 'room-hint ok');
+}
+
+$('#room-invite-paste-join').addEventListener('click', async () => {
+  const box = $('#room-invite-paste-input');
+  let raw = box.value.trim();
+  if (!raw) {
+    try { raw = String(await api.readText() || '').trim(); } catch { raw = ''; }
+    if (raw) box.value = raw;
+  }
+  await joinFromInviteText(raw);
+});
+
+$('#room-manual-details').addEventListener('toggle', () => {
+  $('#room-card')?.classList.toggle('show-manual', $('#room-manual-details').open);
 });
 
 $('#room-disconnect').addEventListener('click', async () => {

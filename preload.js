@@ -163,6 +163,8 @@ contextBridge.exposeInMainWorld('api', {
   // 房间联机（v2.0，默认关）
   roomTest: (cfg) => ipcRenderer.invoke('room:test', cfg),
   roomGenerate: () => ipcRenderer.invoke('room:generate'),
+  roomBuildInvite: (data) => ipcRenderer.invoke('room:build-invite', data || {}),
+  roomParseInvite: (text) => ipcRenderer.invoke('room:parse-invite', String(text || '')),
   roomParseEndpoint: (input, defaultPort) => ipcRenderer.invoke('room:parse-endpoint', String(input || ''), Number(defaultPort) || undefined),
   roomStatus: () => ipcRenderer.invoke('room:status'),
   roomReconnect: () => ipcRenderer.invoke('room:reconnect'),
@@ -173,4 +175,5 @@ contextBridge.exposeInMainWorld('api', {
   serverStart: (opts) => ipcRenderer.invoke('server:start', opts),
   serverStop: () => ipcRenderer.invoke('server:stop'),
   copyText: (text) => ipcRenderer.invoke('clipboard:write', String(text == null ? '' : text)),
+  readText: () => ipcRenderer.invoke('clipboard:read-text'),
 });

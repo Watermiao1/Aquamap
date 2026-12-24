@@ -1348,6 +1348,16 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
   width: 100%; margin-top: 4px; padding: 4px 7px; font-size: 12px; outline: none;
   background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 6px;
 }
+.room-paste-box textarea {
+  display: block; width: 100%; min-height: 92px; resize: vertical; padding: 8px 9px; margin: 0 0 7px;
+  background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 7px;
+  font: 12px/1.55 "Microsoft YaHei", "Segoe UI", sans-serif; outline: none; user-select: text;
+}
+.room-paste-box textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(34,211,238,.10); }
+.room-card.mode-join:not(.show-manual) .room-identity,
+.room-card.mode-join:not(.show-manual) .room-main-actions,
+.room-card.mode-join:not(.show-manual) .room-diag { display: none; }
+.room-manual-details { margin-top: 10px; }
 .room-card input[type=number]:focus, .room-card input[type=password]:focus, .room-card select:focus { border-color: var(--accent); }
 .room-mode-switch { display: inline-flex; gap: 2px; padding: 3px; margin: 2px 0 10px; border: 1px solid var(--line); border-radius: 9px; background: rgba(0,0,0,.18); }
 .room-mode-switch button { border: 0; border-radius: 6px; padding: 6px 12px; color: var(--muted); background: transparent; cursor: pointer; font: inherit; font-size: 12px; }
