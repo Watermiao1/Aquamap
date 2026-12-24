@@ -95,7 +95,9 @@ PaddleOCR 本身会返回每行文字、识别置信度和文本框位置。旧�
 
 请从本 Fork 的 [Releases](https://github.com/liusu514/aquamap-ocr-room/releases) 或 [Actions 构建记录](https://github.com/liusu514/aquamap-ocr-room/actions/workflows/build.yml) 获取 Windows x64 目录版。下载后解压到固定目录，再运行 **淼图-Aqua Map.exe**。
 
-只有本 Fork 新构建的包才包含本文描述的 OCR 与房间重构；上游旧版本不包含这些改动。
+发布 zip 会以最高级别 deflate 压缩程序侧 EXE、DLL、ASAR 与脚本；只有图片、视频、字体等本身已压缩的素材直接存储，避免重复压缩。这样仍然保持“解压即用”和现有自动更新格式，同时尽量减小下载体积。
+
+只有本 Fork 新构建的包才包含本文描述的 OCR、房间与后台运行修复；上游旧版本不包含这些改动。
 
 ### Windows 源码运行
 
