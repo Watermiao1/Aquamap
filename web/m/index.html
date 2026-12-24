@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="theme-color" content="#0b1220" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="淼图" />
+<meta name="format-detection" content="telephone=no" />
+<title>淼图 · 手机地图</title>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<!-- 地图画布：world 里所有元素都用"地图像素坐标"绝对定位，
+     整体靠 transform 缩放平移。这样缩放是合成器干的，不会触发重排。 -->
+<div id="stage">
+  <div id="world"></div>
+</div>
+
+<header id="bar">
+  <select id="map-sel" aria-label="地图"></select>
+  <select id="floor-sel" class="hide" aria-label="楼层"></select>
+  <span id="stat" class="stat">连接中</span>
+</header>
+
+<div id="tip" class="tip hide"></div>
+<!-- 横屏布局（默认）：旋转条竖排在右边，右上居中、右下撤销、左下切竖屏 -->
+<button id="recenter" title="回到队友位置">◎</button>
+<button id="clear-pin" class="hidden" title="取消我标的点（同时通知队友）">✕</button>
+<button id="orient" title="切换横屏/竖屏">▭</button>
+<div id="rotbar">
+  <input id="rot" type="range" min="0" max="359" step="1" value="0" aria-label="地图旋转" />
+  <span id="rot-val">0°</span>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

@@ -88,11 +88,17 @@ export function taskLocation(task, mapId, opts = {}) {
     const group = typeGroup(o.type);
     const hit = objectiveHasLocation(o, mapId);
     if (group === 'kill' && !showKill) {
-      // 击杀区默认不画，但目标本身仍要在列表里显示
+      // 击杀区默认不画，但目标本身仍要在列表里显示（画不画现在由图例「击杀区」控制）
       continue;
     }
-    zones.push(...hit.zones);
-    spots.push(...hit.spots);
+    // 击杀区打上 kill 标记：渲染层据此画成红色，跟普通任务区域的橙色分开
+    if (group === 'kill') {
+      for (const z of hit.zones) zones.push({ ...z, kill: true });
+      for (const s of hit.spots) spots.push({ ...s, kill: true });
+    } else {
+      zones.push(...hit.zones);
+      spots.push(...hit.spots);
+    }
     for (const z of hit.zones) texts.push({ type: o.type, text: o.text });
     for (const s of hit.spots) texts.push({ type: o.type, text: o.text });
   }
@@ -103,6 +109,34 @@ export function taskLocation(task, mapId, opts = {}) {
 export function taskHasLocation(task, mapId, opts = {}) {
   const loc = taskLocation(task, mapId, opts);
   return loc.zones.length > 0 || loc.spots.length > 0;
+}
+
+/**
+ * 一个任务在当前地图上的**击杀区**（`shoot` 目标带的地点），不受 showKill 影响。
+ *
+ * 为什么要单独一个函数（2026-12-09）：击杀区从"地图开关"改成了两件事 ——
+ *  - 侧边栏的「击杀区」筛选（只看有击杀区的任务）要能数到它们，哪怕现在没画；
+ *  - 图例「任务标记」下新增的「击杀区」项要显示"本图一共几个"，关了也得知道有几个。
+ * 所以这里只负责"有 / 有多少"，画不画由调用方决定（`taskLocation` 仍然受 showKill 管）。
+ */
+export function taskKillZones(task, mapId, opts = {}) {
+  const hidden = opts.hiddenObjectives instanceof Set ? opts.hiddenObjectives : null;
+  const zones = [];
+  const spots = [];
+  for (const o of task.objectives || []) {
+    if (!o || typeGroup(o.type) !== 'kill') continue;
+    if (hidden && o.id && hidden.has(o.id)) continue; // 用户隐藏了这个目标：不画也不数
+    const hit = objectiveHasLocation(o, mapId);
+    zones.push(...hit.zones);
+    spots.push(...hit.spots);
+  }
+  return { zones, spots };
+}
+
+/** 任务有没有击杀区（「击杀区」筛选用） */
+export function taskHasKill(task, mapId, opts = {}) {
+  const k = taskKillZones(task, mapId, opts);
+  return k.zones.length > 0 || k.spots.length > 0;
 }
 
 /**
@@ -175,7 +209,13 @@ export function questBringList(task, itemName = (id) => String(id)) {
     if (BRING_TYPES.has(o.type)) {
       if (o.item) add(o.item, each);
       const ids = (o.itemIds || []).filter(Boolean);
-      if (ids.length) add(ids[0], Math.max(1, Number(o.itemTotal) || each));
+      if (ids.length) {
+        // 补录数据把整任务的物品总数分摊到各目标后，分不到的目标显式记 0（不是缺省，
+        // 不能当 1 来算）。缺省/非正数仍按目标 count 兜底，保持老数据的行为。
+        const total = o.itemTotal == null || o.itemTotal === '' ? NaN : Number(o.itemTotal);
+        if (total === 0) counted.add(nameOf(ids[0]));
+        else add(ids[0], Math.max(1, Number.isFinite(total) && total > 0 ? total : each));
+      }
     }
 
     const text = String(o.text || '');
@@ -310,8 +350,14 @@ export function mapBringList(tasks, mapId, opts = {}) {
         if (ids.length) {
           // itemIds 多于一个 = "任意一种都行"（8 种 7.62 弹药包之类），
           // 只拿第一个当代表，另记 alt 表示还有几种可选
-          const cnt = Math.max(1, Number(o.itemTotal) || Number(o.count) || ids.length);
-          addItem(ids[0], cnt, ids.length > 1 ? ids.length : 0);
+          const total = o.itemTotal == null || o.itemTotal === '' ? NaN : Number(o.itemTotal);
+          if (total === 0) {
+            // 分摊后这个目标不带这个物品（显式 0，不是缺省）
+            counted.add(ids[0]);
+          } else {
+            const cnt = Math.max(1, Number.isFinite(total) && total > 0 ? total : Number(o.count) || ids.length);
+            addItem(ids[0], cnt, ids.length > 1 ? ids.length : 0);
+          }
         }
       }
 
@@ -465,55 +511,72 @@ export function peerQuestIndex(quests) {
 /**
  * 过滤任务。
  * opts: { query, traderId, mapId, mapOnly, locationOnly, checkedOnly, checked,
- *         peerCheckedOnly, peerChecked, showKill, levelMax, doneIds, showDone,
+ *         peerCheckedOnly, peerChecked, killOnly, showKill, levelMax, doneIds, showDone,
  *         ignoredIds, showIgnored }
- * 两个"勾选"筛选是**与**关系：只开「已勾选」= 只看我勾的，只开「队友勾选」= 只看队友勾的，
- * 两个都开 = 只看我和队友**都**勾了的（想找"一起做"的任务时用）。
+ * 两个"勾选"筛选是**与**关系：只开「已勾选」= 只看我勾的；只开「队伍任务」= 只看"我或队友"
+ * 勾选的（自己的也一定在，用户 2026-12-21：「跟旧版本的人连上了房间…我自己勾选的任务都没出现」），
+ * 列表再按"谁勾选的"分组；两个都开 = 只看我勾的（再按人分组）。
  *
- * 「已完成」「不想做/失败」是**状态筛选**，语义是"只看"而不是"追加显示"：
+ * 「击杀区」（2026-12-09 起是筛选，不再是"画不画"的开关）：只保留**有击杀区**的任务。
+ * 它和「有地点」是两个独立条件：`shoot` 目标默认不算"有地点"（见 taskLocation 的 showKill），
+ * 所以"只看击杀区任务"要靠这个开关，不能靠打开 showKill。
+ *
+ * 「已完成」「不想做/失败」是**同一套归档筛选逻辑**（用户 2026-12-11 要求统一）：
  *  - 两个都不开（默认）：两类都从列表里隐掉，只看还在做的任务；
- *  - 只开「已完成」：列表里**只剩**已完成的任务（别的任务全不出现）；
- *  - 只开「不想做/失败」：列表里**只剩**不想做/失败的任务（这是撤销放弃的入口）；
- *  - 两个都开：两类都出现，其余照旧隐掉。
- * 早先是"打开 = 把它们混进正常列表里"（并集），用户明确说不对：点「已完成」
- * 应该就是一份"我做完的清单"，而不是原列表 + 一堆已完成。
+ *  - 勾上任一个：把那一类**放出来，并置顶成一个独立分组**，其余任务照旧按商人排；
+ *  - 两个都开：两份清单各成一组钉在最上面（已完成在前，不想做/失败在后）。
+ * 早先这两种状态各有一套语义：已完成是"放出来 + 置顶"，不想做/失败是"只看那一类"。
+ * 用户先让已完成从"只看"改成"置顶"（2026-12-09），又要求把不想做/失败也统一过来
+ * —— 它们的共同点就是"我处理过的清单"，勾上应该是**加进来**，而不是把别的全删掉。
  */
 export function filterTasks(tasks, tradersById, opts = {}) {
-  const { query = '', traderId = '', mapId = null, mapOnly = true, locationOnly = true, checkedOnly = false, checked = null, peerCheckedOnly = false, peerChecked = null, showKill = false, levelMax = 0, doneIds = null, showDone = false, ignoredIds = null, showIgnored = false } = opts;
-  // 只要开了任意一个状态筛选，列表就进入"只看这些状态"的模式
-  const statusOnly = Boolean(showDone) || Boolean(showIgnored);
+  const { query = '', traderId = '', mapId = null, mapOnly = true, locationOnly = true, checkedOnly = false, checked = null, peerCheckedOnly = false, peerChecked = null, killOnly = false, showKill = false, levelMax = 0, doneIds = null, showDone = false, ignoredIds = null, showIgnored = false } = opts;
   const out = [];
   for (const task of tasks) {
     if (traderId && task.trader !== traderId) continue;
     if (levelMax && (task.level || 0) > levelMax) continue;
-    // 状态筛选（勾选状态不动 —— 地图上照旧画，那是另一套语义）
     const isDone = Boolean(doneIds && doneIds.has(task.id));
     const isIgnored = Boolean(ignoredIds && ignoredIds.has(task.id));
-    if (statusOnly) {
-      if (isDone && !showDone) continue;   // 只看「不想做/失败」时，已完成的不要混进来
-      if (isIgnored && !showIgnored) continue;
-      if (!isDone && !isIgnored) continue; // 两类都不属于 -> 这个模式下不出现
-    } else {
-      if (isDone) continue;                // 默认：两类都隐掉，别占地方
-      if (isIgnored) continue;
-    }
+    // 两个归档状态走同一套判定：没勾就隐掉（撤销入口靠勾上之后置顶的那一组），勾了就放出来
+    if (isDone && !showDone) continue;
+    if (isIgnored && !showIgnored) continue;
     if (checkedOnly && !(checked && checked.has(task.id))) continue;
-    if (peerCheckedOnly && !(peerChecked && peerChecked.has(task.id))) continue;
+    // 「队伍任务」= 我或任何队友勾选过的任务都算；老版本客户端不共享勾选时，
+    // 至少我自己勾的任务还在（用户 2026-12-21 报的就是自己的也没了）
+    if (peerCheckedOnly && !((checked && checked.has(task.id)) || (peerChecked && peerChecked.has(task.id)))) continue;
     if (mapOnly && mapId && !(task.maps || []).includes(mapId)) continue;
+    if (killOnly && !taskHasKill(task, mapOnly ? mapId : null)) continue;
     const trader = tradersById.get(task.trader);
     if (!matchesQuery(task, query, trader)) continue;
-    if (locationOnly && !taskHasLocation(task, mapOnly ? mapId : null, { showKill })) continue;
+    // 只看击杀区时把击杀区算进"有地点"：否则关了「图例 > 击杀区」就筛不出只剩击杀区的任务（筛选≠画不画）
+    if (locationOnly && !taskHasLocation(task, mapOnly ? mapId : null, { showKill: showKill || killOnly })) continue;
     out.push(task);
   }
-  // 用户 2026-11-15："任务栏里面的不想做/失败，放进去的任务应该由添加到不想做/失败的时间排序"。
-  // `ignoredIds` 是 Set —— **Set 保留插入顺序**，而持久化也是按这个顺序写数组的
-  // （loadProgressByMode 再转回 Set），所以它天然就是"添加时间序"，重启后也不会乱。
-  // 只在"只看不想做/失败"时排：和「已完成」同时开时混在一起排没有意义。
-  if (showIgnored && !showDone && ignoredIds && ignoredIds.size) {
-    const order = new Map();
-    let at = 0;
-    for (const id of ignoredIds) order.set(String(id), at++);
-    out.sort((a, b) => (order.get(String(a.id)) ?? 1e9) - (order.get(String(b.id)) ?? 1e9));
+  // 两个归档筛选统一置顶（用户 2026-12-11）：已完成在最上面，不想做/失败紧随其后，
+  // 剩下的照旧（平铺模式靠这里；按商人分组时 refreshQuests 会把它们各自拎成一个分组排最前）。
+  const pinDoneIds = showDone && doneIds && doneIds.size ? doneIds : null;
+  const pinIgnoredIds = showIgnored && ignoredIds && ignoredIds.size ? ignoredIds : null;
+  if (pinDoneIds || pinIgnoredIds) {
+    const doneList = [];
+    const ignoredList = [];
+    const rest = [];
+    for (const t of out) {
+      if (pinDoneIds && pinDoneIds.has(t.id)) doneList.push(t);
+      else if (pinIgnoredIds && pinIgnoredIds.has(t.id)) ignoredList.push(t);
+      else rest.push(t);
+    }
+    // 用户 2026-11-15："任务栏里面的不想做/失败，放进去的任务应该由添加到不想做/失败的时间排序"。
+    // `ignoredIds` 是 Set —— **Set 保留插入顺序**，而持久化也是按这个顺序写数组的
+    // （loadProgressByMode 再转回 Set），所以它天然就是"添加时间序"，重启后也不会乱。
+    // 只在"不想做/失败"这一组内部排，别去动已完成组和普通任务的顺序。
+    if (ignoredList.length && pinIgnoredIds) {
+      const order = new Map();
+      let at = 0;
+      for (const id of pinIgnoredIds) order.set(String(id), at++);
+      ignoredList.sort((a, b) => (order.get(String(a.id)) ?? 1e9) - (order.get(String(b.id)) ?? 1e9));
+    }
+    out.length = 0;
+    out.push(...doneList, ...ignoredList, ...rest);
   }
   return out;
 }

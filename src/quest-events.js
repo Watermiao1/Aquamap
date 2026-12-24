@@ -17,6 +17,8 @@
 const fs = require('fs');
 const path = require('path');
 const { modeFromSessionToken, modeFromGatewayHost } = require('./game-mode');
+// 会话目录的时间口径必须和实时监听一致（见 sessionDirTime 的注释：按字符串排会选错会话）
+const { sessionDirTime } = require('./log-watcher');
 
 const QUEST_ID_RE = /^([0-9a-f]{24})\b/i;
 const STATUS_BY_TYPE = { 10: 'started', 12: 'completed', 11: 'failed' };
@@ -312,7 +314,7 @@ function parseQuestEvents(text, opts = {}) {
   // 把"看到过但解析不出来"的情况报出去（用户 2026-11-28：任务识别有时候不识别，
   // 但日志里什么都查不到 —— 因为半截 JSON 和坏 JSON 原来是静默跳过的）
   if (typeof opts.log === 'function' && (stats.truncated || stats.badJson)) {
-    opts.log(`[questlog] 解析告警：半截 ${stats.truncated} 条 / 坏 JSON ${stats.badJson} 条（这段文本 ${String(text || '').length} 字节）`);
+    opts.log(`[任务] 日志解析警告：不完整的记录 ${stats.truncated} 条，损坏的记录 ${stats.badJson} 条（这段文本 ${String(text || '').length} 字节）`);
   }
   return out;
 }
@@ -480,24 +482,41 @@ function modeAt(timeline, dt) {
 /**
  * 扫描 Logs 根目录，返回按模式分组的事件与状态。
  * @param {string} root
- * @param {{maxSessions?:number, log?:Function, maxTailBytes?:number, totalBytes?:number,
- *          chunkBytes?:number, overlapBytes?:number}} [opts]
- *   默认最近 40 个会话；`maxTailBytes`/`totalBytes`/`chunkBytes` 一般不用传（留给测试压小）
+ * @param {{maxSessions?:number, all?:boolean, log?:Function, maxTailBytes?:number,
+ *          totalBytes?:number, chunkBytes?:number, overlapBytes?:number}} [opts]
+ *   默认最近 40 个会话；`all: true` = **不限会话数，整个目录都扫**（设置页「重新读取」用，
+ *   用户 2026-12-11 明确要求）；`maxTailBytes`/`totalBytes`/`chunkBytes` 一般不用传（留给测试压小）
  */
 function scanLogRoot(root, opts = {}) {
-  const maxSessions = Number(opts.maxSessions) > 0 ? Number(opts.maxSessions) : 40;
+  // **`all` 与 `maxSessions` 是两种语义，别混**：`all` 是"用户手动重读，整个目录都要"，
+  // 启动扫描仍然靠 `maxSessions` 限制（只读最近 12 个，见 main.js#scanQuestLogHistory）。
+  const all = opts.all === true;
+  const maxSessions = all ? Infinity : (Number(opts.maxSessions) > 0 ? Number(opts.maxSessions) : 40);
   const log = typeof opts.log === 'function' ? opts.log : null;
   const maxTail = Number(opts.maxTailBytes) > 0 ? Number(opts.maxTailBytes) : MAX_HISTORY_TAIL_BYTES;
   const totalBytes = Number(opts.totalBytes) > 0 ? Number(opts.totalBytes) : MAX_HISTORY_TOTAL_BYTES;
   let dirs = [];
+  let found = 0;
   try {
     dirs = fs.readdirSync(root)
       .filter((n) => /^log_/i.test(n))
-      .map((n) => ({ name: n, full: path.join(root, n) }))
+      .map((n) => {
+        const full = path.join(root, n);
+        // **按时间排，不按字符串**（和实时监听同一个口径，见 sessionDirTime）：
+        // `log_2026.11.20_9-27-38` 的字符串比 `log_2026.11.20_10-24-50` 大（'9' > '1'），
+        // 按字符串降序会把早上 9 点那场当成最新的。后果不只是顺序错 ——
+        // 下面 96MB 的总预算是"从新到旧"花的，排错就等于把额度花在旧会话上，
+        // 真正的新进度反而读不到。
+        const t = sessionDirTime(n, full);
+        return { name: n, full, ts: t ? t.timestamp : 0 };
+      })
       .filter((d) => { try { return fs.statSync(d.full).isDirectory(); } catch { return false; } })
-      .sort((a, b) => b.name.localeCompare(a.name))
-      .slice(0, maxSessions);
-  } catch { return { root, modes: {}, events: [] }; }
+      .sort((a, b) => b.ts - a.ts || b.name.localeCompare(a.name));
+    found = dirs.length;
+    // 只保留要扫的那一段（`all` 时整份保留）。slice 传 Infinity 也等价于"全部"，
+    // 但这里显式分支更好读，省得以后有人以为 Infinity 会被 toInteger 截掉。
+    if (!all && dirs.length > maxSessions) dirs = dirs.slice(0, maxSessions);
+  } catch { return { root, modes: {}, events: [], sessions: 0, totalSessions: 0 }; }
 
   const events = [];
   // 总预算按"从新到旧"花：新的会话先拿额度，最老的那几个可能读不到，但那是可以接受的取舍
@@ -513,7 +532,7 @@ function scanLogRoot(root, opts = {}) {
       if (budget <= 0) {
         if (log && !warnedBudget) {
           warnedBudget = true;
-          log(`[questlog] 历史扫描总预算 ${(totalBytes / 1048576).toFixed(0)}MB 已用完，`
+          log(`[任务] 历史日志读取上限 ${(totalBytes / 1048576).toFixed(0)} MB 已用完，`
             + `更早的会话（${d.name} 及之前）没有扫描，任务进度可能少一截`);
         }
         break outer;
@@ -528,8 +547,8 @@ function scanLogRoot(root, opts = {}) {
       // 真被截断了要说出来：不然用户看到的就是"任务进度莫名其妙少了一截"，
       // app.log 里却一个字都没有（和半截 JSON 静默跳过是同一类坑）。
       if (log && r.truncated) {
-        log(`[questlog] 通知日志 ${path.basename(file)} 共 ${(r.size / 1048576).toFixed(1)}MB，`
-          + `超过本次读取上限 ${(cap / 1048576).toFixed(1)}MB，只读了尾部，更早的任务事件被跳过`);
+        log(`[任务] 日志 ${path.basename(file)} 共 ${(r.size / 1048576).toFixed(1)} MB，`
+          + `超过本次读取上限 ${(cap / 1048576).toFixed(1)} MB，只读了末尾部分，更早的任务事件被跳过`);
       }
       for (const ev of r.events) {
         // 按事件发生时间取模式，不拿会话最后一条 Session mode 代表整段。
@@ -543,7 +562,7 @@ function scanLogRoot(root, opts = {}) {
     if (!modes[m]) modes[m] = [];
     modes[m].push(ev);
   }
-  return { root, modes, events };
+  return { root, modes, events, sessions: dirs.length, totalSessions: found };
 }
 
 function normalizeMode(raw) {

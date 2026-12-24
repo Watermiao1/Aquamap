@@ -35,6 +35,7 @@ class LogWatcher {
     this.needSync = null; // 切换会话后需要回扫定位当前地图的目录
     this.sawMapEvent = false; // 回补窗口里是否已经解析出地图行
     this.dirCache = null; // { mtimeMs, list }：根目录 mtime 没变就复用会话列表
+    this.noSessionReported = false; // "一个会话都没有"只报一次，别每 700ms 刷屏
   }
 
   start() {
@@ -42,12 +43,36 @@ class LogWatcher {
     this.scan(false);
     this.timer = setInterval(() => this.scan(true), POLL_INTERVAL);
     this.started = true;
-    this.onStatus({
-      state: 'watching',
-      root: this.root,
-      session: this.currentDir ? this.currentDir.name : null,
-      version: this.currentDir ? this.currentDir.version : null,
-    });
+    // 有会话才报 watching：一个会话都没有时 scan() 已经报过 no-session 了，
+    // 这里再报一次 watching（session: null）会把状态栏刷回绿色的「日志: 监听中」，
+    // 用户就看不到"目录是空的 / 没找到日志文件"（用户 2026-12-17）。
+    if (this.currentDir) {
+      this.onStatus({
+        state: 'watching',
+        root: this.root,
+        session: this.currentDir.name,
+        version: this.currentDir.version,
+      });
+    }
+  }
+
+  /**
+   * 没有会话时到底是哪种情况（用户 2026-12-17：状态栏要分别写明"目录是空的"和"没找到日志文件"）：
+   *   unset   = 还没设置日志目录
+   *   missing = 目录不存在（路径写错 / 盘符变了 / 选成了文件）
+   *   empty   = 目录存在，但里面什么都没有
+   *   no-logs = 目录里有东西，但没有 log_日期_时间_版本 会话目录 / application_*.log 这类日志文件
+   */
+  noSessionReason() {
+    if (!this.root) return 'unset';
+    let entries;
+    try {
+      if (!fs.statSync(this.root).isDirectory()) return 'missing';
+      entries = fs.readdirSync(this.root);
+    } catch {
+      return 'missing';
+    }
+    return entries.length ? 'no-logs' : 'empty';
   }
 
   stop() {
@@ -64,6 +89,7 @@ class LogWatcher {
     this.stop();
     this.root = root;
     this.dirCache = null;   // 换目录了，会话列表缓存作废
+    this.noSessionReported = false; // 换目录要重新报一次"这里有没有会话"
     this.start();
   }
 
@@ -109,15 +135,24 @@ class LogWatcher {
   scan(fileChanged) {
     const dirs = this.sessionDirs();
     if (dirs.length === 0) {
-      if (this.currentDir) {
+      const had = !!this.currentDir;
+      if (had) {
         // 会话目录被清掉（游戏清理日志）：顺手关掉尾巴，别攥着已删除文件的句柄
         this.closeTails();
         this.currentDir = null;
         this.needSync = null;
-        this.onStatus({ state: 'no-session', root: this.root });
+      }
+      // **一次都没有会话也要报一次**（用户 2026-12-02）。
+      // 以前这里是静默 return：日志目录填错（比如选了游戏安装根目录，少了最后一层 Logs）时
+      // 只有启动那一行 `log session: null`，之后再无任何输出 —— 上游的自动截图/自动切图
+      // 就一直"不按"，而日志里看不出原因。现在报一次 no-session，上游能据此说清楚。
+      if (had || !this.noSessionReported) {
+        this.noSessionReported = true;
+        this.onStatus({ state: 'no-session', reason: this.noSessionReason(), root: this.root });
       }
       return;
     }
+    this.noSessionReported = false;
     const latest = dirs[0];
     if (!this.currentDir || this.currentDir.full !== latest.full) {
       // 切换会话：关闭旧尾巴，打开最新会话（回补最近 2MB 历史）

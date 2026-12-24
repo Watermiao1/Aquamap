@@ -1,8 +1,3233 @@
 {
- "fetchedAt": "2026-11-07T08:23:59.639Z",
+ "fetchedAt": "2026-12-17T04:40:00.147Z",
  "source": "https://www.eftarkov.com/task",
  "attribution": "任务说明与坐标来自「逃离塔科夫中文Wiki」（https://www.eftarkov.com），本软件为开源非商业项目，内容版权归原作者所有。",
  "tasks": [
+  {
+   "id": "67e993b1ac26bf29380a320b",
+   "name": "天降大礼（PVP）",
+   "nameEn": null,
+   "trader": "638f541a29ffd1183d187f57",
+   "level": 1,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": null,
+   "requires": [],
+   "maps": [
+    "56f40101d2720b2a4d8b45d6"
+   ],
+   "objectives": [
+    {
+     "id": "67e993b1ac26bf29380a320b-0",
+     "type": "plantItem",
+     "text": "找到并获取竞技场裁判的黑料",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "56f40101d2720b2a4d8b45d6"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "664fce7a90294949fe2d81cb"
+     ],
+     "itemTotal": 1,
+     "zones": [
+      {
+       "map": "56f40101d2720b2a4d8b45d6",
+       "x": 177.21,
+       "y": 4.6,
+       "z": 166.05,
+       "top": 6.5,
+       "bottom": 2.7,
+       "outline": [
+        [
+         165.21,
+         154.05
+        ],
+        [
+         165.21,
+         178.05
+        ],
+        [
+         189.21,
+         178.05
+        ],
+        [
+         189.21,
+         154.05
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    },
+    {
+     "id": "67e993b1ac26bf29380a320b-1",
+     "type": "visit",
+     "text": "上交找到的信息",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "56f40101d2720b2a4d8b45d6"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Lightkeeper",
+    "mapText": "海关、灯塔",
+    "items": [
+     {
+      "id": "664d4b0103ef2c61246afb56",
+      "name": "公寓管理员钥匙",
+      "count": 1
+     },
+     {
+      "id": "664fce7a90294949fe2d81cb",
+      "name": "裁判的黑料",
+      "count": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "6a76466e752258ce02073d07",
+   "name": "斩草除根",
+   "nameEn": null,
+   "trader": "5c0647fdd443bc2504c2d371",
+   "level": 1,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": null,
+   "requires": [],
+   "maps": [],
+   "objectives": [
+    {
+     "id": "6a76466e752258ce02073d07-0",
+     "type": "visit",
+     "text": "在灯塔消灭游荡者 15 名",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Jaeger",
+    "mapText": "灯塔",
+    "items": []
+   }
+  },
+  {
+   "id": "6a885ad91006f9d30a0ed61b",
+   "name": "棋留一着",
+   "nameEn": null,
+   "trader": "638f541a29ffd1183d187f57",
+   "level": 1,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": null,
+   "requires": [],
+   "maps": [],
+   "objectives": [
+    {
+     "id": "6a885ad91006f9d30a0ed61b-0",
+     "type": "visit",
+     "text": "在灯塔消灭 PMC 行动人员 7 名",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Lightkeeper",
+    "mapText": "灯塔",
+    "items": []
+   }
+  },
+  {
+   "id": "6a764077161e4b45b101566e",
+   "name": "真实评价",
+   "nameEn": null,
+   "trader": null,
+   "level": 1,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": null,
+   "requires": [],
+   "maps": [
+    "5704e4dad2720bb55b8b4567"
+   ],
+   "objectives": [
+    {
+     "id": "6a764077161e4b45b101566e-0",
+     "type": "visit",
+     "text": "查看灯塔村庄附近路口的情况",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e4dad2720bb55b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [
+      {
+       "map": "5704e4dad2720bb55b8b4567",
+       "x": -193.36,
+       "y": 0,
+       "z": -235.87,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         -205.36,
+         -247.87
+        ],
+        [
+         -205.36,
+         -223.87
+        ],
+        [
+         -181.36,
+         -223.87
+        ],
+        [
+         -181.36,
+         -247.87
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    },
+    {
+     "id": "6a764077161e4b45b101566e-1",
+     "type": "visit",
+     "text": "查看灯塔主路上 UN 检查站周边的情况",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e4dad2720bb55b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [
+      {
+       "map": "5704e4dad2720bb55b8b4567",
+       "x": 13.83,
+       "y": 0,
+       "z": 149.57,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         1.83,
+         137.57
+        ],
+        [
+         1.83,
+         161.57
+        ],
+        [
+         25.83,
+         161.57
+        ],
+        [
+         25.83,
+         137.57
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    },
+    {
+     "id": "6a764077161e4b45b101566e-2",
+     "type": "visit",
+     "text": "查看灯塔污水处理厂两栋主厂房中间停车区域的情况",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e4dad2720bb55b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [
+      {
+       "map": "5704e4dad2720bb55b8b4567",
+       "x": -160.34,
+       "y": 0,
+       "z": -742.45,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         -172.34,
+         -754.45
+        ],
+        [
+         -172.34,
+         -730.45
+        ],
+        [
+         -148.34,
+         -730.45
+        ],
+        [
+         -148.34,
+         -754.45
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    },
+    {
+     "id": "6a764077161e4b45b101566e-3",
+     "type": "visit",
+     "text": "和 BTR 司机交流你的看法",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e4dad2720bb55b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "BTR司机",
+    "mapText": "灯塔",
+    "items": []
+   }
+  },
+  {
+   "id": "6a76457a80a94c0cbf0b07ae",
+   "name": "我即 BTR",
+   "nameEn": null,
+   "trader": null,
+   "level": 1,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": null,
+   "requires": [],
+   "maps": [],
+   "objectives": [
+    {
+     "id": "6a76457a80a94c0cbf0b07ae-0",
+     "type": "visit",
+     "text": "在灯塔使用任意 7.62×54R 口径的武器消灭 Scav 15 名",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6a76457a80a94c0cbf0b07ae-1",
+     "type": "visit",
+     "text": "返回 BTR 司机处报告进展",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "BTR司机",
+    "mapText": "灯塔",
+    "items": [
+     {
+      "id": "64c1525e3319a1cf380c4e09",
+      "name": "托卡列夫 AVT-40 7.62x54R 自动步枪",
+      "count": 1
+     },
+     {
+      "id": "64c151f83319a1cf380c4df7",
+      "name": "托卡列夫 SVT-40 7.62x54R 步枪",
+      "count": 1
+     },
+     {
+      "id": "5c0c1e7486f7744dba7a289b",
+      "name": "莫辛-纳甘 7.62x54R 栓动式步枪（步兵型）",
+      "count": 1
+     },
+     {
+      "id": "5b8683a486f77467f2423114",
+      "name": "莫辛-纳甘 7.62x54R 栓动式步枪（狙击型）",
+      "count": 1
+     },
+     {
+      "id": "58414a16245977599247970a",
+      "name": "SV-98 7.62x54R 栓动式狙击步枪",
+      "count": 1
+     },
+     {
+      "id": "5c98be1e86f7741cc96ffd79",
+      "name": "德拉贡诺夫 SVDS 7.62x54R 半自动狙击步枪",
+      "count": 1
+     },
+     {
+      "id": "64cbdff43ccb85468628d5fc",
+      "name": "PKM 7.62x54R 机枪",
+      "count": 1
+     },
+     {
+      "id": "64cf7b2d033b747d625b7666",
+      "name": "PKP 7.62x54R 步兵机枪 Pecheneg",
+      "count": 1
+     },
+     {
+      "id": "629792f0fd6eda47d6466fe8",
+      "name": "MP-18 7.62x54R单发步枪",
+      "count": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "5d25e44f86f77443e625e385",
+   "name": "猎人之路 - 蒸发密令",
+   "nameEn": null,
+   "trader": "5c0647fdd443bc2504c2d371",
+   "level": 1,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": null,
+   "requires": [],
+   "maps": [
+    "5704e5fad2720bc05b8b4567"
+   ],
+   "objectives": [
+    {
+     "id": "5d25e44f86f77443e625e385-0",
+     "type": "visit",
+     "text": "找到并消灭Glukhar 1 次",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e5fad2720bc05b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [
+      {
+       "map": "5704e5fad2720bc05b8b4567",
+       "x": 76.55,
+       "y": -5003.635,
+       "z": -113.02,
+       "top": -7.270000000000437,
+       "bottom": -10000,
+       "outline": [
+        [
+         64.55,
+         -125.02
+        ],
+        [
+         64.55,
+         -101.02
+        ],
+        [
+         88.55,
+         -101.02
+        ],
+        [
+         88.55,
+         -125.02
+        ]
+       ]
+      },
+      {
+       "map": "5704e5fad2720bc05b8b4567",
+       "x": 184.24,
+       "y": 0,
+       "z": -75.04,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         172.24,
+         -87.04
+        ],
+        [
+         172.24,
+         -63.04
+        ],
+        [
+         196.24,
+         -63.04
+        ],
+        [
+         196.24,
+         -87.04
+        ]
+       ]
+      },
+      {
+       "map": "5704e5fad2720bc05b8b4567",
+       "x": 43.99,
+       "y": 0,
+       "z": -95.04,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         31.99,
+         -107.04
+        ],
+        [
+         31.99,
+         -83.04
+        ],
+        [
+         55.99,
+         -83.04
+        ],
+        [
+         55.99,
+         -107.04
+        ]
+       ]
+      },
+      {
+       "map": "5704e5fad2720bc05b8b4567",
+       "x": 61.98,
+       "y": 0,
+       "z": -6.8,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         49.98,
+         -18.8
+        ],
+        [
+         49.98,
+         5.2
+        ],
+        [
+         73.98,
+         5.2
+        ],
+        [
+         73.98,
+         -18.8
+        ]
+       ]
+      },
+      {
+       "map": "5704e5fad2720bc05b8b4567",
+       "x": -136.4,
+       "y": 0,
+       "z": 3.4,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         -148.4,
+         -8.6
+        ],
+        [
+         -148.4,
+         15.4
+        ],
+        [
+         -124.4,
+         15.4
+        ],
+        [
+         -124.4,
+         -8.6
+        ]
+       ]
+      },
+      {
+       "map": "5704e5fad2720bc05b8b4567",
+       "x": -71.22,
+       "y": 0,
+       "z": 167.37,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         -83.22,
+         155.37
+        ],
+        [
+         -83.22,
+         179.37
+        ],
+        [
+         -59.22,
+         179.37
+        ],
+        [
+         -59.22,
+         155.37
+        ]
+       ]
+      },
+      {
+       "map": "5704e5fad2720bc05b8b4567",
+       "x": -105.37,
+       "y": 0,
+       "z": -157.85,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         -117.37,
+         -169.85
+        ],
+        [
+         -117.37,
+         -145.85
+        ],
+        [
+         -93.37,
+         -145.85
+        ],
+        [
+         -93.37,
+         -169.85
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    },
+    {
+     "id": "5d25e44f86f77443e625e385-1",
+     "type": "visit",
+     "text": "上交战局中找到的物品：Glukhar 保镖的头盔 2 个",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e5fad2720bc05b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Jaeger",
+    "mapText": "储备站",
+    "items": [
+     {
+      "id": "5c06c6a80db834001b735491",
+      "name": "任意：Glukhar保镖的头盔",
+      "count": 2
+     }
+    ]
+   }
+  },
+  {
+   "id": "6a8b8266f47489e5720a63b7",
+   "name": "买票上船！",
+   "nameEn": null,
+   "trader": "5ac3b934156ae10c4430e83c",
+   "level": 1,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": null,
+   "requires": [],
+   "maps": [],
+   "objectives": [
+    {
+     "id": "6a8b8266f47489e5720a63b7-0",
+     "type": "plantItem",
+     "text": "上交在战局中找到物品：管道扳手 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "619cbfccbedcde2f5b3f7bdd"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6a8b8266f47489e5720a63b7-1",
+     "type": "plantItem",
+     "text": "上交在战局中找到物品：棘轮扳手 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "60391afc25aff57af81f7085"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6a8b8266f47489e5720a63b7-2",
+     "type": "plantItem",
+     "text": "上交在战局中找到物品：电钻 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "59e35de086f7741778269d84"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Ragman",
+    "mapText": "不限制地图",
+    "items": [
+     {
+      "id": "619cbfccbedcde2f5b3f7bdd",
+      "name": "管道扳手",
+      "count": 1
+     },
+     {
+      "id": "60391afc25aff57af81f7085",
+      "name": "棘轮扳手",
+      "count": 1
+     },
+     {
+      "id": "59e35de086f7741778269d84",
+      "name": "电钻",
+      "count": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "5d25e29d86f7740a22516326",
+   "name": "生存者之路 - 雕鸮",
+   "nameEn": null,
+   "trader": "5c0647fdd443bc2504c2d371",
+   "level": 1,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": null,
+   "requires": [],
+   "maps": [],
+   "objectives": [
+    {
+     "id": "5d25e29d86f7740a22516326-0",
+     "type": "visit",
+     "text": "不使用任何夜视仪或热成像瞄具，在 21:00-04:00 期间消灭 Scav （工厂除外）6 名",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Jaeger",
+    "mapText": "中心区、海关、森林、灯塔、海岸线、立交桥、储备站、塔科夫街区、实验室",
+    "items": []
+   }
+  },
+  {
+   "id": "6a880acc9216d0f5aa078305",
+   "name": "逐光而行 - 审慎信任",
+   "nameEn": null,
+   "trader": "5a7c2eca46aef81a7ca2145d",
+   "level": 1,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": null,
+   "requires": [],
+   "maps": [
+    "5b0fc42d86f7744a585f9105"
+   ],
+   "objectives": [
+    {
+     "id": "6a880acc9216d0f5aa078305-0",
+     "type": "plantItem",
+     "text": "将装有假数据的硬盘藏在实验室武器测试区附近的服务器机房内（在同场战局中完成）",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5b0fc42d86f7744a585f9105"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "6a8993cab2713c27d90e9bb7"
+     ],
+     "itemTotal": 1,
+     "zones": [
+      {
+       "map": "5b0fc42d86f7744a585f9105",
+       "x": -190.18,
+       "y": 0,
+       "z": -317.04,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         -202.18,
+         -329.04
+        ],
+        [
+         -202.18,
+         -305.04
+        ],
+        [
+         -178.18,
+         -305.04
+        ],
+        [
+         -178.18,
+         -329.04
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    },
+    {
+     "id": "6a880acc9216d0f5aa078305-1",
+     "type": "visit",
+     "text": "从“通风管道”撤离点离开实验室（在同场战局中完成）",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5b0fc42d86f7744a585f9105"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [
+      {
+       "map": "5b0fc42d86f7744a585f9105",
+       "x": -148.07,
+       "y": -5000.45,
+       "z": -377.69,
+       "top": -0.8999999999996362,
+       "bottom": -10000,
+       "outline": [
+        [
+         -160.07,
+         -389.69
+        ],
+        [
+         -160.07,
+         -365.69
+        ],
+        [
+         -136.07,
+         -365.69
+        ],
+        [
+         -136.07,
+         -389.69
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Mechanic",
+    "mapText": "实验室",
+    "items": [
+     {
+      "id": "5c94bbff86f7747ee735c08f",
+      "name": "TerraGroup实验室访问钥匙卡",
+      "count": 1
+     },
+     {
+      "id": "6a8993cab2713c27d90e9bb7",
+      "name": "装有假数据的硬盘",
+      "count": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "6a880f5d9438980c42076efe",
+   "name": "逐光而行 - 虚假呼叫",
+   "nameEn": null,
+   "trader": "5a7c2eca46aef81a7ca2145d",
+   "level": 1,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": null,
+   "requires": [],
+   "maps": [
+    "56f40101d2720b2a4d8b45d6"
+   ],
+   "objectives": [
+    {
+     "id": "6a880f5d9438980c42076efe-0",
+     "type": "visit",
+     "text": "在海关于 21:00–06:00 期间消灭 SCAV（在同场战局中完成）5 名",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "56f40101d2720b2a4d8b45d6"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6a880f5d9438980c42076efe-1",
+     "type": "visit",
+     "text": "在海关于 21:00–06:00 期间消灭 PMC 行动人员（在同场战局中完成）1 名",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "56f40101d2720b2a4d8b45d6"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6a880f5d9438980c42076efe-2",
+     "type": "plantItem",
+     "text": "在海关大桥附近便利店的空调机组处藏匿一个 Wi-Fi 摄像头（在同场战局中完成）",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "56f40101d2720b2a4d8b45d6"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "5b4391a586f7745321235ab2"
+     ],
+     "itemTotal": 1,
+     "zones": [
+      {
+       "map": "56f40101d2720b2a4d8b45d6",
+       "x": 7.83,
+       "y": 0,
+       "z": 35.99,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         -4.17,
+         23.99
+        ],
+        [
+         -4.17,
+         47.99
+        ],
+        [
+         19.83,
+         47.99
+        ],
+        [
+         19.83,
+         23.99
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    },
+    {
+     "id": "6a880f5d9438980c42076efe-3",
+     "type": "visit",
+     "text": "在海关向海岸线的转移点处发射一枚黄色信号弹（在同场战局中完成）",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "56f40101d2720b2a4d8b45d6"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [
+      {
+       "map": "56f40101d2720b2a4d8b45d6",
+       "x": 20.27,
+       "y": 0,
+       "z": 136.8,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         8.27,
+         124.8
+        ],
+        [
+         8.27,
+         148.8
+        ],
+        [
+         32.27,
+         148.8
+        ],
+        [
+         32.27,
+         124.8
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Mechanic",
+    "mapText": "海关",
+    "items": [
+     {
+      "id": "5b4391a586f7745321235ab2",
+      "name": "WIFI摄像头",
+      "count": 1
+     },
+     {
+      "id": "624c0b3340357b5f566e8766",
+      "name": "RSP-30 反应式信号弹（黄色）",
+      "count": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "6a8814d20d25ca7b2908e13e",
+   "name": "逐光而行 - 斩断羽翼",
+   "nameEn": null,
+   "trader": "5a7c2eca46aef81a7ca2145d",
+   "level": 1,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": null,
+   "requires": [],
+   "maps": [
+    "5704e3c2d2720bac5b8b4567",
+    "56f40101d2720b2a4d8b45d6",
+    "5704e554d2720bac5b8b456e"
+   ],
+   "objectives": [
+    {
+     "id": "6a8814d20d25ca7b2908e13e-0",
+     "type": "plantItem",
+     "text": "在森林山顶气象站处安装信号干扰器（在同场战局中完成）",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e3c2d2720bac5b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "5ac78a9b86f7741cca0bbd8d"
+     ],
+     "itemTotal": 1,
+     "zones": [
+      {
+       "map": "5704e3c2d2720bac5b8b4567",
+       "x": -212.44,
+       "y": 0,
+       "z": -279.79,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         -224.44,
+         -291.79
+        ],
+        [
+         -224.44,
+         -267.79
+        ],
+        [
+         -200.44,
+         -267.79
+        ],
+        [
+         -200.44,
+         -291.79
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    },
+    {
+     "id": "6a8814d20d25ca7b2908e13e-1",
+     "type": "plantItem",
+     "text": "在森林锯木厂警卫室内安装信号干扰器（在同场战局中完成）",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e3c2d2720bac5b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "5ac78a9b86f7741cca0bbd8d"
+     ],
+     "itemTotal": 1,
+     "zones": [
+      {
+       "map": "5704e3c2d2720bac5b8b4567",
+       "x": -25.74,
+       "y": 0,
+       "z": 45.89,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         -37.74,
+         33.89
+        ],
+        [
+         -37.74,
+         57.89
+        ],
+        [
+         -13.74,
+         57.89
+        ],
+        [
+         -13.74,
+         33.89
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    },
+    {
+     "id": "6a8814d20d25ca7b2908e13e-2",
+     "type": "visit",
+     "text": "使用转移功能从森林转移到海关（在同场战局中完成）",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e3c2d2720bac5b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [
+      {
+       "map": "5704e3c2d2720bac5b8b4567",
+       "x": -154.2,
+       "y": 0,
+       "z": 398.18,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         -166.2,
+         386.18
+        ],
+        [
+         -166.2,
+         410.18
+        ],
+        [
+         -142.2,
+         410.18
+        ],
+        [
+         -142.2,
+         386.18
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    },
+    {
+     "id": "6a8814d20d25ca7b2908e13e-3",
+     "type": "plantItem",
+     "text": "在海关主路旁的建筑工地二楼安装信号干扰器（在同场战局中完成）",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "56f40101d2720b2a4d8b45d6"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "5ac78a9b86f7741cca0bbd8d"
+     ],
+     "itemTotal": 1,
+     "zones": [
+      {
+       "map": "56f40101d2720b2a4d8b45d6",
+       "x": 222.53,
+       "y": 4.6,
+       "z": -23.99,
+       "top": 6.5,
+       "bottom": 2.7,
+       "outline": [
+        [
+         210.53,
+         -35.99
+        ],
+        [
+         210.53,
+         -11.99
+        ],
+        [
+         234.53,
+         -11.99
+        ],
+        [
+         234.53,
+         -35.99
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    },
+    {
+     "id": "6a8814d20d25ca7b2908e13e-4",
+     "type": "visit",
+     "text": "使用转移功能从海关转移到海岸线（在同场战局中完成）",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "56f40101d2720b2a4d8b45d6"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [
+      {
+       "map": "56f40101d2720b2a4d8b45d6",
+       "x": 13.04,
+       "y": 0,
+       "z": 138.95,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         1.04,
+         126.95
+        ],
+        [
+         1.04,
+         150.95
+        ],
+        [
+         25.04,
+         150.95
+        ],
+        [
+         25.04,
+         126.95
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    },
+    {
+     "id": "6a8814d20d25ca7b2908e13e-5",
+     "type": "plantItem",
+     "text": "在海岸线疗养院行政大楼二楼档案室内安装信号干扰器（在同场战局中完成）",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e554d2720bac5b8b456e"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "5ac78a9b86f7741cca0bbd8d"
+     ],
+     "itemTotal": 1,
+     "zones": [
+      {
+       "map": "5704e554d2720bac5b8b456e",
+       "x": -239.15,
+       "y": 501,
+       "z": -145.19,
+       "top": 1000,
+       "bottom": 2,
+       "outline": [
+        [
+         -251.15,
+         -157.19
+        ],
+        [
+         -251.15,
+         -133.19
+        ],
+        [
+         -227.15,
+         -133.19
+        ],
+        [
+         -227.15,
+         -157.19
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Mechanic",
+    "mapText": "海关、森林、海岸线",
+    "items": [
+     {
+      "id": "5ac78a9b86f7741cca0bbd8d",
+      "name": "信号干扰器",
+      "count": 4
+     }
+    ]
+   }
+  },
+  {
+   "id": "6a88270efbd24b6243010e6d",
+   "name": "逐光而行 - 谁打的电话？",
+   "nameEn": null,
+   "trader": "5a7c2eca46aef81a7ca2145d",
+   "level": 1,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": null,
+   "requires": [],
+   "maps": [],
+   "objectives": [
+    {
+     "id": "6a88270efbd24b6243010e6d-0",
+     "type": "visit",
+     "text": "返回藏身处",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Mechanic",
+    "mapText": "不限制地图",
+    "items": []
+   }
+  },
+  {
+   "id": "6a884d69d35a46046d0e808a",
+   "name": "逐光而行 - 飞鸟坠落",
+   "nameEn": null,
+   "trader": "5a7c2eca46aef81a7ca2145d",
+   "level": 1,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": null,
+   "requires": [],
+   "maps": [],
+   "objectives": [
+    {
+     "id": "6a884d69d35a46046d0e808a-0",
+     "type": "visit",
+     "text": "返回藏身处",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Mechanic",
+    "mapText": "不限制地图",
+    "items": []
+   }
+  },
+  {
+   "id": "6a881bcf20dba6e9d70597a3",
+   "name": "逐光而行 - 一败涂地",
+   "nameEn": null,
+   "trader": "5935c25fb3acc3127c3d8cd9",
+   "level": 1,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": null,
+   "requires": [],
+   "maps": [],
+   "objectives": [
+    {
+     "id": "6a881bcf20dba6e9d70597a3-0",
+     "type": "visit",
+     "text": "上交能够证明幕后扰乱者身份的证据",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Peacekeeper",
+    "mapText": "不限制地图",
+    "items": [
+     {
+      "id": "6a89a01424707bdeef0c54d7",
+      "name": "Lightkeeper 的护身符",
+      "count": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "6a8819620d25ca7b2908e14d",
+   "name": "逐光而行 - 狼子野心",
+   "nameEn": null,
+   "trader": "5a7c2eca46aef81a7ca2145d",
+   "level": 1,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": null,
+   "requires": [],
+   "maps": [],
+   "objectives": [
+    {
+     "id": "6a8819620d25ca7b2908e14d-0",
+     "type": "plantItem",
+     "text": "将 Lightkeeper 的护身符交给 Peacekeeper",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "6a89a01424707bdeef0c54d7"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Mechanic",
+    "mapText": "不限制地图",
+    "items": [
+     {
+      "id": "6a89a01424707bdeef0c54d7",
+      "name": "Lightkeeper 的护身符",
+      "count": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "6a8820cb1f2b560baf0408a1",
+   "name": "逐光而行 - 抛掷石头有时",
+   "nameEn": null,
+   "trader": "5a7c2eca46aef81a7ca2145d",
+   "level": 1,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": null,
+   "requires": [],
+   "maps": [],
+   "objectives": [
+    {
+     "id": "6a8820cb1f2b560baf0408a1-0",
+     "type": "visit",
+     "text": "单场战局中在实验室消灭 PMC 行动人员 2 名",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Mechanic",
+    "mapText": "实验室",
+    "items": []
+   }
+  },
+  {
+   "id": "6a8852bc184783d23e047902",
+   "name": "逐光而行 - 堆聚石头有时",
+   "nameEn": null,
+   "trader": "5a7c2eca46aef81a7ca2145d",
+   "level": 1,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": null,
+   "requires": [],
+   "maps": [],
+   "objectives": [
+    {
+     "id": "6a8852bc184783d23e047902-0",
+     "type": "visit",
+     "text": "上交战局中找到的物品：PMC 狗牌（等级 30 级或更高）3 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Mechanic",
+    "mapText": "不限制地图",
+    "items": [
+     {
+      "id": "59f32bb586f774757e1e8442",
+      "name": "任意：狗牌（等级 30 级或更高）",
+      "count": 3
+     }
+    ]
+   }
+  },
+  {
+   "id": "6a88255e8636c03a2d09ba37",
+   "name": "逐光而行 - 光之暗面",
+   "nameEn": null,
+   "trader": "5a7c2eca46aef81a7ca2145d",
+   "level": 1,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": null,
+   "requires": [],
+   "maps": [
+    "5704e5fad2720bc05b8b4567",
+    "5714dc692459777137212e12",
+    "56f40101d2720b2a4d8b45d6"
+   ],
+   "objectives": [
+    {
+     "id": "6a88255e8636c03a2d09ba37-0",
+     "type": "visit",
+     "text": "在储备站将 TerraGroup“蓝色文件夹”材料藏匿在任意一个神秘符号房间内",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e5fad2720bc05b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [
+      {
+       "map": "5704e5fad2720bc05b8b4567",
+       "x": -166.94,
+       "y": -5003.635,
+       "z": 30.64,
+       "top": -7.270000000000437,
+       "bottom": -10000,
+       "outline": [
+        [
+         -178.94,
+         18.64
+        ],
+        [
+         -178.94,
+         42.64
+        ],
+        [
+         -154.94,
+         42.64
+        ],
+        [
+         -154.94,
+         18.64
+        ]
+       ]
+      },
+      {
+       "map": "5704e5fad2720bc05b8b4567",
+       "x": -122.29,
+       "y": -5003.635,
+       "z": -3.85,
+       "top": -7.270000000000437,
+       "bottom": -10000,
+       "outline": [
+        [
+         -134.29,
+         -15.85
+        ],
+        [
+         -134.29,
+         8.15
+        ],
+        [
+         -110.29,
+         8.15
+        ],
+        [
+         -110.29,
+         -15.85
+        ]
+       ]
+      },
+      {
+       "map": "5704e5fad2720bc05b8b4567",
+       "x": 217.73,
+       "y": 0,
+       "z": -170.18,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         205.73,
+         -182.18
+        ],
+        [
+         205.73,
+         -158.18
+        ],
+        [
+         229.73,
+         -158.18
+        ],
+        [
+         229.73,
+         -182.18
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    },
+    {
+     "id": "6a88255e8636c03a2d09ba37-1",
+     "type": "visit",
+     "text": "在塔科夫街区将 TerraGroup“蓝色文件夹”材料藏匿在任意一个神秘符号房间内",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5714dc692459777137212e12"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [
+      {
+       "map": "5714dc692459777137212e12",
+       "x": -133.67,
+       "y": 10.5,
+       "z": 271.43,
+       "top": 12,
+       "bottom": 9,
+       "outline": [
+        [
+         -145.67,
+         259.43
+        ],
+        [
+         -145.67,
+         283.43
+        ],
+        [
+         -121.67,
+         283.43
+        ],
+        [
+         -121.67,
+         259.43
+        ]
+       ]
+      },
+      {
+       "map": "5714dc692459777137212e12",
+       "x": 186.28,
+       "y": 0,
+       "z": 226.9,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         174.28,
+         214.9
+        ],
+        [
+         174.28,
+         238.9
+        ],
+        [
+         198.28,
+         238.9
+        ],
+        [
+         198.28,
+         214.9
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    },
+    {
+     "id": "6a88255e8636c03a2d09ba37-2",
+     "type": "visit",
+     "text": "在海关将 TerraGroup“蓝色文件夹”材料藏匿在宿舍 314 神秘符号房间内",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "56f40101d2720b2a4d8b45d6"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [
+      {
+       "map": "56f40101d2720b2a4d8b45d6",
+       "x": 176.25,
+       "y": 502.85,
+       "z": 185.63,
+       "top": 1000,
+       "bottom": 5.699999999999989,
+       "outline": [
+        [
+         164.25,
+         173.63
+        ],
+        [
+         164.25,
+         197.63
+        ],
+        [
+         188.25,
+         197.63
+        ],
+        [
+         188.25,
+         173.63
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Mechanic",
+    "mapText": "海关、储备站、塔科夫街区",
+    "items": [
+     {
+      "id": "5d80c60f86f77440373c4ece",
+      "name": "RB-BK 符号钥匙",
+      "count": 1
+     },
+     {
+      "id": "5d80c62a86f7744036212b3f",
+      "name": "RB-VO 符号钥匙",
+      "count": 1
+     },
+     {
+      "id": "5ede7a8229445733cb4c18e2",
+      "name": "RB-PKPM 符号钥匙",
+      "count": 1
+     },
+     {
+      "id": "63a3a93f8a56922e82001f5d",
+      "name": "废弃工厂符号钥匙",
+      "count": 1
+     },
+     {
+      "id": "64ccc25f95763a1ae376e447",
+      "name": "神秘房间符号钥匙",
+      "count": 1
+     },
+     {
+      "id": "5780cf7f2459777de4559322",
+      "name": "宿舍楼 314 房间符号钥匙",
+      "count": 1
+     },
+     {
+      "id": "6389c8c5dbfd5e4b95197e6b",
+      "name": "TerraGroup \"蓝色文件夹\" 材料",
+      "count": 3
+     }
+    ]
+   }
+  },
+  {
+   "id": "625d700cc48e6c62a440fab5",
+   "name": "逐光而行 - 邂逅",
+   "nameEn": null,
+   "trader": "5a7c2eca46aef81a7ca2145d",
+   "level": 1,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": null,
+   "requires": [],
+   "maps": [
+    "5704e4dad2720bb55b8b4567"
+   ],
+   "objectives": [
+    {
+     "id": "625d700cc48e6c62a440fab5-0",
+     "type": "visit",
+     "text": "获得V3 U盘",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e4dad2720bb55b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [
+      {
+       "map": "5704e4dad2720bb55b8b4567",
+       "x": -66,
+       "y": 0,
+       "z": 130.05,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         -78,
+         118.05
+        ],
+        [
+         -78,
+         142.05
+        ],
+        [
+         -54,
+         142.05
+        ],
+        [
+         -54,
+         118.05
+        ]
+       ]
+      },
+      {
+       "map": "5704e4dad2720bb55b8b4567",
+       "x": -114.81,
+       "y": 0,
+       "z": 107.59,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         -126.81,
+         95.59
+        ],
+        [
+         -126.81,
+         119.59
+        ],
+        [
+         -102.81,
+         119.59
+        ],
+        [
+         -102.81,
+         95.59
+        ]
+       ]
+      },
+      {
+       "map": "5704e4dad2720bb55b8b4567",
+       "x": -114.62,
+       "y": 0,
+       "z": 105.48,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         -126.62,
+         93.48
+        ],
+        [
+         -126.62,
+         117.48
+        ],
+        [
+         -102.62,
+         117.48
+        ],
+        [
+         -102.62,
+         93.48
+        ]
+       ]
+      },
+      {
+       "map": "5704e4dad2720bb55b8b4567",
+       "x": -121.6,
+       "y": 0,
+       "z": 113.15,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         -133.6,
+         101.15
+        ],
+        [
+         -133.6,
+         125.15
+        ],
+        [
+         -109.6,
+         125.15
+        ],
+        [
+         -109.6,
+         101.15
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    },
+    {
+     "id": "625d700cc48e6c62a440fab5-1",
+     "type": "visit",
+     "text": "使用 V3 U 盘重新写入无线电发射器",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e4dad2720bb55b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "625d700cc48e6c62a440fab5-2",
+     "type": "visit",
+     "text": "上交U盘",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e4dad2720bb55b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "625d700cc48e6c62a440fab5-3",
+     "type": "visit",
+     "text": "前往灯塔",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e4dad2720bb55b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [
+      {
+       "map": "5704e4dad2720bb55b8b4567",
+       "x": 353.13,
+       "y": 0,
+       "z": 513,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         341.13,
+         501
+        ],
+        [
+         341.13,
+         525
+        ],
+        [
+         365.13,
+         525
+        ],
+        [
+         365.13,
+         501
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Mechanic",
+    "mapText": "灯塔",
+    "items": [
+     {
+      "id": "62e910aaf957f2915e0a5e36",
+      "name": "Digital secure DSP无线电收发器",
+      "count": 1
+     },
+     {
+      "id": "6a8d581fe74010bf70069d83",
+      "name": "灯塔岛藏匿点钥匙",
+      "count": 1
+     },
+     {
+      "id": "59fb023c86f7746d0d4b423c",
+      "name": "武器箱",
+      "count": 1
+     },
+     {
+      "id": "62e910aaf957f2915e0a5e36",
+      "name": "Digital secure DSP无线电收发器",
+      "count": 1
+     },
+     {
+      "id": "6331bb0d1aa9f42b804997a6",
+      "name": "V3加密U盘",
+      "count": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "626148251ed3bb5bcc5bd9ed",
+   "name": "破镜重圆 - 收买人心【第一次修复仙女棒】",
+   "nameEn": null,
+   "trader": "5a7c2eca46aef81a7ca2145d",
+   "level": 1,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": null,
+   "requires": [],
+   "maps": [],
+   "objectives": [
+    {
+     "id": "626148251ed3bb5bcc5bd9ed-0",
+     "type": "plantItem",
+     "text": "上交 1,000,000 卢布",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "5449016a4bdc2d6f028b456f"
+     ],
+     "itemTotal": 1000000,
+     "zones": [],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Mechanic",
+    "mapText": "不限制地图",
+    "items": [
+     {
+      "id": "5449016a4bdc2d6f028b456f",
+      "name": "卢布",
+      "count": 1000000
+     }
+    ]
+   }
+  },
+  {
+   "id": "6261482fa4eb80027c4f2e11",
+   "name": "破镜重圆 - 装备【第一次修复仙女棒】",
+   "nameEn": null,
+   "trader": "5a7c2eca46aef81a7ca2145d",
+   "level": 1,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": null,
+   "requires": [],
+   "maps": [],
+   "objectives": [
+    {
+     "id": "6261482fa4eb80027c4f2e11-0",
+     "type": "visit",
+     "text": "上交在战局中找到的：德拉贡诺夫 SVDS 7.62x54 半自动狙击步枪 4 把",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Mechanic",
+    "mapText": "不限制地图",
+    "items": [
+     {
+      "id": "5c98be1e86f7741cc96ffd79",
+      "name": "德拉贡诺夫 SVDS 7.62x54R 半自动狙击步枪",
+      "count": 4
+     }
+    ]
+   }
+  },
+  {
+   "id": "6391d90f4ed9512be67647df",
+   "name": "破镜重圆【第一次修复仙女棒】",
+   "nameEn": null,
+   "trader": "5a7c2eca46aef81a7ca2145d",
+   "level": 1,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": null,
+   "requires": [],
+   "maps": [
+    "5704e4dad2720bb55b8b4567"
+   ],
+   "objectives": [
+    {
+     "id": "6391d90f4ed9512be67647df-0",
+     "type": "visit",
+     "text": "获得V3 U盘",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e4dad2720bb55b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [
+      {
+       "map": "5704e4dad2720bb55b8b4567",
+       "x": -66,
+       "y": 0,
+       "z": 130.05,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         -78,
+         118.05
+        ],
+        [
+         -78,
+         142.05
+        ],
+        [
+         -54,
+         142.05
+        ],
+        [
+         -54,
+         118.05
+        ]
+       ]
+      },
+      {
+       "map": "5704e4dad2720bb55b8b4567",
+       "x": -114.81,
+       "y": 0,
+       "z": 107.59,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         -126.81,
+         95.59
+        ],
+        [
+         -126.81,
+         119.59
+        ],
+        [
+         -102.81,
+         119.59
+        ],
+        [
+         -102.81,
+         95.59
+        ]
+       ]
+      },
+      {
+       "map": "5704e4dad2720bb55b8b4567",
+       "x": -114.62,
+       "y": 0,
+       "z": 105.48,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         -126.62,
+         93.48
+        ],
+        [
+         -126.62,
+         117.48
+        ],
+        [
+         -102.62,
+         117.48
+        ],
+        [
+         -102.62,
+         93.48
+        ]
+       ]
+      },
+      {
+       "map": "5704e4dad2720bb55b8b4567",
+       "x": -121.6,
+       "y": 0,
+       "z": 113.15,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         -133.6,
+         101.15
+        ],
+        [
+         -133.6,
+         125.15
+        ],
+        [
+         -109.6,
+         125.15
+        ],
+        [
+         -109.6,
+         101.15
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    },
+    {
+     "id": "6391d90f4ed9512be67647df-1",
+     "type": "visit",
+     "text": "使用 V3 U 盘重新写入无线电发射器",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e4dad2720bb55b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6391d90f4ed9512be67647df-2",
+     "type": "visit",
+     "text": "上交U盘",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e4dad2720bb55b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6391d90f4ed9512be67647df-3",
+     "type": "visit",
+     "text": "前往灯塔",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e4dad2720bb55b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [
+      {
+       "map": "5704e4dad2720bb55b8b4567",
+       "x": 353.13,
+       "y": 0,
+       "z": 513,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         341.13,
+         501
+        ],
+        [
+         341.13,
+         525
+        ],
+        [
+         365.13,
+         525
+        ],
+        [
+         365.13,
+         501
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Mechanic",
+    "mapText": "灯塔",
+    "items": [
+     {
+      "id": "62e910aaf957f2915e0a5e36",
+      "name": "Digital secure DSP无线电收发器",
+      "count": 1
+     },
+     {
+      "id": "6331bb0d1aa9f42b804997a6",
+      "name": "V3加密U盘",
+      "count": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "626148334149f1149b5b12ca",
+   "name": "破镜重圆 - 安保【第二次修复仙女棒】",
+   "nameEn": null,
+   "trader": "5a7c2eca46aef81a7ca2145d",
+   "level": 1,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": null,
+   "requires": [],
+   "maps": [
+    "5704e4dad2720bb55b8b4567"
+   ],
+   "objectives": [
+    {
+     "id": "626148334149f1149b5b12ca-0",
+     "type": "plantItem",
+     "text": "在污水处理厂西边的警车处放置WI-FI摄像头",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e4dad2720bb55b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "5b4391a586f7745321235ab2"
+     ],
+     "itemTotal": 1,
+     "zones": [
+      {
+       "map": "5704e4dad2720bb55b8b4567",
+       "x": 83.36,
+       "y": 0,
+       "z": -546.02,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         71.36,
+         -558.02
+        ],
+        [
+         71.36,
+         -534.02
+        ],
+        [
+         95.36,
+         -534.02
+        ],
+        [
+         95.36,
+         -558.02
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    },
+    {
+     "id": "626148334149f1149b5b12ca-1",
+     "type": "plantItem",
+     "text": "在污水处理厂东南角的黄色推土机处放置WI-FI摄像头",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e4dad2720bb55b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "5b4391a586f7745321235ab2"
+     ],
+     "itemTotal": 1,
+     "zones": [
+      {
+       "map": "5704e4dad2720bb55b8b4567",
+       "x": -194.68,
+       "y": 0,
+       "z": -421.54,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         -206.68,
+         -433.54
+        ],
+        [
+         -206.68,
+         -409.54
+        ],
+        [
+         -182.68,
+         -409.54
+        ],
+        [
+         -182.68,
+         -433.54
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    },
+    {
+     "id": "626148334149f1149b5b12ca-2",
+     "type": "plantItem",
+     "text": "在污水处理厂北边工业区附近的军车处放置WI-FI摄像头",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e4dad2720bb55b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "5b4391a586f7745321235ab2"
+     ],
+     "itemTotal": 1,
+     "zones": [
+      {
+       "map": "5704e4dad2720bb55b8b4567",
+       "x": -74.6,
+       "y": 0,
+       "z": -780.69,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         -86.6,
+         -792.69
+        ],
+        [
+         -86.6,
+         -768.69
+        ],
+        [
+         -62.6,
+         -768.69
+        ],
+        [
+         -62.6,
+         -792.69
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    },
+    {
+     "id": "626148334149f1149b5b12ca-3",
+     "type": "plantItem",
+     "text": "在污水处理厂附近南部大桥上的黄色公交车处放置WI-FI摄像头",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e4dad2720bb55b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "5b4391a586f7745321235ab2"
+     ],
+     "itemTotal": 1,
+     "zones": [
+      {
+       "map": "5704e4dad2720bb55b8b4567",
+       "x": -9.61,
+       "y": 0,
+       "z": -295.5,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         -21.61,
+         -307.5
+        ],
+        [
+         -21.61,
+         -283.5
+        ],
+        [
+         2.39,
+         -283.5
+        ],
+        [
+         2.39,
+         -307.5
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Mechanic",
+    "mapText": "灯塔",
+    "items": [
+     {
+      "id": "5b4391a586f7745321235ab2",
+      "name": "WIFI摄像头",
+      "count": 4
+     }
+    ]
+   }
+  },
+  {
+   "id": "62614836f7308432be1d44cc",
+   "name": "破镜重圆 - 大扫除【第二次修复仙女棒】",
+   "nameEn": null,
+   "trader": "5a7c2eca46aef81a7ca2145d",
+   "level": 1,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": null,
+   "requires": [],
+   "maps": [],
+   "objectives": [
+    {
+     "id": "62614836f7308432be1d44cc-0",
+     "type": "visit",
+     "text": "在储备站击杀掠夺者 25 名",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Mechanic",
+    "mapText": "储备站",
+    "items": []
+   }
+  },
+  {
+   "id": "6391d912f8e5dd32bf4e3ab2",
+   "name": "破镜重圆【第二次修复仙女棒】",
+   "nameEn": null,
+   "trader": "5a7c2eca46aef81a7ca2145d",
+   "level": 1,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": null,
+   "requires": [],
+   "maps": [
+    "5704e4dad2720bb55b8b4567"
+   ],
+   "objectives": [
+    {
+     "id": "6391d912f8e5dd32bf4e3ab2-0",
+     "type": "visit",
+     "text": "获得V3 U盘",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e4dad2720bb55b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [
+      {
+       "map": "5704e4dad2720bb55b8b4567",
+       "x": -66,
+       "y": 0,
+       "z": 130.05,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         -78,
+         118.05
+        ],
+        [
+         -78,
+         142.05
+        ],
+        [
+         -54,
+         142.05
+        ],
+        [
+         -54,
+         118.05
+        ]
+       ]
+      },
+      {
+       "map": "5704e4dad2720bb55b8b4567",
+       "x": -114.81,
+       "y": 0,
+       "z": 107.59,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         -126.81,
+         95.59
+        ],
+        [
+         -126.81,
+         119.59
+        ],
+        [
+         -102.81,
+         119.59
+        ],
+        [
+         -102.81,
+         95.59
+        ]
+       ]
+      },
+      {
+       "map": "5704e4dad2720bb55b8b4567",
+       "x": -114.62,
+       "y": 0,
+       "z": 105.48,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         -126.62,
+         93.48
+        ],
+        [
+         -126.62,
+         117.48
+        ],
+        [
+         -102.62,
+         117.48
+        ],
+        [
+         -102.62,
+         93.48
+        ]
+       ]
+      },
+      {
+       "map": "5704e4dad2720bb55b8b4567",
+       "x": -121.6,
+       "y": 0,
+       "z": 113.15,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         -133.6,
+         101.15
+        ],
+        [
+         -133.6,
+         125.15
+        ],
+        [
+         -109.6,
+         125.15
+        ],
+        [
+         -109.6,
+         101.15
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    },
+    {
+     "id": "6391d912f8e5dd32bf4e3ab2-1",
+     "type": "visit",
+     "text": "使用 V3 U 盘重新写入无线电发射器",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e4dad2720bb55b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6391d912f8e5dd32bf4e3ab2-2",
+     "type": "visit",
+     "text": "上交U盘",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e4dad2720bb55b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6391d912f8e5dd32bf4e3ab2-3",
+     "type": "visit",
+     "text": "前往灯塔",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e4dad2720bb55b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [
+      {
+       "map": "5704e4dad2720bb55b8b4567",
+       "x": 353.13,
+       "y": 0,
+       "z": 513,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         341.13,
+         501
+        ],
+        [
+         341.13,
+         525
+        ],
+        [
+         365.13,
+         525
+        ],
+        [
+         365.13,
+         501
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Mechanic",
+    "mapText": "灯塔",
+    "items": [
+     {
+      "id": "62e910aaf957f2915e0a5e36",
+      "name": "Digital secure DSP无线电收发器",
+      "count": 1
+     },
+     {
+      "id": "6331bb0d1aa9f42b804997a6",
+      "name": "V3加密U盘",
+      "count": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "6261483dc4874104f230c0cd",
+   "name": "破镜重圆 - 隔离【第三次修复仙女棒】",
+   "nameEn": null,
+   "trader": "5a7c2eca46aef81a7ca2145d",
+   "level": 1,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": null,
+   "requires": [],
+   "maps": [
+    "5b0fc42d86f7744a585f9105"
+   ],
+   "objectives": [
+    {
+     "id": "6261483dc4874104f230c0cd-0",
+     "type": "plantItem",
+     "text": "在实验室的隔离区内放置WI-FI摄像头",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5b0fc42d86f7744a585f9105"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "5b4391a586f7745321235ab2"
+     ],
+     "itemTotal": 1,
+     "zones": [
+      {
+       "map": "5b0fc42d86f7744a585f9105",
+       "x": -131.85,
+       "y": 0,
+       "z": -340.14,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         -143.85,
+         -352.14
+        ],
+        [
+         -143.85,
+         -328.14
+        ],
+        [
+         -119.85,
+         -328.14
+        ],
+        [
+         -119.85,
+         -352.14
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Mechanic",
+    "mapText": "实验室",
+    "items": [
+     {
+      "id": "5c94bbff86f7747ee735c08f",
+      "name": "TerraGroup实验室访问钥匙卡",
+      "count": 1
+     },
+     {
+      "id": "5c1d0f4986f7744bb01837fa",
+      "name": "实验室钥匙卡·黑",
+      "count": 1
+     },
+     {
+      "id": "5b4391a586f7745321235ab2",
+      "name": "WIFI摄像头",
+      "count": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "6261483ac48e6c62a440fab7",
+   "name": "破镜重圆 - 软件【第三次修复仙女棒】",
+   "nameEn": null,
+   "trader": "5a7c2eca46aef81a7ca2145d",
+   "level": 1,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": null,
+   "requires": [],
+   "maps": [],
+   "objectives": [
+    {
+     "id": "6261483ac48e6c62a440fab7-0",
+     "type": "plantItem",
+     "text": "上交在战局中找到的：加密U盘 15 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "590c621186f774138d11ea29"
+     ],
+     "itemTotal": 15,
+     "zones": [],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Mechanic",
+    "mapText": "不限制地图",
+    "items": [
+     {
+      "id": "590c621186f774138d11ea29",
+      "name": "加密U盘",
+      "count": 15
+     }
+    ]
+   }
+  },
+  {
+   "id": "6391d9144b15ca31f76bc323",
+   "name": "破镜重圆【第三次修复仙女棒】",
+   "nameEn": null,
+   "trader": "5a7c2eca46aef81a7ca2145d",
+   "level": 1,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": null,
+   "requires": [],
+   "maps": [
+    "5704e4dad2720bb55b8b4567"
+   ],
+   "objectives": [
+    {
+     "id": "6391d9144b15ca31f76bc323-0",
+     "type": "visit",
+     "text": "获得V3 U盘",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e4dad2720bb55b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [
+      {
+       "map": "5704e4dad2720bb55b8b4567",
+       "x": -66,
+       "y": 0,
+       "z": 130.05,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         -78,
+         118.05
+        ],
+        [
+         -78,
+         142.05
+        ],
+        [
+         -54,
+         142.05
+        ],
+        [
+         -54,
+         118.05
+        ]
+       ]
+      },
+      {
+       "map": "5704e4dad2720bb55b8b4567",
+       "x": -114.81,
+       "y": 0,
+       "z": 107.59,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         -126.81,
+         95.59
+        ],
+        [
+         -126.81,
+         119.59
+        ],
+        [
+         -102.81,
+         119.59
+        ],
+        [
+         -102.81,
+         95.59
+        ]
+       ]
+      },
+      {
+       "map": "5704e4dad2720bb55b8b4567",
+       "x": -114.62,
+       "y": 0,
+       "z": 105.48,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         -126.62,
+         93.48
+        ],
+        [
+         -126.62,
+         117.48
+        ],
+        [
+         -102.62,
+         117.48
+        ],
+        [
+         -102.62,
+         93.48
+        ]
+       ]
+      },
+      {
+       "map": "5704e4dad2720bb55b8b4567",
+       "x": -121.6,
+       "y": 0,
+       "z": 113.15,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         -133.6,
+         101.15
+        ],
+        [
+         -133.6,
+         125.15
+        ],
+        [
+         -109.6,
+         125.15
+        ],
+        [
+         -109.6,
+         101.15
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    },
+    {
+     "id": "6391d9144b15ca31f76bc323-1",
+     "type": "visit",
+     "text": "使用 V3 U 盘重新写入无线电发射器",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e4dad2720bb55b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6391d9144b15ca31f76bc323-2",
+     "type": "visit",
+     "text": "上交U盘",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e4dad2720bb55b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6391d9144b15ca31f76bc323-3",
+     "type": "visit",
+     "text": "前往灯塔",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e4dad2720bb55b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [
+      {
+       "map": "5704e4dad2720bb55b8b4567",
+       "x": 353.13,
+       "y": 0,
+       "z": 513,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         341.13,
+         501
+        ],
+        [
+         341.13,
+         525
+        ],
+        [
+         365.13,
+         525
+        ],
+        [
+         365.13,
+         501
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Mechanic",
+    "mapText": "灯塔",
+    "items": [
+     {
+      "id": "62e910aaf957f2915e0a5e36",
+      "name": "Digital secure DSP无线电收发器",
+      "count": 1
+     },
+     {
+      "id": "6331bb0d1aa9f42b804997a6",
+      "name": "V3加密U盘",
+      "count": 1
+     }
+    ]
+   }
+  },
   {
    "id": "6abfb582eac8c75de80bd930",
    "name": "万圣节：最后一搏",
@@ -969,7 +4194,7 @@
      "itemIds": [
       "6acc4988059559342f0830d8"
      ],
-     "itemTotal": 1,
+     "itemTotal": 0,
      "zones": [],
      "spots": []
     }
@@ -1060,74 +4285,6 @@
    }
   },
   {
-   "id": "6a885ad91006f9d30a0ed61b",
-   "name": "棋留一着",
-   "nameEn": null,
-   "trader": "638f541a29ffd1183d187f57",
-   "level": 1,
-   "stage": 0,
-   "kappa": false,
-   "lightkeeper": false,
-   "wiki": null,
-   "requires": [],
-   "maps": [],
-   "objectives": [
-    {
-     "id": "6a885ad91006f9d30a0ed61b-0",
-     "type": "visit",
-     "text": "在灯塔消灭 PMC 行动人员 7 名",
-     "count": 1,
-     "optional": false,
-     "maps": [],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [],
-     "itemTotal": 0,
-     "zones": [],
-     "spots": []
-    }
-   ],
-   "_eftarkov": {
-    "trader": "Lightkeeper",
-    "mapText": "灯塔",
-    "items": []
-   }
-  },
-  {
-   "id": "6a76466e752258ce02073d07",
-   "name": "斩草除根",
-   "nameEn": null,
-   "trader": "5c0647fdd443bc2504c2d371",
-   "level": 1,
-   "stage": 0,
-   "kappa": false,
-   "lightkeeper": false,
-   "wiki": null,
-   "requires": [],
-   "maps": [],
-   "objectives": [
-    {
-     "id": "6a76466e752258ce02073d07-0",
-     "type": "visit",
-     "text": "在灯塔消灭游荡者 15 名",
-     "count": 1,
-     "optional": false,
-     "maps": [],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [],
-     "itemTotal": 0,
-     "zones": [],
-     "spots": []
-    }
-   ],
-   "_eftarkov": {
-    "trader": "Jaeger",
-    "mapText": "灯塔",
-    "items": []
-   }
-  },
-  {
    "id": "6a764462e432ba0a190a7fe9",
    "name": "顺利搬迁",
    "nameEn": null,
@@ -1156,7 +4313,7 @@
      "itemIds": [
       "5991b51486f77447b112d44f"
      ],
-     "itemTotal": 3,
+     "itemTotal": 1,
      "zones": [
       {
        "map": "5704e4dad2720bb55b8b4567",
@@ -1201,7 +4358,7 @@
      "itemIds": [
       "5991b51486f77447b112d44f"
      ],
-     "itemTotal": 3,
+     "itemTotal": 1,
      "zones": [
       {
        "map": "5704e4dad2720bb55b8b4567",
@@ -1246,7 +4403,7 @@
      "itemIds": [
       "5991b51486f77447b112d44f"
      ],
-     "itemTotal": 3,
+     "itemTotal": 1,
      "zones": [
       {
        "map": "5704e4dad2720bb55b8b4567",
@@ -1464,7 +4621,7 @@
      "itemIds": [
       "5b4391a586f7745321235ab2"
      ],
-     "itemTotal": 3,
+     "itemTotal": 1,
      "zones": [
       {
        "map": "5704e4dad2720bb55b8b4567",
@@ -1509,7 +4666,7 @@
      "itemIds": [
       "5b4391a586f7745321235ab2"
      ],
-     "itemTotal": 3,
+     "itemTotal": 1,
      "zones": [
       {
        "map": "5704e4dad2720bb55b8b4567",
@@ -1554,7 +4711,7 @@
      "itemIds": [
       "5b4391a586f7745321235ab2"
      ],
-     "itemTotal": 3,
+     "itemTotal": 1,
      "zones": [
       {
        "map": "5704e4dad2720bb55b8b4567",
@@ -2073,2303 +5230,17 @@
     "mapText": "灯塔",
     "items": []
    }
-  },
-  {
-   "id": "67e993b1ac26bf29380a320b",
-   "name": "天降大礼（PVP）",
-   "nameEn": null,
-   "trader": "638f541a29ffd1183d187f57",
-   "level": 1,
-   "stage": 0,
-   "kappa": false,
-   "lightkeeper": false,
-   "wiki": null,
-   "requires": [],
-   "maps": [
-    "56f40101d2720b2a4d8b45d6"
-   ],
-   "objectives": [
-    {
-     "id": "67e993b1ac26bf29380a320b-0",
-     "type": "plantItem",
-     "text": "找到并获取竞技场裁判的黑料",
-     "count": 1,
-     "optional": false,
-     "maps": [
-      "56f40101d2720b2a4d8b45d6"
-     ],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [
-      "664fce7a90294949fe2d81cb"
-     ],
-     "itemTotal": 1,
-     "zones": [],
-     "spots": []
-    },
-    {
-     "id": "67e993b1ac26bf29380a320b-1",
-     "type": "visit",
-     "text": "上交找到的信息",
-     "count": 1,
-     "optional": false,
-     "maps": [
-      "56f40101d2720b2a4d8b45d6"
-     ],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [],
-     "itemTotal": 0,
-     "zones": [],
-     "spots": []
-    }
-   ],
-   "_eftarkov": {
-    "trader": "Lightkeeper",
-    "mapText": "海关、灯塔",
-    "items": [
-     {
-      "id": "664d4b0103ef2c61246afb56",
-      "name": "公寓管理员钥匙",
-      "count": 1
-     },
-     {
-      "id": "664fce7a90294949fe2d81cb",
-      "name": "裁判的黑料",
-      "count": 1
-     }
-    ]
-   }
-  },
-  {
-   "id": "6a764077161e4b45b101566e",
-   "name": "真实评价",
-   "nameEn": null,
-   "trader": null,
-   "level": 1,
-   "stage": 0,
-   "kappa": false,
-   "lightkeeper": false,
-   "wiki": null,
-   "requires": [],
-   "maps": [
-    "5704e4dad2720bb55b8b4567"
-   ],
-   "objectives": [
-    {
-     "id": "6a764077161e4b45b101566e-0",
-     "type": "visit",
-     "text": "查看灯塔村庄附近路口的情况",
-     "count": 1,
-     "optional": false,
-     "maps": [
-      "5704e4dad2720bb55b8b4567"
-     ],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [],
-     "itemTotal": 0,
-     "zones": [
-      {
-       "map": "5704e4dad2720bb55b8b4567",
-       "x": -196.76,
-       "y": 0,
-       "z": -235.19,
-       "top": 3,
-       "bottom": -3,
-       "outline": [
-        [
-         -208.76,
-         -247.19
-        ],
-        [
-         -208.76,
-         -223.19
-        ],
-        [
-         -184.76,
-         -223.19
-        ],
-        [
-         -184.76,
-         -247.19
-        ]
-       ]
-      }
-     ],
-     "spots": []
-    },
-    {
-     "id": "6a764077161e4b45b101566e-1",
-     "type": "visit",
-     "text": "查看灯塔主路上 UN 检查站周边的情况",
-     "count": 1,
-     "optional": false,
-     "maps": [
-      "5704e4dad2720bb55b8b4567"
-     ],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [],
-     "itemTotal": 0,
-     "zones": [
-      {
-       "map": "5704e4dad2720bb55b8b4567",
-       "x": 14.56,
-       "y": 0,
-       "z": 176.43,
-       "top": 3,
-       "bottom": -3,
-       "outline": [
-        [
-         2.56,
-         164.43
-        ],
-        [
-         2.56,
-         188.43
-        ],
-        [
-         26.56,
-         188.43
-        ],
-        [
-         26.56,
-         164.43
-        ]
-       ]
-      }
-     ],
-     "spots": []
-    },
-    {
-     "id": "6a764077161e4b45b101566e-2",
-     "type": "visit",
-     "text": "查看灯塔污水处理厂两栋主厂房中间停车区域的情况",
-     "count": 1,
-     "optional": false,
-     "maps": [
-      "5704e4dad2720bb55b8b4567"
-     ],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [],
-     "itemTotal": 0,
-     "zones": [
-      {
-       "map": "5704e4dad2720bb55b8b4567",
-       "x": -163.08,
-       "y": 0,
-       "z": -776.17,
-       "top": 3,
-       "bottom": -3,
-       "outline": [
-        [
-         -175.08,
-         -788.17
-        ],
-        [
-         -175.08,
-         -764.17
-        ],
-        [
-         -151.08,
-         -764.17
-        ],
-        [
-         -151.08,
-         -788.17
-        ]
-       ]
-      }
-     ],
-     "spots": []
-    },
-    {
-     "id": "6a764077161e4b45b101566e-3",
-     "type": "visit",
-     "text": "和 BTR 司机交流你的看法",
-     "count": 1,
-     "optional": false,
-     "maps": [
-      "5704e4dad2720bb55b8b4567"
-     ],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [],
-     "itemTotal": 0,
-     "zones": [],
-     "spots": []
-    }
-   ],
-   "_eftarkov": {
-    "trader": "BTR司机",
-    "mapText": "灯塔",
-    "items": []
-   }
-  },
-  {
-   "id": "6a76457a80a94c0cbf0b07ae",
-   "name": "我即 BTR",
-   "nameEn": null,
-   "trader": null,
-   "level": 1,
-   "stage": 0,
-   "kappa": false,
-   "lightkeeper": false,
-   "wiki": null,
-   "requires": [],
-   "maps": [],
-   "objectives": [
-    {
-     "id": "6a76457a80a94c0cbf0b07ae-0",
-     "type": "visit",
-     "text": "在灯塔使用任意 7.62×54R 口径的武器消灭 Scav 15 名",
-     "count": 1,
-     "optional": false,
-     "maps": [],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [],
-     "itemTotal": 0,
-     "zones": [],
-     "spots": []
-    },
-    {
-     "id": "6a76457a80a94c0cbf0b07ae-1",
-     "type": "visit",
-     "text": "返回 BTR 司机处报告进展",
-     "count": 1,
-     "optional": false,
-     "maps": [],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [],
-     "itemTotal": 0,
-     "zones": [],
-     "spots": []
-    }
-   ],
-   "_eftarkov": {
-    "trader": "BTR司机",
-    "mapText": "灯塔",
-    "items": []
-   }
-  },
-  {
-   "id": "5d25e44f86f77443e625e385",
-   "name": "猎人之路 - 蒸发密令",
-   "nameEn": null,
-   "trader": "5c0647fdd443bc2504c2d371",
-   "level": 1,
-   "stage": 0,
-   "kappa": false,
-   "lightkeeper": false,
-   "wiki": null,
-   "requires": [],
-   "maps": [],
-   "objectives": [
-    {
-     "id": "5d25e44f86f77443e625e385-0",
-     "type": "visit",
-     "text": "上交战局中找到的物品：Glukhar 保镖的头盔 2 个",
-     "count": 1,
-     "optional": false,
-     "maps": [],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [],
-     "itemTotal": 0,
-     "zones": [],
-     "spots": []
-    }
-   ],
-   "_eftarkov": {
-    "trader": "Jaeger",
-    "mapText": "灯塔、储备站",
-    "items": [
-     {
-      "id": "5c06c6a80db834001b735491",
-      "name": "任意：Glukhar保镖的头盔",
-      "count": 2
-     }
-    ]
-   }
-  },
-  {
-   "id": "6a8b8266f47489e5720a63b7",
-   "name": "买票上船！",
-   "nameEn": null,
-   "trader": "5ac3b934156ae10c4430e83c",
-   "level": 1,
-   "stage": 0,
-   "kappa": false,
-   "lightkeeper": false,
-   "wiki": null,
-   "requires": [],
-   "maps": [],
-   "objectives": [
-    {
-     "id": "6a8b8266f47489e5720a63b7-0",
-     "type": "plantItem",
-     "text": "上交在战局中找到物品：管道扳手 1 个",
-     "count": 1,
-     "optional": false,
-     "maps": [],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [
-      "619cbfccbedcde2f5b3f7bdd"
-     ],
-     "itemTotal": 1,
-     "zones": [],
-     "spots": []
-    },
-    {
-     "id": "6a8b8266f47489e5720a63b7-1",
-     "type": "plantItem",
-     "text": "上交在战局中找到物品：棘轮扳手 1 个",
-     "count": 1,
-     "optional": false,
-     "maps": [],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [
-      "60391afc25aff57af81f7085"
-     ],
-     "itemTotal": 1,
-     "zones": [],
-     "spots": []
-    },
-    {
-     "id": "6a8b8266f47489e5720a63b7-2",
-     "type": "plantItem",
-     "text": "上交在战局中找到物品：电钻 1 个",
-     "count": 1,
-     "optional": false,
-     "maps": [],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [
-      "59e35de086f7741778269d84"
-     ],
-     "itemTotal": 1,
-     "zones": [],
-     "spots": []
-    }
-   ],
-   "_eftarkov": {
-    "trader": "Ragman",
-    "mapText": "不限制地图",
-    "items": [
-     {
-      "id": "619cbfccbedcde2f5b3f7bdd",
-      "name": "管道扳手",
-      "count": 1
-     },
-     {
-      "id": "60391afc25aff57af81f7085",
-      "name": "棘轮扳手",
-      "count": 1
-     },
-     {
-      "id": "59e35de086f7741778269d84",
-      "name": "电钻",
-      "count": 1
-     }
-    ]
-   }
-  },
-  {
-   "id": "5d25e29d86f7740a22516326",
-   "name": "生存者之路 - 雕鸮",
-   "nameEn": null,
-   "trader": "5c0647fdd443bc2504c2d371",
-   "level": 1,
-   "stage": 0,
-   "kappa": false,
-   "lightkeeper": false,
-   "wiki": null,
-   "requires": [],
-   "maps": [],
-   "objectives": [
-    {
-     "id": "5d25e29d86f7740a22516326-0",
-     "type": "visit",
-     "text": "不使用任何夜视仪或热成像瞄具，在 21:00-04:00 期间消灭 Scav （工厂除外）6 名",
-     "count": 1,
-     "optional": false,
-     "maps": [],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [],
-     "itemTotal": 0,
-     "zones": [],
-     "spots": []
-    }
-   ],
-   "_eftarkov": {
-    "trader": "Jaeger",
-    "mapText": "中心区、海关、森林、灯塔、海岸线、立交桥、储备站、塔科夫街区、实验室",
-    "items": []
-   }
-  },
-  {
-   "id": "6a880acc9216d0f5aa078305",
-   "name": "逐光而行 - 审慎信任",
-   "nameEn": null,
-   "trader": "5a7c2eca46aef81a7ca2145d",
-   "level": 1,
-   "stage": 0,
-   "kappa": false,
-   "lightkeeper": false,
-   "wiki": null,
-   "requires": [],
-   "maps": [
-    "5b0fc42d86f7744a585f9105"
-   ],
-   "objectives": [
-    {
-     "id": "6a880acc9216d0f5aa078305-0",
-     "type": "plantItem",
-     "text": "将装有假数据的硬盘藏在实验室武器测试区附近的服务器机房内（在同场战局中完成）",
-     "count": 1,
-     "optional": false,
-     "maps": [
-      "5b0fc42d86f7744a585f9105"
-     ],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [
-      "6a8993cab2713c27d90e9bb7"
-     ],
-     "itemTotal": 1,
-     "zones": [
-      {
-       "map": "5b0fc42d86f7744a585f9105",
-       "x": -183.86,
-       "y": 0,
-       "z": -326.04,
-       "top": 3,
-       "bottom": -3,
-       "outline": [
-        [
-         -195.86,
-         -338.04
-        ],
-        [
-         -195.86,
-         -314.04
-        ],
-        [
-         -171.86,
-         -314.04
-        ],
-        [
-         -171.86,
-         -338.04
-        ]
-       ]
-      }
-     ],
-     "spots": []
-    },
-    {
-     "id": "6a880acc9216d0f5aa078305-1",
-     "type": "visit",
-     "text": "从“通风管道”撤离点离开实验室（在同场战局中完成）",
-     "count": 1,
-     "optional": false,
-     "maps": [
-      "5b0fc42d86f7744a585f9105"
-     ],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [],
-     "itemTotal": 0,
-     "zones": [],
-     "spots": []
-    }
-   ],
-   "_eftarkov": {
-    "trader": "Mechanic",
-    "mapText": "实验室",
-    "items": [
-     {
-      "id": "5c94bbff86f7747ee735c08f",
-      "name": "TerraGroup实验室访问钥匙卡",
-      "count": 1
-     },
-     {
-      "id": "6a8993cab2713c27d90e9bb7",
-      "name": "装有假数据的硬盘",
-      "count": 1
-     }
-    ]
-   }
-  },
-  {
-   "id": "6a880f5d9438980c42076efe",
-   "name": "逐光而行 - 虚假呼叫",
-   "nameEn": null,
-   "trader": "5a7c2eca46aef81a7ca2145d",
-   "level": 1,
-   "stage": 0,
-   "kappa": false,
-   "lightkeeper": false,
-   "wiki": null,
-   "requires": [],
-   "maps": [
-    "56f40101d2720b2a4d8b45d6"
-   ],
-   "objectives": [
-    {
-     "id": "6a880f5d9438980c42076efe-0",
-     "type": "plantItem",
-     "text": "在海关大桥附近便利店的空调机组处藏匿一个 Wi-Fi 摄像头（在同场战局中完成）",
-     "count": 1,
-     "optional": false,
-     "maps": [
-      "56f40101d2720b2a4d8b45d6"
-     ],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [
-      "5b4391a586f7745321235ab2"
-     ],
-     "itemTotal": 1,
-     "zones": [
-      {
-       "map": "56f40101d2720b2a4d8b45d6",
-       "x": 55.41,
-       "y": 0,
-       "z": 150.21,
-       "top": 3,
-       "bottom": -3,
-       "outline": [
-        [
-         43.41,
-         138.21
-        ],
-        [
-         43.41,
-         162.21
-        ],
-        [
-         67.41,
-         162.21
-        ],
-        [
-         67.41,
-         138.21
-        ]
-       ]
-      }
-     ],
-     "spots": []
-    },
-    {
-     "id": "6a880f5d9438980c42076efe-1",
-     "type": "visit",
-     "text": "在海关向海岸线的转移点处发射一枚黄色信号弹（在同场战局中完成）",
-     "count": 1,
-     "optional": false,
-     "maps": [
-      "56f40101d2720b2a4d8b45d6"
-     ],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [],
-     "itemTotal": 0,
-     "zones": [],
-     "spots": []
-    }
-   ],
-   "_eftarkov": {
-    "trader": "Mechanic",
-    "mapText": "海关",
-    "items": [
-     {
-      "id": "5b4391a586f7745321235ab2",
-      "name": "WIFI摄像头",
-      "count": 1
-     },
-     {
-      "id": "624c0b3340357b5f566e8766",
-      "name": "RSP-30 反应式信号弹（黄色）",
-      "count": 1
-     }
-    ]
-   }
-  },
-  {
-   "id": "6a8814d20d25ca7b2908e13e",
-   "name": "逐光而行 - 斩断羽翼",
-   "nameEn": null,
-   "trader": "5a7c2eca46aef81a7ca2145d",
-   "level": 1,
-   "stage": 0,
-   "kappa": false,
-   "lightkeeper": false,
-   "wiki": null,
-   "requires": [],
-   "maps": [
-    "5704e3c2d2720bac5b8b4567",
-    "56f40101d2720b2a4d8b45d6",
-    "5704e554d2720bac5b8b456e"
-   ],
-   "objectives": [
-    {
-     "id": "6a8814d20d25ca7b2908e13e-0",
-     "type": "plantItem",
-     "text": "在森林山顶气象站处安装信号干扰器（在同场战局中完成）",
-     "count": 1,
-     "optional": false,
-     "maps": [
-      "5704e3c2d2720bac5b8b4567"
-     ],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [
-      "5ac78a9b86f7741cca0bbd8d"
-     ],
-     "itemTotal": 4,
-     "zones": [
-      {
-       "map": "5704e3c2d2720bac5b8b4567",
-       "x": -248.88,
-       "y": 0,
-       "z": -297.37,
-       "top": 3,
-       "bottom": -3,
-       "outline": [
-        [
-         -260.88,
-         -309.37
-        ],
-        [
-         -260.88,
-         -285.37
-        ],
-        [
-         -236.88,
-         -285.37
-        ],
-        [
-         -236.88,
-         -309.37
-        ]
-       ]
-      }
-     ],
-     "spots": []
-    },
-    {
-     "id": "6a8814d20d25ca7b2908e13e-1",
-     "type": "plantItem",
-     "text": "在森林锯木厂警卫室内安装信号干扰器（在同场战局中完成）",
-     "count": 1,
-     "optional": false,
-     "maps": [
-      "5704e3c2d2720bac5b8b4567"
-     ],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [
-      "5ac78a9b86f7741cca0bbd8d"
-     ],
-     "itemTotal": 4,
-     "zones": [
-      {
-       "map": "5704e3c2d2720bac5b8b4567",
-       "x": -9.04,
-       "y": 0,
-       "z": 86.42,
-       "top": 3,
-       "bottom": -3,
-       "outline": [
-        [
-         -21.04,
-         74.42
-        ],
-        [
-         -21.04,
-         98.42
-        ],
-        [
-         2.96,
-         98.42
-        ],
-        [
-         2.96,
-         74.42
-        ]
-       ]
-      }
-     ],
-     "spots": []
-    },
-    {
-     "id": "6a8814d20d25ca7b2908e13e-2",
-     "type": "visit",
-     "text": "使用转移功能从森林转移到海关（在同场战局中完成）",
-     "count": 1,
-     "optional": false,
-     "maps": [
-      "5704e3c2d2720bac5b8b4567"
-     ],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [],
-     "itemTotal": 0,
-     "zones": [],
-     "spots": []
-    },
-    {
-     "id": "6a8814d20d25ca7b2908e13e-3",
-     "type": "plantItem",
-     "text": "在海关主路旁的建筑工地二楼安装信号干扰器（在同场战局中完成）",
-     "count": 1,
-     "optional": false,
-     "maps": [
-      "56f40101d2720b2a4d8b45d6"
-     ],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [
-      "5ac78a9b86f7741cca0bbd8d"
-     ],
-     "itemTotal": 4,
-     "zones": [
-      {
-       "map": "56f40101d2720b2a4d8b45d6",
-       "x": 220.67,
-       "y": 4.6,
-       "z": -19.91,
-       "top": 6.5,
-       "bottom": 2.7,
-       "outline": [
-        [
-         208.67,
-         -31.91
-        ],
-        [
-         208.67,
-         -7.91
-        ],
-        [
-         232.67,
-         -7.91
-        ],
-        [
-         232.67,
-         -31.91
-        ]
-       ]
-      }
-     ],
-     "spots": []
-    },
-    {
-     "id": "6a8814d20d25ca7b2908e13e-4",
-     "type": "visit",
-     "text": "使用转移功能从海关转移到海岸线（在同场战局中完成）",
-     "count": 1,
-     "optional": false,
-     "maps": [
-      "56f40101d2720b2a4d8b45d6"
-     ],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [],
-     "itemTotal": 0,
-     "zones": [],
-     "spots": []
-    },
-    {
-     "id": "6a8814d20d25ca7b2908e13e-5",
-     "type": "plantItem",
-     "text": "在海岸线疗养院行政大楼二楼档案室内安装信号干扰器（在同场战局中完成）",
-     "count": 1,
-     "optional": false,
-     "maps": [
-      "5704e554d2720bac5b8b456e"
-     ],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [
-      "5ac78a9b86f7741cca0bbd8d"
-     ],
-     "itemTotal": 4,
-     "zones": [
-      {
-       "map": "5704e554d2720bac5b8b456e",
-       "x": -240.3,
-       "y": 501,
-       "z": -148.96,
-       "top": 1000,
-       "bottom": 2,
-       "outline": [
-        [
-         -252.3,
-         -160.96
-        ],
-        [
-         -252.3,
-         -136.96
-        ],
-        [
-         -228.3,
-         -136.96
-        ],
-        [
-         -228.3,
-         -160.96
-        ]
-       ]
-      }
-     ],
-     "spots": []
-    }
-   ],
-   "_eftarkov": {
-    "trader": "Mechanic",
-    "mapText": "海关、森林、海岸线",
-    "items": [
-     {
-      "id": "5ac78a9b86f7741cca0bbd8d",
-      "name": "信号干扰器",
-      "count": 4
-     }
-    ]
-   }
-  },
-  {
-   "id": "6a88270efbd24b6243010e6d",
-   "name": "逐光而行 - 谁打的电话？",
-   "nameEn": null,
-   "trader": "5a7c2eca46aef81a7ca2145d",
-   "level": 1,
-   "stage": 0,
-   "kappa": false,
-   "lightkeeper": false,
-   "wiki": null,
-   "requires": [],
-   "maps": [],
-   "objectives": [
-    {
-     "id": "6a88270efbd24b6243010e6d-0",
-     "type": "visit",
-     "text": "返回藏身处",
-     "count": 1,
-     "optional": false,
-     "maps": [],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [],
-     "itemTotal": 0,
-     "zones": [],
-     "spots": []
-    }
-   ],
-   "_eftarkov": {
-    "trader": "Mechanic",
-    "mapText": "不限制地图",
-    "items": []
-   }
-  },
-  {
-   "id": "6a884d69d35a46046d0e808a",
-   "name": "逐光而行 - 飞鸟坠落",
-   "nameEn": null,
-   "trader": "5a7c2eca46aef81a7ca2145d",
-   "level": 1,
-   "stage": 0,
-   "kappa": false,
-   "lightkeeper": false,
-   "wiki": null,
-   "requires": [],
-   "maps": [],
-   "objectives": [
-    {
-     "id": "6a884d69d35a46046d0e808a-0",
-     "type": "visit",
-     "text": "返回藏身处",
-     "count": 1,
-     "optional": false,
-     "maps": [],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [],
-     "itemTotal": 0,
-     "zones": [],
-     "spots": []
-    }
-   ],
-   "_eftarkov": {
-    "trader": "Mechanic",
-    "mapText": "不限制地图",
-    "items": []
-   }
-  },
-  {
-   "id": "6a881bcf20dba6e9d70597a3",
-   "name": "逐光而行 - 一败涂地",
-   "nameEn": null,
-   "trader": "5935c25fb3acc3127c3d8cd9",
-   "level": 1,
-   "stage": 0,
-   "kappa": false,
-   "lightkeeper": false,
-   "wiki": null,
-   "requires": [],
-   "maps": [],
-   "objectives": [
-    {
-     "id": "6a881bcf20dba6e9d70597a3-0",
-     "type": "visit",
-     "text": "上交能够证明幕后扰乱者身份的证据",
-     "count": 1,
-     "optional": false,
-     "maps": [],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [],
-     "itemTotal": 0,
-     "zones": [],
-     "spots": []
-    }
-   ],
-   "_eftarkov": {
-    "trader": "Peacekeeper",
-    "mapText": "不限制地图",
-    "items": [
-     {
-      "id": "6a89a01424707bdeef0c54d7",
-      "name": "Lightkeeper 的护身符",
-      "count": 1
-     }
-    ]
-   }
-  },
-  {
-   "id": "6a8819620d25ca7b2908e14d",
-   "name": "逐光而行 - 狼子野心",
-   "nameEn": null,
-   "trader": "5a7c2eca46aef81a7ca2145d",
-   "level": 1,
-   "stage": 0,
-   "kappa": false,
-   "lightkeeper": false,
-   "wiki": null,
-   "requires": [],
-   "maps": [],
-   "objectives": [
-    {
-     "id": "6a8819620d25ca7b2908e14d-0",
-     "type": "plantItem",
-     "text": "将 Lightkeeper 的护身符交给 Peacekeeper",
-     "count": 1,
-     "optional": false,
-     "maps": [],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [
-      "6a89a01424707bdeef0c54d7"
-     ],
-     "itemTotal": 1,
-     "zones": [],
-     "spots": []
-    }
-   ],
-   "_eftarkov": {
-    "trader": "Mechanic",
-    "mapText": "不限制地图",
-    "items": [
-     {
-      "id": "6a89a01424707bdeef0c54d7",
-      "name": "Lightkeeper 的护身符",
-      "count": 1
-     }
-    ]
-   }
-  },
-  {
-   "id": "6a8820cb1f2b560baf0408a1",
-   "name": "逐光而行 - 抛掷石头有时",
-   "nameEn": null,
-   "trader": "5a7c2eca46aef81a7ca2145d",
-   "level": 1,
-   "stage": 0,
-   "kappa": false,
-   "lightkeeper": false,
-   "wiki": null,
-   "requires": [],
-   "maps": [],
-   "objectives": [],
-   "_eftarkov": {
-    "trader": "Mechanic",
-    "mapText": "实验室",
-    "items": []
-   }
-  },
-  {
-   "id": "6a8852bc184783d23e047902",
-   "name": "逐光而行 - 堆聚石头有时",
-   "nameEn": null,
-   "trader": "5a7c2eca46aef81a7ca2145d",
-   "level": 1,
-   "stage": 0,
-   "kappa": false,
-   "lightkeeper": false,
-   "wiki": null,
-   "requires": [],
-   "maps": [],
-   "objectives": [
-    {
-     "id": "6a8852bc184783d23e047902-0",
-     "type": "visit",
-     "text": "上交战局中找到的物品：PMC 狗牌（等级 30 级或更高）3 个",
-     "count": 1,
-     "optional": false,
-     "maps": [],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [],
-     "itemTotal": 0,
-     "zones": [],
-     "spots": []
-    }
-   ],
-   "_eftarkov": {
-    "trader": "Mechanic",
-    "mapText": "不限制地图",
-    "items": [
-     {
-      "id": "59f32bb586f774757e1e8442",
-      "name": "任意：狗牌（等级 30 级或更高）",
-      "count": 3
-     }
-    ]
-   }
-  },
-  {
-   "id": "6a88255e8636c03a2d09ba37",
-   "name": "逐光而行 - 光之暗面",
-   "nameEn": null,
-   "trader": "5a7c2eca46aef81a7ca2145d",
-   "level": 1,
-   "stage": 0,
-   "kappa": false,
-   "lightkeeper": false,
-   "wiki": null,
-   "requires": [],
-   "maps": [
-    "5704e5fad2720bc05b8b4567",
-    "5714dc692459777137212e12",
-    "56f40101d2720b2a4d8b45d6"
-   ],
-   "objectives": [
-    {
-     "id": "6a88255e8636c03a2d09ba37-0",
-     "type": "visit",
-     "text": "在储备站将 TerraGroup“蓝色文件夹”材料藏匿在任意一个神秘符号房间内",
-     "count": 1,
-     "optional": false,
-     "maps": [
-      "5704e5fad2720bc05b8b4567"
-     ],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [],
-     "itemTotal": 0,
-     "zones": [
-      {
-       "map": "5704e5fad2720bc05b8b4567",
-       "x": -171.06,
-       "y": -5003.635,
-       "z": 60.32,
-       "top": -7.270000000000437,
-       "bottom": -10000,
-       "outline": [
-        [
-         -183.06,
-         48.32
-        ],
-        [
-         -183.06,
-         72.32
-        ],
-        [
-         -159.06,
-         72.32
-        ],
-        [
-         -159.06,
-         48.32
-        ]
-       ]
-      }
-     ],
-     "spots": []
-    },
-    {
-     "id": "6a88255e8636c03a2d09ba37-1",
-     "type": "visit",
-     "text": "在塔科夫街区将 TerraGroup“蓝色文件夹”材料藏匿在任意一个神秘符号房间内",
-     "count": 1,
-     "optional": false,
-     "maps": [
-      "5714dc692459777137212e12"
-     ],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [],
-     "itemTotal": 0,
-     "zones": [
-      {
-       "map": "5714dc692459777137212e12",
-       "x": -139.67,
-       "y": 10.5,
-       "z": 272.56,
-       "top": 12,
-       "bottom": 9,
-       "outline": [
-        [
-         -151.67,
-         260.56
-        ],
-        [
-         -151.67,
-         284.56
-        ],
-        [
-         -127.67,
-         284.56
-        ],
-        [
-         -127.67,
-         260.56
-        ]
-       ]
-      }
-     ],
-     "spots": []
-    },
-    {
-     "id": "6a88255e8636c03a2d09ba37-2",
-     "type": "visit",
-     "text": "在海关将 TerraGroup“蓝色文件夹”材料藏匿在宿舍 314 神秘符号房间内",
-     "count": 1,
-     "optional": false,
-     "maps": [
-      "56f40101d2720b2a4d8b45d6"
-     ],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [],
-     "itemTotal": 0,
-     "zones": [],
-     "spots": []
-    }
-   ],
-   "_eftarkov": {
-    "trader": "Mechanic",
-    "mapText": "海关、储备站、塔科夫街区",
-    "items": [
-     {
-      "id": "5d80c60f86f77440373c4ece",
-      "name": "RB-BK 符号钥匙",
-      "count": 1
-     },
-     {
-      "id": "5d80c62a86f7744036212b3f",
-      "name": "RB-VO 符号钥匙",
-      "count": 1
-     },
-     {
-      "id": "5ede7a8229445733cb4c18e2",
-      "name": "RB-PKPM 符号钥匙",
-      "count": 1
-     },
-     {
-      "id": "63a3a93f8a56922e82001f5d",
-      "name": "废弃工厂符号钥匙",
-      "count": 1
-     },
-     {
-      "id": "64ccc25f95763a1ae376e447",
-      "name": "神秘房间符号钥匙",
-      "count": 1
-     },
-     {
-      "id": "5780cf7f2459777de4559322",
-      "name": "宿舍楼 314 房间符号钥匙",
-      "count": 1
-     },
-     {
-      "id": "6389c8c5dbfd5e4b95197e6b",
-      "name": "TerraGroup \"蓝色文件夹\" 材料",
-      "count": 3
-     }
-    ]
-   }
-  },
-  {
-   "id": "625d700cc48e6c62a440fab5",
-   "name": "逐光而行 - 邂逅",
-   "nameEn": null,
-   "trader": "5a7c2eca46aef81a7ca2145d",
-   "level": 1,
-   "stage": 0,
-   "kappa": false,
-   "lightkeeper": false,
-   "wiki": null,
-   "requires": [],
-   "maps": [
-    "5704e4dad2720bb55b8b4567"
-   ],
-   "objectives": [
-    {
-     "id": "625d700cc48e6c62a440fab5-0",
-     "type": "visit",
-     "text": "获得V3 U盘",
-     "count": 1,
-     "optional": false,
-     "maps": [
-      "5704e4dad2720bb55b8b4567"
-     ],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [],
-     "itemTotal": 0,
-     "zones": [
-      {
-       "map": "5704e4dad2720bb55b8b4567",
-       "x": -66.87,
-       "y": 0,
-       "z": 155.58,
-       "top": 3,
-       "bottom": -3,
-       "outline": [
-        [
-         -78.87,
-         143.58
-        ],
-        [
-         -78.87,
-         167.58
-        ],
-        [
-         -54.87,
-         167.58
-        ],
-        [
-         -54.87,
-         143.58
-        ]
-       ]
-      }
-     ],
-     "spots": []
-    },
-    {
-     "id": "625d700cc48e6c62a440fab5-1",
-     "type": "visit",
-     "text": "使用 V3 U 盘重新写入无线电发射器",
-     "count": 1,
-     "optional": false,
-     "maps": [
-      "5704e4dad2720bb55b8b4567"
-     ],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [],
-     "itemTotal": 0,
-     "zones": [],
-     "spots": []
-    },
-    {
-     "id": "625d700cc48e6c62a440fab5-2",
-     "type": "visit",
-     "text": "上交U盘",
-     "count": 1,
-     "optional": false,
-     "maps": [
-      "5704e4dad2720bb55b8b4567"
-     ],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [],
-     "itemTotal": 0,
-     "zones": [],
-     "spots": []
-    },
-    {
-     "id": "625d700cc48e6c62a440fab5-3",
-     "type": "visit",
-     "text": "前往灯塔",
-     "count": 1,
-     "optional": false,
-     "maps": [
-      "5704e4dad2720bb55b8b4567"
-     ],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [],
-     "itemTotal": 0,
-     "zones": [
-      {
-       "map": "5704e4dad2720bb55b8b4567",
-       "x": 360.61,
-       "y": 0,
-       "z": 564.54,
-       "top": 3,
-       "bottom": -3,
-       "outline": [
-        [
-         348.61,
-         552.54
-        ],
-        [
-         348.61,
-         576.54
-        ],
-        [
-         372.61,
-         576.54
-        ],
-        [
-         372.61,
-         552.54
-        ]
-       ]
-      }
-     ],
-     "spots": []
-    }
-   ],
-   "_eftarkov": {
-    "trader": "Mechanic",
-    "mapText": "灯塔",
-    "items": [
-     {
-      "id": "62e910aaf957f2915e0a5e36",
-      "name": "Digital secure DSP无线电收发器",
-      "count": 1
-     },
-     {
-      "id": "6331bb0d1aa9f42b804997a6",
-      "name": "V3加密U盘",
-      "count": 1
-     }
-    ]
-   }
-  },
-  {
-   "id": "626148251ed3bb5bcc5bd9ed",
-   "name": "破镜重圆 - 收买人心【第一次修复仙女棒】",
-   "nameEn": null,
-   "trader": "5a7c2eca46aef81a7ca2145d",
-   "level": 1,
-   "stage": 0,
-   "kappa": false,
-   "lightkeeper": false,
-   "wiki": null,
-   "requires": [],
-   "maps": [],
-   "objectives": [
-    {
-     "id": "626148251ed3bb5bcc5bd9ed-0",
-     "type": "plantItem",
-     "text": "上交 1,000,000 卢布",
-     "count": 1,
-     "optional": false,
-     "maps": [],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [
-      "5449016a4bdc2d6f028b456f"
-     ],
-     "itemTotal": 1000000,
-     "zones": [],
-     "spots": []
-    }
-   ],
-   "_eftarkov": {
-    "trader": "Mechanic",
-    "mapText": "不限制地图",
-    "items": [
-     {
-      "id": "5449016a4bdc2d6f028b456f",
-      "name": "卢布",
-      "count": 1000000
-     }
-    ]
-   }
-  },
-  {
-   "id": "6261482fa4eb80027c4f2e11",
-   "name": "破镜重圆 - 装备【第一次修复仙女棒】",
-   "nameEn": null,
-   "trader": "5a7c2eca46aef81a7ca2145d",
-   "level": 1,
-   "stage": 0,
-   "kappa": false,
-   "lightkeeper": false,
-   "wiki": null,
-   "requires": [],
-   "maps": [],
-   "objectives": [
-    {
-     "id": "6261482fa4eb80027c4f2e11-0",
-     "type": "visit",
-     "text": "上交在战局中找到的：德拉贡诺夫 SVDS 7.62x54 半自动狙击步枪 4 把",
-     "count": 1,
-     "optional": false,
-     "maps": [],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [],
-     "itemTotal": 0,
-     "zones": [],
-     "spots": []
-    }
-   ],
-   "_eftarkov": {
-    "trader": "Mechanic",
-    "mapText": "不限制地图",
-    "items": [
-     {
-      "id": "5c98be1e86f7741cc96ffd79",
-      "name": "德拉贡诺夫 SVDS 7.62x54R 半自动狙击步枪",
-      "count": 4
-     }
-    ]
-   }
-  },
-  {
-   "id": "6391d90f4ed9512be67647df",
-   "name": "破镜重圆【第一次修复仙女棒】",
-   "nameEn": null,
-   "trader": "5a7c2eca46aef81a7ca2145d",
-   "level": 1,
-   "stage": 0,
-   "kappa": false,
-   "lightkeeper": false,
-   "wiki": null,
-   "requires": [],
-   "maps": [
-    "5704e4dad2720bb55b8b4567"
-   ],
-   "objectives": [
-    {
-     "id": "6391d90f4ed9512be67647df-0",
-     "type": "visit",
-     "text": "获得V3 U盘",
-     "count": 1,
-     "optional": false,
-     "maps": [
-      "5704e4dad2720bb55b8b4567"
-     ],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [],
-     "itemTotal": 0,
-     "zones": [
-      {
-       "map": "5704e4dad2720bb55b8b4567",
-       "x": -66.87,
-       "y": 0,
-       "z": 155.58,
-       "top": 3,
-       "bottom": -3,
-       "outline": [
-        [
-         -78.87,
-         143.58
-        ],
-        [
-         -78.87,
-         167.58
-        ],
-        [
-         -54.87,
-         167.58
-        ],
-        [
-         -54.87,
-         143.58
-        ]
-       ]
-      }
-     ],
-     "spots": []
-    },
-    {
-     "id": "6391d90f4ed9512be67647df-1",
-     "type": "visit",
-     "text": "使用 V3 U 盘重新写入无线电发射器",
-     "count": 1,
-     "optional": false,
-     "maps": [
-      "5704e4dad2720bb55b8b4567"
-     ],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [],
-     "itemTotal": 0,
-     "zones": [],
-     "spots": []
-    },
-    {
-     "id": "6391d90f4ed9512be67647df-2",
-     "type": "visit",
-     "text": "上交U盘",
-     "count": 1,
-     "optional": false,
-     "maps": [
-      "5704e4dad2720bb55b8b4567"
-     ],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [],
-     "itemTotal": 0,
-     "zones": [],
-     "spots": []
-    },
-    {
-     "id": "6391d90f4ed9512be67647df-3",
-     "type": "visit",
-     "text": "前往灯塔",
-     "count": 1,
-     "optional": false,
-     "maps": [
-      "5704e4dad2720bb55b8b4567"
-     ],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [],
-     "itemTotal": 0,
-     "zones": [
-      {
-       "map": "5704e4dad2720bb55b8b4567",
-       "x": 360.61,
-       "y": 0,
-       "z": 564.54,
-       "top": 3,
-       "bottom": -3,
-       "outline": [
-        [
-         348.61,
-         552.54
-        ],
-        [
-         348.61,
-         576.54
-        ],
-        [
-         372.61,
-         576.54
-        ],
-        [
-         372.61,
-         552.54
-        ]
-       ]
-      }
-     ],
-     "spots": []
-    }
-   ],
-   "_eftarkov": {
-    "trader": "Mechanic",
-    "mapText": "灯塔",
-    "items": [
-     {
-      "id": "62e910aaf957f2915e0a5e36",
-      "name": "Digital secure DSP无线电收发器",
-      "count": 1
-     },
-     {
-      "id": "6331bb0d1aa9f42b804997a6",
-      "name": "V3加密U盘",
-      "count": 1
-     }
-    ]
-   }
-  },
-  {
-   "id": "626148334149f1149b5b12ca",
-   "name": "破镜重圆 - 安保【第二次修复仙女棒】",
-   "nameEn": null,
-   "trader": "5a7c2eca46aef81a7ca2145d",
-   "level": 1,
-   "stage": 0,
-   "kappa": false,
-   "lightkeeper": false,
-   "wiki": null,
-   "requires": [],
-   "maps": [
-    "5704e4dad2720bb55b8b4567"
-   ],
-   "objectives": [
-    {
-     "id": "626148334149f1149b5b12ca-0",
-     "type": "plantItem",
-     "text": "在污水处理厂西边的警车处放置WI-FI摄像头",
-     "count": 1,
-     "optional": false,
-     "maps": [
-      "5704e4dad2720bb55b8b4567"
-     ],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [
-      "5b4391a586f7745321235ab2"
-     ],
-     "itemTotal": 4,
-     "zones": [
-      {
-       "map": "5704e4dad2720bb55b8b4567",
-       "x": 85.47,
-       "y": 0,
-       "z": -566.4,
-       "top": 3,
-       "bottom": -3,
-       "outline": [
-        [
-         73.47,
-         -578.4
-        ],
-        [
-         73.47,
-         -554.4
-        ],
-        [
-         97.47,
-         -554.4
-        ],
-        [
-         97.47,
-         -578.4
-        ]
-       ]
-      }
-     ],
-     "spots": []
-    },
-    {
-     "id": "626148334149f1149b5b12ca-1",
-     "type": "plantItem",
-     "text": "在污水处理厂东南角的黄色推土机处放置WI-FI摄像头",
-     "count": 1,
-     "optional": false,
-     "maps": [
-      "5704e4dad2720bb55b8b4567"
-     ],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [
-      "5b4391a586f7745321235ab2"
-     ],
-     "itemTotal": 4,
-     "zones": [
-      {
-       "map": "5704e4dad2720bb55b8b4567",
-       "x": -198.11,
-       "y": 0,
-       "z": -433.46,
-       "top": 3,
-       "bottom": -3,
-       "outline": [
-        [
-         -210.11,
-         -445.46
-        ],
-        [
-         -210.11,
-         -421.46
-        ],
-        [
-         -186.11,
-         -421.46
-        ],
-        [
-         -186.11,
-         -445.46
-        ]
-       ]
-      }
-     ],
-     "spots": []
-    },
-    {
-     "id": "626148334149f1149b5b12ca-2",
-     "type": "plantItem",
-     "text": "在污水处理厂北边工业区附近的军车处放置WI-FI摄像头",
-     "count": 1,
-     "optional": false,
-     "maps": [
-      "5704e4dad2720bb55b8b4567"
-     ],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [
-      "5b4391a586f7745321235ab2"
-     ],
-     "itemTotal": 4,
-     "zones": [
-      {
-       "map": "5704e4dad2720bb55b8b4567",
-       "x": -75.63,
-       "y": 0,
-       "z": -817,
-       "top": 3,
-       "bottom": -3,
-       "outline": [
-        [
-         -87.63,
-         -829
-        ],
-        [
-         -87.63,
-         -805
-        ],
-        [
-         -63.63,
-         -805
-        ],
-        [
-         -63.63,
-         -829
-        ]
-       ]
-      }
-     ],
-     "spots": []
-    },
-    {
-     "id": "626148334149f1149b5b12ca-3",
-     "type": "plantItem",
-     "text": "在污水处理厂附近南部大桥上的黄色公交车处放置WI-FI摄像头",
-     "count": 1,
-     "optional": false,
-     "maps": [
-      "5704e4dad2720bb55b8b4567"
-     ],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [
-      "5b4391a586f7745321235ab2"
-     ],
-     "itemTotal": 4,
-     "zones": [
-      {
-       "map": "5704e4dad2720bb55b8b4567",
-       "x": -9.35,
-       "y": 0,
-       "z": -298.86,
-       "top": 3,
-       "bottom": -3,
-       "outline": [
-        [
-         -21.35,
-         -310.86
-        ],
-        [
-         -21.35,
-         -286.86
-        ],
-        [
-         2.65,
-         -286.86
-        ],
-        [
-         2.65,
-         -310.86
-        ]
-       ]
-      }
-     ],
-     "spots": []
-    }
-   ],
-   "_eftarkov": {
-    "trader": "Mechanic",
-    "mapText": "灯塔",
-    "items": [
-     {
-      "id": "5b4391a586f7745321235ab2",
-      "name": "WIFI摄像头",
-      "count": 4
-     }
-    ]
-   }
-  },
-  {
-   "id": "62614836f7308432be1d44cc",
-   "name": "破镜重圆 - 大扫除【第二次修复仙女棒】",
-   "nameEn": null,
-   "trader": "5a7c2eca46aef81a7ca2145d",
-   "level": 1,
-   "stage": 0,
-   "kappa": false,
-   "lightkeeper": false,
-   "wiki": null,
-   "requires": [],
-   "maps": [],
-   "objectives": [
-    {
-     "id": "62614836f7308432be1d44cc-0",
-     "type": "visit",
-     "text": "在储备站击杀掠夺者 25 名",
-     "count": 1,
-     "optional": false,
-     "maps": [],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [],
-     "itemTotal": 0,
-     "zones": [],
-     "spots": []
-    }
-   ],
-   "_eftarkov": {
-    "trader": "Mechanic",
-    "mapText": "储备站",
-    "items": []
-   }
-  },
-  {
-   "id": "6391d912f8e5dd32bf4e3ab2",
-   "name": "破镜重圆【第二次修复仙女棒】",
-   "nameEn": null,
-   "trader": "5a7c2eca46aef81a7ca2145d",
-   "level": 1,
-   "stage": 0,
-   "kappa": false,
-   "lightkeeper": false,
-   "wiki": null,
-   "requires": [],
-   "maps": [
-    "5704e4dad2720bb55b8b4567"
-   ],
-   "objectives": [
-    {
-     "id": "6391d912f8e5dd32bf4e3ab2-0",
-     "type": "visit",
-     "text": "获得V3 U盘",
-     "count": 1,
-     "optional": false,
-     "maps": [
-      "5704e4dad2720bb55b8b4567"
-     ],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [],
-     "itemTotal": 0,
-     "zones": [
-      {
-       "map": "5704e4dad2720bb55b8b4567",
-       "x": -66.87,
-       "y": 0,
-       "z": 155.58,
-       "top": 3,
-       "bottom": -3,
-       "outline": [
-        [
-         -78.87,
-         143.58
-        ],
-        [
-         -78.87,
-         167.58
-        ],
-        [
-         -54.87,
-         167.58
-        ],
-        [
-         -54.87,
-         143.58
-        ]
-       ]
-      }
-     ],
-     "spots": []
-    },
-    {
-     "id": "6391d912f8e5dd32bf4e3ab2-1",
-     "type": "visit",
-     "text": "使用 V3 U 盘重新写入无线电发射器",
-     "count": 1,
-     "optional": false,
-     "maps": [
-      "5704e4dad2720bb55b8b4567"
-     ],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [],
-     "itemTotal": 0,
-     "zones": [],
-     "spots": []
-    },
-    {
-     "id": "6391d912f8e5dd32bf4e3ab2-2",
-     "type": "visit",
-     "text": "上交U盘",
-     "count": 1,
-     "optional": false,
-     "maps": [
-      "5704e4dad2720bb55b8b4567"
-     ],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [],
-     "itemTotal": 0,
-     "zones": [],
-     "spots": []
-    },
-    {
-     "id": "6391d912f8e5dd32bf4e3ab2-3",
-     "type": "visit",
-     "text": "前往灯塔",
-     "count": 1,
-     "optional": false,
-     "maps": [
-      "5704e4dad2720bb55b8b4567"
-     ],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [],
-     "itemTotal": 0,
-     "zones": [
-      {
-       "map": "5704e4dad2720bb55b8b4567",
-       "x": 360.61,
-       "y": 0,
-       "z": 564.54,
-       "top": 3,
-       "bottom": -3,
-       "outline": [
-        [
-         348.61,
-         552.54
-        ],
-        [
-         348.61,
-         576.54
-        ],
-        [
-         372.61,
-         576.54
-        ],
-        [
-         372.61,
-         552.54
-        ]
-       ]
-      }
-     ],
-     "spots": []
-    }
-   ],
-   "_eftarkov": {
-    "trader": "Mechanic",
-    "mapText": "灯塔",
-    "items": [
-     {
-      "id": "62e910aaf957f2915e0a5e36",
-      "name": "Digital secure DSP无线电收发器",
-      "count": 1
-     },
-     {
-      "id": "6331bb0d1aa9f42b804997a6",
-      "name": "V3加密U盘",
-      "count": 1
-     }
-    ]
-   }
-  },
-  {
-   "id": "6261483dc4874104f230c0cd",
-   "name": "破镜重圆 - 隔离【第三次修复仙女棒】",
-   "nameEn": null,
-   "trader": "5a7c2eca46aef81a7ca2145d",
-   "level": 1,
-   "stage": 0,
-   "kappa": false,
-   "lightkeeper": false,
-   "wiki": null,
-   "requires": [],
-   "maps": [
-    "5b0fc42d86f7744a585f9105"
-   ],
-   "objectives": [
-    {
-     "id": "6261483dc4874104f230c0cd-0",
-     "type": "plantItem",
-     "text": "在实验室的隔离区内放置WI-FI摄像头",
-     "count": 1,
-     "optional": false,
-     "maps": [
-      "5b0fc42d86f7744a585f9105"
-     ],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [
-      "5b4391a586f7745321235ab2"
-     ],
-     "itemTotal": 1,
-     "zones": [
-      {
-       "map": "5b0fc42d86f7744a585f9105",
-       "x": -172.87,
-       "y": 0,
-       "z": -427.95,
-       "top": 3,
-       "bottom": -3,
-       "outline": [
-        [
-         -184.87,
-         -439.95
-        ],
-        [
-         -184.87,
-         -415.95
-        ],
-        [
-         -160.87,
-         -415.95
-        ],
-        [
-         -160.87,
-         -439.95
-        ]
-       ]
-      }
-     ],
-     "spots": []
-    }
-   ],
-   "_eftarkov": {
-    "trader": "Mechanic",
-    "mapText": "实验室",
-    "items": [
-     {
-      "id": "5c94bbff86f7747ee735c08f",
-      "name": "TerraGroup实验室访问钥匙卡",
-      "count": 1
-     },
-     {
-      "id": "5c1d0f4986f7744bb01837fa",
-      "name": "实验室钥匙卡·黑",
-      "count": 1
-     },
-     {
-      "id": "5b4391a586f7745321235ab2",
-      "name": "WIFI摄像头",
-      "count": 1
-     }
-    ]
-   }
-  },
-  {
-   "id": "6261483ac48e6c62a440fab7",
-   "name": "破镜重圆 - 软件【第三次修复仙女棒】",
-   "nameEn": null,
-   "trader": "5a7c2eca46aef81a7ca2145d",
-   "level": 1,
-   "stage": 0,
-   "kappa": false,
-   "lightkeeper": false,
-   "wiki": null,
-   "requires": [],
-   "maps": [],
-   "objectives": [
-    {
-     "id": "6261483ac48e6c62a440fab7-0",
-     "type": "plantItem",
-     "text": "上交在战局中找到的：加密U盘 15 个",
-     "count": 1,
-     "optional": false,
-     "maps": [],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [
-      "590c621186f774138d11ea29"
-     ],
-     "itemTotal": 15,
-     "zones": [],
-     "spots": []
-    }
-   ],
-   "_eftarkov": {
-    "trader": "Mechanic",
-    "mapText": "不限制地图",
-    "items": [
-     {
-      "id": "590c621186f774138d11ea29",
-      "name": "加密U盘",
-      "count": 15
-     }
-    ]
-   }
-  },
-  {
-   "id": "6391d9144b15ca31f76bc323",
-   "name": "破镜重圆【第三次修复仙女棒】",
-   "nameEn": null,
-   "trader": "5a7c2eca46aef81a7ca2145d",
-   "level": 1,
-   "stage": 0,
-   "kappa": false,
-   "lightkeeper": false,
-   "wiki": null,
-   "requires": [],
-   "maps": [
-    "5704e4dad2720bb55b8b4567"
-   ],
-   "objectives": [
-    {
-     "id": "6391d9144b15ca31f76bc323-0",
-     "type": "visit",
-     "text": "获得V3 U盘",
-     "count": 1,
-     "optional": false,
-     "maps": [
-      "5704e4dad2720bb55b8b4567"
-     ],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [],
-     "itemTotal": 0,
-     "zones": [
-      {
-       "map": "5704e4dad2720bb55b8b4567",
-       "x": -66.87,
-       "y": 0,
-       "z": 155.58,
-       "top": 3,
-       "bottom": -3,
-       "outline": [
-        [
-         -78.87,
-         143.58
-        ],
-        [
-         -78.87,
-         167.58
-        ],
-        [
-         -54.87,
-         167.58
-        ],
-        [
-         -54.87,
-         143.58
-        ]
-       ]
-      }
-     ],
-     "spots": []
-    },
-    {
-     "id": "6391d9144b15ca31f76bc323-1",
-     "type": "visit",
-     "text": "使用 V3 U 盘重新写入无线电发射器",
-     "count": 1,
-     "optional": false,
-     "maps": [
-      "5704e4dad2720bb55b8b4567"
-     ],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [],
-     "itemTotal": 0,
-     "zones": [],
-     "spots": []
-    },
-    {
-     "id": "6391d9144b15ca31f76bc323-2",
-     "type": "visit",
-     "text": "上交U盘",
-     "count": 1,
-     "optional": false,
-     "maps": [
-      "5704e4dad2720bb55b8b4567"
-     ],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [],
-     "itemTotal": 0,
-     "zones": [],
-     "spots": []
-    },
-    {
-     "id": "6391d9144b15ca31f76bc323-3",
-     "type": "visit",
-     "text": "前往灯塔",
-     "count": 1,
-     "optional": false,
-     "maps": [
-      "5704e4dad2720bb55b8b4567"
-     ],
-     "item": null,
-     "requiredKeys": [],
-     "itemIds": [],
-     "itemTotal": 0,
-     "zones": [
-      {
-       "map": "5704e4dad2720bb55b8b4567",
-       "x": 360.61,
-       "y": 0,
-       "z": 564.54,
-       "top": 3,
-       "bottom": -3,
-       "outline": [
-        [
-         348.61,
-         552.54
-        ],
-        [
-         348.61,
-         576.54
-        ],
-        [
-         372.61,
-         576.54
-        ],
-        [
-         372.61,
-         552.54
-        ]
-       ]
-      }
-     ],
-     "spots": []
-    }
-   ],
-   "_eftarkov": {
-    "trader": "Mechanic",
-    "mapText": "灯塔",
-    "items": [
-     {
-      "id": "62e910aaf957f2915e0a5e36",
-      "name": "Digital secure DSP无线电收发器",
-      "count": 1
-     },
-     {
-      "id": "6331bb0d1aa9f42b804997a6",
-      "name": "V3加密U盘",
-      "count": 1
-     }
-    ]
-   }
   }
  ],
  "patches": {
+  "6a763df2161e4b45b1015663": {
+   "_note": "熟悉的面孔……：dump 里这条目标是英文（type extract）且没有坐标；中文 wiki 有现成译文，这里只补文本（用户 2026-12-09 要求换成中文）。",
+   "objectives": {
+    "6a763e19bd8de85aeadb9ae9": {
+     "text": "穿着 Kirasa-N 或 NFM THOR CRV 防弹衣，在灯塔通过“装甲列车”撤离点撤离"
+    }
+   }
+  },
   "5ac3467986f7741d6224abc2": {
    "_note": "恶意环伺：两个 mark 目标要拿信号干扰器去标记信号源，上游 objectives[].items 是空的，中文 wiki 写着「信号干扰器 × 2」（用户 2026-11-21 报缺物品需求）",
    "objectives": {
@@ -4395,6 +5266,231 @@
     },
     "5b47971086f774587877ad34": {
      "itemTotal": 3
+    }
+   }
+  },
+  "5b478eca86f7744642012254": {
+   "_note": "维他命：上游把「疗养院西楼 112 办公室钥匙」挂在这个目标（在工厂找化学品容器）上。但中文攻略和实际玩法都走工厂医疗区二楼第一个房间的桌子，工厂这条线一把钥匙都不用；112 只对海岸线那条备用刷点有意义（用户 2026-12-06 报「貌似不需要 112 钥匙」）。清掉，免得「进图要带」和任务卡里多出一把用不上的钥匙。",
+   "objectives": {
+    "5b478f6886f774464201225a": {
+     "requiredKeys": []
+    }
+   }
+  },
+  "6a763f35ce9a947b4d0918b6": {
+   "_note": "圈地行动：上游 objectives 是英文且没有地图坐标。文本与坐标取自 eftarkov 中文任务页 /task/6a763f35... 的三个任务地点标记（marker 6ab6f720... / 6ab6f74b... / 6ab6f770...），像素按灯塔 eftarkov 标定换算成世界坐标。",
+   "objectives": {
+    "6a763f75f576e81b8e6b8f67": {
+     "text": "在灯塔走私者占据的火车站站台安装第一个 Wi-Fi 摄像头",
+     "zones": [
+      {
+       "map": "5704e4dad2720bb55b8b4567",
+       "x": 10.1,
+       "y": 12.2,
+       "z": -885.16,
+       "top": 13.2,
+       "bottom": 11.2,
+       "outline": [
+        [
+         9.1,
+         -886.16
+        ],
+        [
+         9.1,
+         -884.16
+        ],
+        [
+         11.1,
+         -884.16
+        ],
+        [
+         11.1,
+         -886.16
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    },
+    "6a763f7f1ededcaf200ca692": {
+     "text": "在灯塔走私者占据的火车站站台安装第二个 Wi-Fi 摄像头",
+     "zones": [
+      {
+       "map": "5704e4dad2720bb55b8b4567",
+       "x": 8.75,
+       "y": 12.2,
+       "z": -842.69,
+       "top": 13.2,
+       "bottom": 11.2,
+       "outline": [
+        [
+         7.75,
+         -843.69
+        ],
+        [
+         7.75,
+         -841.69
+        ],
+        [
+         9.75,
+         -841.69
+        ],
+        [
+         9.75,
+         -843.69
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    },
+    "6a763f8ad239ab959b01b406": {
+     "text": "在灯塔的森林转移点处安装第三个 Wi-Fi 摄像头",
+     "zones": [
+      {
+       "map": "5704e4dad2720bb55b8b4567",
+       "x": 109.44,
+       "y": 10.7,
+       "z": -948.28,
+       "top": 11.7,
+       "bottom": 9.7,
+       "outline": [
+        [
+         108.44,
+         -949.28
+        ],
+        [
+         108.44,
+         -947.28
+        ],
+        [
+         110.44,
+         -947.28
+        ],
+        [
+         110.44,
+         -949.28
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    }
+   }
+  },
+  "6a764462e432ba0a190a7fe9": {
+   "_note": "顺利搬迁：dump 里三个目标是英文（type mark）、没有坐标、itemTotal 写 1；中文 wiki /task/6a764462e432ba0a190a7fe9 的译文与三个任务地点标记（6ab6fe52... / 6ab6fe89... / 6ab6fe9a...）其实已在本次补录的 tasks 里，但 dump 也收录了同一个 id 后按 id 去重，补录条目让位给 dump，界面就退回英文。这里按 dump 的目标 id 把中文文本、type plantItem、itemIds、itemTotal 3 与 zones 覆盖回来（用户 2026-12-20 报「英文的任务 顺利搬迁」）。",
+   "objectives": {
+    "6a7644d7cd5859d2bae67b94": {
+     "type": "plantItem",
+     "text": "在灯塔废弃村庄内找到第一个游荡者物资藏匿点，并使用 MS2000 指示器标记",
+     "itemIds": [
+      "5991b51486f77447b112d44f"
+     ],
+     "itemTotal": 3,
+     "zones": [
+      {
+       "map": "5704e4dad2720bb55b8b4567",
+       "x": -158.27,
+       "y": 0,
+       "z": -379.53,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         -170.27,
+         -391.53
+        ],
+        [
+         -170.27,
+         -367.53
+        ],
+        [
+         -146.27,
+         -367.53
+        ],
+        [
+         -146.27,
+         -391.53
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    },
+    "6a7644e7e4bd2d87892d3cfb": {
+     "type": "plantItem",
+     "text": "在灯塔废弃村庄内找到第二个游荡者物资藏匿点，并使用 MS2000 指示器标记",
+     "itemIds": [
+      "5991b51486f77447b112d44f"
+     ],
+     "itemTotal": 3,
+     "zones": [
+      {
+       "map": "5704e4dad2720bb55b8b4567",
+       "x": -438.04,
+       "y": 0,
+       "z": -320.33,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         -450.04,
+         -332.33
+        ],
+        [
+         -450.04,
+         -308.33
+        ],
+        [
+         -426.04,
+         -308.33
+        ],
+        [
+         -426.04,
+         -332.33
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    },
+    "6a7644f49281c8eb4d773659": {
+     "type": "plantItem",
+     "text": "在灯塔海边洞穴内找到游荡者物资藏匿点，并使用 MS2000 指示器标记",
+     "itemIds": [
+      "5991b51486f77447b112d44f"
+     ],
+     "itemTotal": 3,
+     "zones": [
+      {
+       "map": "5704e4dad2720bb55b8b4567",
+       "x": 185.81,
+       "y": 0,
+       "z": -493.6,
+       "top": 3,
+       "bottom": -3,
+       "outline": [
+        [
+         173.81,
+         -505.6
+        ],
+        [
+         173.81,
+         -481.6
+        ],
+        [
+         197.81,
+         -481.6
+        ],
+        [
+         197.81,
+         -505.6
+        ]
+       ]
+      }
+     ],
+     "spots": []
     }
    }
   }

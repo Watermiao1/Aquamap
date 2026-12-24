@@ -10,22 +10,28 @@
  * 纯渲染层，无 NodeAPI（通过 preload 暴露的 window.api 通信）
  */
 import { peerColor, peerInitial, peerLabel, relTime, staleLevel, peerLegendLabel } from './room.js';
-import { floorLabelAtPoint, floorAtPoint } from './floor-names.js';
-import { mergeExtractFactions } from './extract-merge.js';
+import { floorLabelAtPoint, floorAtPoint, floorNoOf } from './floor-names.js';
+import { mergeExtractFactions, isCoopExtract } from './extract-merge.js';
 import { switchTargetOf } from './extract-switch-links.js';
 import { trustLockKey } from './lock-key.js';
 import { zoneLabel } from './zone-names.js';
+import { clampDeg } from './map-rotate-store.js';
 
 export const MARKER_COLORS = {
   extract: '#4ade80',
   transit: '#38bdf8',
   boss: '#f87171',
+  // BOSS 刷新范围：淡灰填充 + 虚线描边（用户 2026-12-08）。
+  // 刻意用中性灰而不是 Boss 的红色 —— 范围是"大概这一片"，跟具体 Boss 的红点抢眼没好处。
+  bossArea: '#9ca3af',
   spawn: '#a78bfa', spawn_pmc: '#a78bfa', spawn_scav: '#c084fc', spawn_all: '#818cf8',
   lock: '#fbbf24',
   switch: '#fb923c',
   hazard: '#f472b6',
   weapon: '#94a3b8',
   loose: '#facc15',
+  // 老的 loose:high 保留颜色映射只为让老配置里的开关还能认（分组本身已合并进 loose）
+  'loose:high': '#fde047',
   label: 'rgba(255,255,255,0.75)',
 };
 
@@ -60,31 +66,78 @@ export function rightPinSignature(pin) {
 export const DEFAULT_ZOOM_FACTOR = 2;
 
 /**
- * 不做楼层淡出/隐藏的分组：撤离点、转移点、BTR 站点。
+ * 不做楼层淡出/隐藏的分组：只剩转移点（transit）和 BTR 站点（btrStop）。
  *
- * 为什么豁免：
- *  1) 这些点在游戏里本来就**跨楼层**（撤离门开在楼梯间、通道口，人在哪层都要走它）；
- *  2) 上游的 y 值不可靠 —— 工厂「3号门」position.y=3.17，正好落进 2nd Floor 的
- *     高度区间 [3,6]，于是地面上的大门在「其它楼层淡显」模式下变成半透明
- *     （0号门 y=2.85 是靠 ±0.5 容差被一起吞进去的）。海岸线「攀岩者之路」y=-1
- *     同样被 2nd Floor [-1,2] 吞掉。
- * 用不可靠的高度去决定"这个撤离点是不是在别的层"，本身就是错的前提。
+ * 撤离点为什么不再整类豁免（2026-12-09 用户：「换到比一层高的地方之后，
+ * 一层/地下的撤离点也要变淡」）：它们的单点 y 确实不可靠 —— 工厂「3号门」
+ * position.y=3.17 正落进 2nd Floor [3,6]、海岸线「攀岩者之路」y=-1 被 2nd Floor
+ * [-1,2] 吞掉 —— 但**整块撤离区**的上下沿（top/bottom）是可靠的：海关老加油站
+ * 从地下 -4.04 一直到地面 0.77，站在二层当然该淡。所以改成"用区间判层、站一层不判"，
+ * 见 isExtractGroup / extractVerticalSpan / #markerOffFloor，#picks 里调用。
+ *
+ * 转移点和 BTR 站点仍然豁免：它们贴地、没有高度信息，判了只会把地面上的点吞进地下层。
  *
  * **Boss 不在豁免里**（用户 2026-11-21：「boss 生成位置也要跟着楼层走，
  * 如果不在同一楼层要虚化」）：Boss 刷新点的 y 来自刷新区那批点的均值，比撤离点可靠得多，
  * 楼上楼下的 Boss 本来就该分层显示 —— 在储备站看地下层时，顶层那个 Boss 不该跟脚边的一样实。
+ *
+ * **Boss 面状刷新范围同理**（用户 2026-12-08：「当层数一致的时候，描边变得不透明」）：
+ * 不在当前层就把填充和描边一起压暗，同层才是实线实色。面的高度用同一只 BOSS
+ * 出生点的 y 均值顶（eftarkov 的 area 只给 x/z），见 resolveBossSpawns。
  */
-export const FLOOR_ALWAYS_GROUPS = new Set([
-  'extract_pmc', 'extract_scav', 'extract_shared', 'transit', 'btrStop',
-]);
+export const FLOOR_ALWAYS_GROUPS = new Set(['transit', 'btrStop']);
 
-/** 图例分组定义（含动态物资组 loot:<name> 与赛季文件组 season:<type>） */
+/** 撤离点分组（extract_pmc / extract_scav / extract_shared / extract_transit）。 */
+export function isExtractGroup(group) {
+  return typeof group === 'string' && group.startsWith('extract_');
+}
+
+/**
+ * 「不在任何已知楼层里」的伪楼层名：撤离区整块落在所有层高区间之外时才出现。
+ * 上层视角下这类撤离点直接隐藏更干净（淡显也会在屏幕上留个影子，提示"这层有门"）。
+ */
+export const EXTRACT_OFF_FLOOR = '__off-floor__';
+
+/**
+ * 撤离区整块的 [bottom, top]。
+ * 优先用上游给的两个沿：真实数据里一块撤离区可能跨好几米（海关老加油站 -4.04～0.77），
+ * 单点 y 落在哪层完全看运气。老数据没有两个沿就退回 position.y ± 0.5；
+ * 什么都没有返回 null —— 调用方按"判不了"处理，不做淡出。
+ */
+export function extractVerticalSpan(m) {
+  if (!m) return null;
+  const top = Number(m.top);
+  const bottom = Number(m.bottom);
+  if (Number.isFinite(top) && Number.isFinite(bottom)) {
+    return [Math.min(top, bottom), Math.max(top, bottom)];
+  }
+  const y = Number(m.y);
+  if (!Number.isFinite(y)) return null;
+  return [y - 0.5, y + 0.5];
+}
+
+/** 图例分组定义（含动态物资组 loot:<name>） */
 export const MARKER_GROUPS = {
-  extract_pmc: { label: 'PMC撤离点', color: '#4ade80' },
-  extract_scav: { label: 'Scav撤离点', color: '#f59e0b' },
-  extract_shared: { label: 'PMC·Scav共享', color: '#2dd4bf' },
-  transit: { label: '马拉松转移点', color: '#38bdf8' },
+  // 撤离点只有三类（用户 2026-12-10 定稿：「不要『共用撤离点』，只分 scav pmc 合作」）：
+  // 上游 faction 只有 pmc / scav / shared，而 shared 里**混了两种完全不同的东西** ——
+  //   ① 双方**各自**都能走（All，29 条）→ 不单独成行：一条标记挂 **PMC 组**，
+  //                                      同时归 Scav 组管（alsoGroup，任一行开着就画），
+  //                                      两个图例行的计数都 +1
+  //                                      主组 2026-12-10 下午从 Scav 改成 PMC —— 用户：
+  //                                      「点开 pmc，scav 的也打开了，而且不算 pmc 的」
+  //                                      （储备站装甲列车就是这类门，PMC 行必须有它）
+  //   ② **必须一起**走（co-op，8 条）    → extract_shared「合作撤离点」
+  // 用户原话：「双方都能走不是合作！是必须一起走才叫合作」。
+  // 原来 ① 也显示成「合作」，于是 Scav 玩家找自己能单独走的门时，19 条全藏在"要两个人"
+  // 的标签下面，表现就是「中心区 / 立交桥没有 Scav 撤离点吗？」。判定见 isCoopExtract()。
+  extract_scav: { label: 'Scav 撤离点', color: '#f59e0b' },
+  extract_pmc: { label: 'PMC 撤离点', color: '#4ade80' },
+  extract_shared: { label: '合作撤离点', color: '#2dd4bf' },
+  transit: { label: '转移点', color: '#38bdf8' },
   boss: { label: 'Boss刷新', color: '#f87171' },
+  // BOSS 的**面状刷新范围**（用户 2026-12-08：「范围是个面状，做成淡灰色填充、虚线描边的面状就好」）。
+  // 数据来自 eftarkov 的 area 标记，见 tools/fetch-boss-areas.js。
+  bossArea: { label: 'Boss 刷新范围', color: '#9ca3af' },
   // 出生点拆成三类（用户 2026-11-30：「把 pmc 出生的与 scav 分开」）：
   // 上游 sides 只有 pmc(527) / scav(1850) / all(755) / none(2) 四种，all 是"玩家和 bot 都行"。
   spawn_pmc: { label: 'PMC 出生点', color: '#a78bfa' },
@@ -92,8 +145,17 @@ export const MARKER_GROUPS = {
   spawn_all: { label: '共用出生点', color: '#818cf8' },
   spawn: { label: '出生点', color: '#a78bfa' },   // 拆分前的旧键：只为老配置的开关迁移留着
   lock: { label: '钥匙锁', color: '#fbbf24' },
+  // 玩偶刷新点（2026-12-10 改）：不再单独一个图例大类，压成「物资」里的一行（id=doll）。
+  // 数据源换成 eftarkov 实标点，站点明确所有点刷的都是同一批玩偶 —— 按娃娃种类拆行没意义。
+  doll: { label: '玩偶刷新点', color: '#f0abfc' },
   switch: { label: '开关', color: '#fb923c' },
+  'manual:key': { label: '轮机舱钥匙卡', color: '#f0abfc' },
+  // 钥匙「100% 刷新点」（用户 2026-12-09）：eftarkov 地图页「钥匙刷新点」分类下的点位。
+  // 图例挂在「钥匙锁 · 开关」大类里，单独一行（key 固定为 keyspawn，不按钥匙再拆行 ——
+  // 一把钥匙通常只有 1~3 个点，逐把拆会把图例撑成几十行）。
+  keyspawn: { label: '钥匙刷新点', color: '#f59e0b' },
   hazard: { label: '危险', color: '#f472b6' },
+  sniperScav: { label: '狙击手 Scav 刷新点', color: '#fb7185' },
   weapon: { label: '固定武器', color: '#94a3b8' },
   loose: { label: '散落物资', color: '#facc15' },
   btrStop: { label: 'BTR站点', color: '#60a5fa' },
@@ -129,6 +191,75 @@ export function bossGroupKey(normalizedName, fallbackName) {
 export function isBossGroup(key) {
   const k = String(key == null ? '' : key);
   return k === 'boss' || k.startsWith('boss:');
+}
+
+/**
+ * BOSS 面状刷新范围的分组键：**一个 BOSS 一行图例**（用户 2026-12-08：
+ * 「按不同 boss 做图例项」）。这样能单独关掉某只 BOSS 的范围，
+ * 而不是所有范围共用「Boss 刷新范围」一个开关。
+ *
+ * 注意它**不是** `boss:*` 前缀：`isBossGroup('bossArea:reshala')` 必须为 false，
+ * 否则会被当成"某只 BOSS 的图标"去配头像、算尺寸。
+ */
+export function bossAreaGroupKey(normalizedName) {
+  const raw = String(normalizedName || '').trim().toLowerCase();
+  const k = raw.replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+  return k ? `bossArea:${k}` : 'bossArea';
+}
+
+/** 是不是 BOSS 面状范围分组 */
+export function isBossAreaGroup(key) {
+  const k = String(key == null ? '' : key);
+  return k === 'bossArea' || k.startsWith('bossArea:');
+}
+
+/**
+ * 一片面状范围落在**哪几层**（`data/boss-area-floors.json` 映射出来的层名）。
+ *
+ * 为什么是复数：破冰船的「地下2层」在我们底图上被拆成了三张瓦片
+ * （Engine Room (upper) / Fuel Pumps (lower) / Fuel Pumps）—— 用户 2026-12-08
+ * 原话「地下2层-轮机舱（上层）、（下层）燃油泵（上+下）」。上游只给一个
+ * floor_key，落到我们这边就必须能对多个层名，否则那片范围永远只在一层亮。
+ *
+ * @returns {string[]} 层名数组（没有映射就是空数组）
+ */
+export function areaLayerNames(m) {
+  const v = m && m.layer;
+  if (Array.isArray(v)) return v.filter(Boolean).map(String);
+  return v ? [String(v)] : [];
+}
+
+/**
+ * BOSS 名字的中文覆盖表（normalizedName -> 界面显示名）。
+ *
+ * 默认**不翻译** BOSS 名（Reshala / Killa / Glukhar 这些玩家都直接叫英文），
+ * 但邪教徒是中文社区通称，用户 2026-12-08 明确「cultist 翻译成邪教徒」——
+ * tarkov.dev 的官方中文名是「邪教徒祭司」，图例里太长，这里统一压成「邪教徒」。
+ */
+const BOSS_NAME_ZH = {
+  'cultist-priest': '邪教徒',
+  'sectant-priest': '邪教徒',
+  'cultistpriest': '邪教徒',
+  'sectantpriest': '邪教徒',
+  'cultist-warrior': '邪教徒',
+  'sectant-warrior': '邪教徒',
+  'cultistwarrior': '邪教徒',
+  'sectantwarrior': '邪教徒',
+};
+
+/**
+ * BOSS 界面显示名：先查中文覆盖表，再退回上游名，最后退回 normalizedName。
+ * 导出是为了单测（用户 2026-12-08：「cultist 翻译成邪教徒」）。
+ */
+export function bossDisplayName(normalizedName, fallbackName) {
+  const raw = String(normalizedName == null ? '' : normalizedName).trim().toLowerCase();
+  // 上游同一只 BOSS 有三种写法：`cultist-priest` / `sectantPriest` / `sectant-priest`，
+  // 覆盖表按"去掉分隔符"再查一遍，省得每加一种写法就要改一次表
+  const flat = raw.replace(/[^a-z0-9]+/g, '');
+  if (raw && BOSS_NAME_ZH[raw]) return BOSS_NAME_ZH[raw];
+  if (flat && BOSS_NAME_ZH[flat]) return BOSS_NAME_ZH[flat];
+  const f = String(fallbackName == null ? '' : fallbackName).trim();
+  return f || raw || 'Boss';
 }
 
 /** Boss 图例配色：按分组键做稳定哈希，同一个 BOSS 每次进来颜色都一样 */
@@ -173,7 +304,7 @@ export function bossLegendColors(ids) {
  * 标记分组 -> 图例"大类" id（组头的文字开关按它判定）。
  *
  * 地图上的文字开关是**按大类**给的（图例组头那个 "Aa"），而标记身上带的是
- * 细分组（extract_pmc / loot:safe / season:xxx / peer:pos:<id> …），所以必须有一张
+ * 细分组（extract_pmc / loot:safe / peer:pos:<id> …），所以必须有一张
  * 稳定的映射表：漏一个分组的后果就是"这一类怎么点都关不掉文字"。
  * 单测 test/legend-text.test.js 拿 getLegend 的组 id 与这张表对账。
  */
@@ -187,10 +318,18 @@ export function legendGroupIdOf(groupKey) {
   if (k.startsWith('peer:anno:')) return 'g-room-anno';
   if (k === 'extract_pmc' || k === 'extract_scav' || k === 'extract_shared' || k === 'transit' || k === 'btrStop') return 'g-extract';
   if (isBossGroup(k) || k === 'spawn' || k.startsWith('spawn_')) return 'g-threat';
-  if (k === 'lock' || k === 'switch') return 'g-access';
+  if (isBossAreaGroup(k)) return 'g-threat';
+  if (k === 'sniperScav') return 'g-threat';
+  // 玩偶刷新点 2026-12-10 并进「物资」大类（用户：不再单独一个图例类，合并为同一个）。
+  // 老存档里的 doll:<物品id> 键没人读了（站点现在所有点刷同一批玩偶），归一到 g-loot，
+  // 别让老图例项变成孤儿开关。
+  if (k === 'doll' || k.startsWith('doll:')) return 'g-loot';
+  if (k === 'lock' || k === 'switch' || k === 'keyspawn' || k.startsWith('manual:key')) return 'g-access';
   if (k === 'hazard' || k === 'weapon') return 'g-hazard';
-  if (k.startsWith('season:')) return 'g-season';
-  if (k.startsWith('loot:') || k === 'loose') return 'g-loot';
+  if (k.startsWith('eftarkov:')) return 'g-eftarkov';
+  if (k.startsWith('loot:')) return 'g-loot';
+  // 散落物资 2026-12-09 单独一大类（g-loose）：勾掉某一类，只刷这一类的散落点就不再画
+  if (k === 'loose' || k === 'loose:high' || k.startsWith('loose:')) return 'g-loose';
   if (isLabelGroup(k)) return 'g-label';
   return null;
 }
@@ -206,13 +345,40 @@ export function isLabelGroup(groupKey) {
 }
 
 /**
+ * 一个散落物资点现在该不该画。
+ *
+ * **踩过的坑（用户 2026-12-09）**：「实验室内，我把所有散落物资的图例都关了，还是有散落物资的图标」。
+ * 图例那一栏是「一类物品一行」，键是 `loose:<类型名>`（见 legendGroups 的 g-loose）；
+ * 而地图上的标记统一挂在 group `loose` 上。于是 `#off('loose')` 去查
+ * `markerToggles['loose']` —— 这个键在新图例里**根本没人写**（只有老存档里可能残留），
+ * 查不到就返回"显示"，结果**整类永远关不掉**。娃娃刷点早就按"任一类型还开着就画"处理了，
+ * 散落物资当时漏了这一步。
+ *
+ * 规则和娃娃刷点保持一致：一个点可能同时刷好几类物品，
+ * **只要还有任一类勾着就画**；全没勾就不画。老存档里那个整组开关 `loose:false`
+ * 仍然最高优先级（不然升级后关过整组的用户会突然满图散落点）。
+ *
+ * @param {string[]} cats 这个点位能刷的物品类型名（detail.looseItemMeta 的 `c`）
+ * @param {(key:string)=>boolean} off 图例开关判定（关掉返回 true），传 `#off` 的包装
+ * @returns {boolean} 是否画
+ */
+export function looseMarkerVisible(cats, off) {
+  if (typeof off !== 'function') return true;
+  if (off('loose')) return false;
+  const list = Array.isArray(cats) ? cats : [];
+  // 没有分类信息（老数据 / 上游图鉴里查不到这件物品）→ 只能按整组开关，别把它藏了
+  if (!list.length) return true;
+  return list.some((c) => c && !off('loose:' + c));
+}
+
+/**
  * 这个标记分组的文字被关掉了吗？（纯判定，"关掉文字"的唯一口径）
  *
  * 缺省 / 没有对应大类 / 值不是 false -> 都算"写字"：
  * 老配置里没有 labelToggles 这个字段，行为必须和以前一模一样。
  *
  * @param {object|null} labelToggles 图例大类 id -> boolean（false = 不写文字）
- * @param {string} groupKey 标记分组（extract_pmc / loot:safe / season:xxx / peer:pos:<id> …）
+ * @param {string} groupKey 标记分组（extract_pmc / loot:safe / peer:pos:<id> …）
  */
 export function labelToggleOff(labelToggles, groupKey) {
   if (!labelToggles || typeof labelToggles !== 'object') return false;
@@ -232,8 +398,7 @@ export const LEGEND_TEXT_GROUPS = new Set([
   'g-threat',     // Boss 名字（出生点按缩放判定，通常不写）
   'g-access',     // 钥匙锁 / 开关（放大到参考缩放的 0.6 倍后写名字）
   'g-hazard',     // 危险 / 固定武器（同上）
-  'g-season',     // 赛季文件刷点（始终写名字：找东西靠它）
-  'g-loot',       // 物资箱（放大后写名字；散落物资不写）
+  'g-loot',       // 物资（含玩偶刷新点；放大后写名字，散落物资不写）
   'g-quest',      // 任务标记：图标正下方的任务名（用户 2026-11-26，跟着这个 Aa 开关走）
 ]);
 
@@ -262,19 +427,64 @@ const MINI_LABEL_MAX = 6;
 /**
  * 小地图标记优先级（数字越小越重要）。
  * 上限裁剪与"该给谁写名字"都按它排序，保证任何情况下先丢的都是散落物资/物资箱/地名这类背景点。
- * @param {string} group 标记分组（见 MARKER_GROUPS / loot:* / season:*）
+ * @param {string} group 标记分组（见 MARKER_GROUPS / loot:*）
  */
 export function miniMarkerRank(group) {
   const g = String(group || '');
-  if (g.startsWith('season:')) return 0;
   if (g.startsWith('extract')) return 1;
   if (isBossGroup(g)) return 2;
   if (g === 'btrStop') return 3;
   if (g === 'transit') return 4;
-  if (g === 'lock' || g === 'switch' || g === 'hazard' || g === 'weapon') return 5;
-  if (g === 'loose' || g === 'spawn' || g.startsWith('spawn_')) return 7;
+  if (g === 'lock' || g === 'switch' || g.startsWith('manual:key') || g === 'hazard' || g === 'weapon') return 5;
+  if (g === 'loose' || g === 'loose:high' || g === 'spawn' || g.startsWith('spawn_') || g.startsWith('eftarkov:')) return 7;
   if (g.startsWith('loot:')) return 8;
   return 6; // 地名等
+}
+
+/**
+ * 目标物品高亮里那颗图标，比同点位的普通散落物资图标大多少倍。
+ *
+ * 用户 2026-12-09 先说「图标太大了，放到跟其他散落物资的两倍就好」，紧接着改口「1.5 倍吧」。
+ * 关键是**跟着散落物资图标自己的尺寸走**（那个尺寸随缩放和"标记大小"设置变），
+ * 而不是再拍一个固定像素 —— 拍固定值的结果就是"缩小时显得特别大、放大时又比旁边的还小"。
+ */
+const WANTED_ICON_SCALE = 1.5;
+
+/**
+ * rAF 哨兵的作废阈值（ms）：排了这么久还没回调，就认为这一帧被 Chromium 暂停了
+ * （窗口遮挡 / 常驻隐藏时主动开节流），作废旧 id 重新排一个。
+ *
+ * 用户 2026-12-13 报「大地图导致小地图雷达不更新的 bug 又犯了」—— 之前那版只靠
+ * `visibilitychange` 兜底，但窗口被大地图**遮挡**时 `document.hidden` 仍是 false，
+ * 事件根本不来；主进程的 `webContents.invalidate()` 又只重画像素、碰不到 JS 哨兵。
+ * 于是 `if (this._raf) return;` 把之后所有重绘全挡住，画面永久停在遮挡前那一帧。
+ */
+const RAF_STALL_MS = 500;
+
+/**
+ * 双走撤离点（PMC + Scav 都能走）在**雷达**上的图标下限（px）。
+ *
+ * 主窗口里 iconSize 通常 20~26px，两颗各 0.72 倍、错开 0.26 倍就够看清。
+ * 雷达的图标会被 markerMinSize(9px) 钳住 —— 直接套同一套倍率，每颗只剩 6.5px、
+ * 错开 2.3px，屏幕上就是一团脏像素，看着像"图标画糊了"而不是"这里能走两边"。
+ * 所以雷达上给这一类单独兜 13px：两颗各 9.4px、错开 3.4px，既分得清又不至于挡住雷达。
+ */
+const DUAL_EXTRACT_MINI_MIN = 13;
+
+/**
+ * 双走撤离点的两颗图标几何：Scav 橙在左、PMC 绿在右，各 0.72 倍、左右各错开 0.26 倍。
+ * 抽成纯函数是为了让测试直接断言数值（"雷达上到底多大、错开多少"），
+ * 而不是对着源码做字符串匹配 —— 那种断言改个变量名就红，改错了数值反而绿。
+ *
+ * @param {number} iconSize 这一笔标记原本的图标像素（已含缩放/图例倍率钳制）
+ * @param {boolean} mini 是否雷达窗（雷达要单独兜下限，见 DUAL_EXTRACT_MINI_MIN）
+ * @returns {{size:number, half:number, dx:number, total:number}} total = 两颗整体占的宽度
+ */
+export function dualExtractGeom(iconSize, mini) {
+  const size = mini ? Math.max(iconSize, DUAL_EXTRACT_MINI_MIN) : iconSize;
+  const half = size * 0.72;
+  const dx = size * 0.26;
+  return { size, half, dx, total: half + dx * 2 };
 }
 
 /**
@@ -298,7 +508,7 @@ export function trimMiniMarkers(picks, cap) {
 /** 小地图上"值得写名字"的标记类型（与 #visibleMarkers 里那批关键标记一致） */
 function miniLabelWorthy(group) {
   const g = String(group || '');
-  return g.startsWith('season:') || g.startsWith('extract') || isBossGroup(g) || g === 'btrStop' || g === 'transit';
+  return g.startsWith('extract') || isBossGroup(g) || g === 'btrStop' || g === 'transit';
 }
 
 /**
@@ -327,6 +537,9 @@ export function pickMiniLabeled(markers, max = MINI_LABEL_MAX) {
  * 地图上会出现绿色/紫色圆点，和图例里的橘色框对不上。
  */
 const QUEST_COLOR = '#f59e0b';
+// 击杀区（shoot 目标给的是刷怪区，2026-12-09 起由图例「任务标记 > 击杀区」单独开关）用红色：
+// 跟普通任务区域一眼分得开，也和图例里那一项的 swatch 对得上。
+const QUEST_KILL_COLOR = '#ef4444';
 const QUEST_BOX = 15;
 
 /**
@@ -338,6 +551,31 @@ const QUEST_BOX = 15;
  * 现在橙色只属于任务区域/刷新点和 OCR 截取框，其它图标的"跨层"提示一律用灰色。
  */
 const OFF_FLOOR_RING_COLOR = 'rgba(203, 213, 225, 0.55)';
+
+/**
+ * BOSS 刷新范围的样式（用户 2026-12-08，三轮意见迭代后的结论）。
+ *
+ * 第一轮：「淡灰色填充，虚线描边的面状」→ 0.16 灰，太淡。
+ * 第二轮：「太淡了，而且 boss 没区分」→ 改成按 BOSS 上色，0.28。
+ * 第三轮：「描边还不够粗，先弄成 10 倍粗，**不以颜色为区分**」+ 参考图
+ *        （一大块白/浅灰粗虚线框，里面什么都别填）→ 回到统一浅色，但描边拉粗。
+ *
+ * 所以最终口径：
+ *   - **统一浅灰**，不按 BOSS 变色（颜色区分交给图例行和面中心的 BOSS 图标）；
+ *   - 描边是**屏幕像素**宽度，不随缩放变细 —— 参考图里那个框在任何缩放下都是这么粗；
+ *   - 填充：用户 2026-12-09 要「淡淡的灰色填充」——0.06 的近白填充在底图上看不出来，
+ *     等于只有一圈虚线；先改 slate-400 0.20 又被"太淡"退货，最终 0.35：
+ *     一眼能读出"这一片归这只 BOSS"，但仍透底图。
+ */
+const BOSS_AREA_STROKE = 'rgba(226, 232, 240, 0.92)';
+const BOSS_AREA_FILL = 'rgba(156, 163, 175, 0.35)';
+/** 不在当前层的面：描边和填充一起压暗（见 #areaOnFloor） */
+const BOSS_AREA_OFF_FLOOR_OPACITY = '0.3';
+const BOSS_AREA_FILL_OFF_FLOOR_OPACITY = '0.55';
+/** 描边宽度（屏幕像素）。用户 2026-12-08：「先弄成 10 倍粗」→ 就取 10，要调改这一个数 */
+const BOSS_AREA_STROKE_PX = 10;
+/** 虚线节拍（屏幕像素）：粗线必须配长间隔，否则看着像实线 */
+const BOSS_AREA_DASH = '26 16';
 
 /**
  * 地名文字大小的两个钳制系数（相对"图标最小/最大大小"设置）。
@@ -485,6 +723,53 @@ export function svgLayerGroups(svgText) {
   return out;
 }
 
+/**
+ * 图层组里哪些参与"楼层开关"。
+ * 底图里除了楼层还有一堆地面装饰组（Trees / Roads / Ground …），它们必须一直画；
+ * 只有「名字是 dump 里认得的层」或「keep-with 叠在那层上」的组才参与显隐。
+ * 一个都认不出时原样返回（老兜底：宁可全画，也别切出一张白图）。
+ */
+export function floorSwitchGroups(groups, layerNames) {
+  const names = new Set((layerNames || []).filter(Boolean));
+  if (!names.size) return groups || [];
+  const out = (groups || []).filter((g) => g && (names.has(g.name) || (!!g.keepWith && names.has(g.keepWith))));
+  return out.length ? out : (groups || []);
+}
+
+/**
+ * 上楼之后给"一层"留的淡影透明度（用户 2026-12-09：先要淡影，
+ * 看完说「一层还不够虚，再虚些」，从 0.22 调到 0.12）。
+ */
+export const GHOST_BASE_OPACITY = 0.12;
+
+/** 不留淡影的图：破冰船/实验室没有多层，淡影只会把唯一一层搞糊 */
+const GHOST_BASE_SKIP = new Set(['icebreaker', 'the-lab', 'laboratory']);
+
+export function ghostBaseOpacity(mapKey) {
+  if (!mapKey) return 0;
+  return GHOST_BASE_SKIP.has(String(mapKey)) ? 0 : GHOST_BASE_OPACITY;
+}
+
+/** 把图层组压成淡影（鼠标穿透：淡影不能挡住标记点击），原透明度记在 data-ghost-opacity */
+function ghostGroup(g, opacity) {
+  if (!g) return;
+  if (!g.hasAttribute('data-ghost-opacity')) {
+    g.setAttribute('data-ghost-opacity', g.getAttribute('opacity') || '');
+  }
+  g.setAttribute('opacity', String(opacity));
+  g.setAttribute('pointer-events', 'none');
+}
+
+/** 还原淡影（切到该层 / 兜底全显 / 换图重建时都要还原） */
+function unghostGroup(g) {
+  if (!g || !g.hasAttribute('data-ghost-opacity')) return;
+  const orig = g.getAttribute('data-ghost-opacity');
+  if (orig) g.setAttribute('opacity', orig);
+  else g.removeAttribute('opacity');
+  g.removeAttribute('data-ghost-opacity');
+  g.removeAttribute('pointer-events');
+}
+
 /** 从单个标签文本里取属性值（没有就是空串） */
 function attrOf(tag, name) {
   const m = String(tag).match(new RegExp(`\\b${name}="([^"]*)"`));
@@ -565,6 +850,31 @@ export function orderFloors(floors) {
     list.sort((a, b) => cmp(lowKey(a), lowKey(b)) || cmp(ordKey(a), ordKey(b)) || a.i - b.i);
   }
   return list.map((x) => x.f);
+}
+
+/**
+ * Alt + 滚轮切楼层（用户 2026-12-11：「在主界面的地图，alt+滚轮可以切换层数」）：
+ * 从当前层往上/下挪一格。纯函数，方便单测；`MapView#stepFloor` 只是套一层。
+ *
+ * `floors` 必须是 `orderFloors` 排好的（地下在前、越往上越靠后），所以 +1 = 上一层。
+ * 到顶 / 到底 / 只有一层 → 返回 null（不动），不循环 —— 从顶楼再滚一下跳回地下室，
+ * 玩家会以为地图抽风了。
+ *
+ * @param {{key:string, svgLayer?:string, name?:string}[]} floors
+ * @param {string|null} curKey 当前解析出来的层（`resolvedFloorKey()` 的返回值）
+ * @param {number} step +1 = 上一层，-1 = 下一层
+ * @returns {string|null} 目标层 key
+ */
+export function nextFloorKey(floors, curKey, step) {
+  const list = (floors || []).filter((f) => f && f.key);
+  if (list.length <= 1) return null;
+  // 当前层可能是 key，也可能是 svgLayer / name（resolvedFloorKey 走的是底图组名）。
+  // 三个都认 —— 别写 `f.svgLayer || f.name`：有 svgLayer 的层就永远认不出 name 了。
+  const idx = list.findIndex((f) => f.key === curKey || f.svgLayer === curKey || f.name === curKey);
+  if (idx < 0) return null;
+  const next = idx + step;
+  if (next < 0 || next >= list.length) return null;
+  return list[next].key;
 }
 
 /**
@@ -672,12 +982,16 @@ export function inFloorExtent(ext, x, z) {
 }
 
 export class MapView {
-  constructor(container, { mini = false, scaleStore = null } = {}) {
+  constructor(container, { mini = false, scaleStore = null, rotateStore = null } = {}) {
     this.container = container;
     this.mini = mini;
     // 每张图各自的缩放倍率（见 common/map-scale-store.js）。只有主窗口传；
     // 雷达窗口的缩放由半径决定，切图后由 minimap.js#centerOnMap 重设。
     this.scaleStore = scaleStore;
+    this.rotateStore = rotateStore;
+    // 用户手动加的旋转角（度）。和 `rotate`（随朝向）是**叠加**关系：
+    // 雷达开了随朝向旋转时，这个值是额外偏移；普通地图它就是唯一的旋转来源。
+    this.manualRotDeg = 0;
     this._scaleSaved = null;
     // 这张图是否已经是"用户自己定的倍率"（有记录，或本次会话手动缩放过）。
     // 自动缩放/雷达半径重设看到它为 true 就让路，否则用户的设定永远留不住。
@@ -692,6 +1006,7 @@ export class MapView {
     this.mapNames = null;        // 地图 id -> 中文名（转移点文字要用，见 transitLabel）
     this.px = null;              // 地图像素范围
     this.svgSize = { w: 100, h: 100 };
+    this.iconSet = null;         // 图标清单（懒加载，loadIcons 只取一次）
     this.view = { cx: 0, cy: 0, scale: 1, rot: 0 };
     this.player = null;
     this.heading = null;         // {screenAngleDeg}
@@ -701,6 +1016,8 @@ export class MapView {
     this.rotate = false;         // 随角色朝向旋转（false = 固定地图方向，默认）
     this.markerToggles = null;   // 由 setMarkerToggles 初始化（全部默认开启）
     this.labelToggles = null;    // 图例大类 -> 是否在地图上写字（见 setLabelToggles；缺省全写）
+    this.wantedItems = [];       // 目标物品（图例「目标物品」栏）：[{id,name,on}]，见 setWantedItems
+    this.wantedSig = '';         // 上次生效的清单指纹（相同就不重画）
     this.showAllHeights = true;  // 表层显示全部标记（等价 offFloorStyle==='all'）
     this.offFloorStyle = 'all';  // 其它楼层的标记：all 全显示 | ghost 虚线淡显 | hide 隐藏
     this.layers = [];            // 可选楼层 [{name, svgLayer, extents}]
@@ -714,9 +1031,6 @@ export class MapView {
     this.markerCache = null;     // 当前地图标记列表 [{group,x,z,y,label,color,size}]
     this.storyPins = [];         // 剧情图钉（可以一次好几个：同一件物品的多个刷新点）
     this.storyPinNodes = [];     // 与 storyPins 一一对应的 DOM 节点
-    this.seasonDocs = null;      // 当前地图的赛季文件刷点 [{uuid,itemId,x,y,z}]
-    this.seasonTypes = null;     // 赛季文件类型元数据 { itemId: {type,name,shortName,icon,color} }
-    this.seasonNo = null;        // 赛季编号（图例标题）
     this.markerScale = 1;        // 标记大小乘数（设置项）
     this.markerMinSize = 9;      // 图标最小像素（设置项）
     this.markerMaxSize = 22;     // 图标最大像素（设置项）
@@ -725,6 +1039,27 @@ export class MapView {
     this.measureMode = false;    // 尺子测距
     this.measurePoints = [];     // [{x,z}]
     this.measurePending = false;
+    // rAF 哨兵 + 可见性恢复兜底（用户 2026-12-11）。
+    //
+    // `#requestRender` 用 `_raf` 当"已排队"标记：回调没跑就一直挡后续请求。
+    // 问题是**窗口被遮挡/隐藏时 Chromium 会暂停 requestAnimationFrame**，回调永远不来，
+    // `_raf` 就永远非空 —— 之后所有重绘都被开头那句 `if (this._raf) return;` 挡掉，
+    // 画面永久停在遮挡前那一帧，直到页面重载（新建 MapView）才恢复。
+    // 症状：大地图盖住小地图之后再截屏，小地图再也不刷新，"重新打开小地图才好"。
+    //
+    // 主进程那边 `backgroundThrottling: false` 已经让小地图不被暂停了，但这里也要能自愈 ——
+    // 大地图常驻隐藏时是**主动打开**节流的（省 CPU），同样会让哨兵卡住。
+    this._raf = 0;
+    this._rafAt = 0;
+    if (typeof document !== 'undefined' && document.addEventListener) {
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) return;
+        // 旧 id 可能已经跑过（等于没排队），也可能被暂停了（要撤掉）—— 两种都安全
+        if (this._raf) { try { cancelAnimationFrame(this._raf); } catch {} this._raf = 0; }
+        this._rafAt = 0;
+        this.#requestRender();
+      });
+    }
     // 右键标点：现在是**连续路径**，但保留 {x,z,path} 形状兼容旧状态。
     // path 是世界坐标点集；x/z 永远是最后一个点，方便旧代码/日志读。
     this.rightPin = null;        // {x, z, path:[{x,z},...]}
@@ -735,17 +1070,21 @@ export class MapView {
     this.rightPinLine = null;    // 人 → 最近一个点 的虚线
     this.rightPinPathLine = null; // 点与点之间的折线
     this.onRightPinChange = null;
-    // 钥匙连线：把这扇门和本图的刷新点连起来（点开钥匙锁卡片时画，关掉就清）
-    this.keyLink = null;         // {from:{x,z}, to:[{x,z},…]}
+    // 队友的标点（房间 v2：手机长按 / 电脑右键都是同一种点），按 peer id 上色
+    this.peerPins = {};          // peerId -> {map,x,z,ts}
+    this.peerPinPeers = [];      // [{id,nick,pos}]，取 pos 画"人 → 点"引导线
+    this.peerPinLayer = null;
+    // 钥匙连线已撤（用户 2026-12-02："图上不添加钥匙刷新位置图例"）——
+    // 刷新位置只写在信息卡与资料库的「获取方式」里，图上不再画锁↔刷点的线。
     this.switchLink = null;      // 撤离点↔闸的连线（点撤离点时才有）
-    this.keyLinkLayer = null;
-    this.keyLinkRef = null;      // 上一次画的是哪个 link 对象（引用没变就只改坐标）
-    this.keyLinkParts = null;    // [{line, dot, to}] + door
     this.nearestExfil = null;    // 最近撤离点标记（高亮）
     this.playerEl = null;
     this.trailEl = null;
     // 任务区域/刷新点（侧边栏勾选的任务；画在轨迹与标记之下）
     this.questItems = [];
+    // 击杀区（2026-12-09）：{ on: 画不画（= 侧边栏 showKill）, zones, spots: 本图总数（没画也要有数） }
+    // 由 map.js 的 syncQuestLayer() 写入；图例「任务标记 > 击杀区」的开关和计数都读它。
+    this.questKill = { on: false, zones: 0, spots: 0 };
     this.questLayer = null;
     this.questOpacity = 0.25;    // 任务区域透明度（设置项；区域多边形和刷新点圈都用它）
     this.onQuestClick = null;    // 点区域中心点 -> 侧边栏定位到该任务
@@ -813,10 +1152,6 @@ export class MapView {
     this.rightPinKey = null;
     this.rightPinLine = null;
     this.rightPinPathLine = null;
-    // 钥匙连线同理（它按"link 对象引用没变就只改坐标"缓存）
-    this.keyLinkLayer = null;
-    this.keyLinkRef = null;
-    this.keyLinkParts = null;
   }
 
   #bindEvents() {
@@ -847,7 +1182,7 @@ export class MapView {
         if (Math.abs(dx) + Math.abs(dy) > 2) this.follow = false;
         // **拖动期间只做 GPU 平移**（用户 2026-11-23 反馈"一拖地图整个电脑卡死"）：
         // 原来每一帧都改 viewBox + 重建整个覆盖层（几百个 <g><image><text>），
-        // 大图上单帧就要 500~2300ms（见对方 app.log 的 [lag] 记录）。
+        // 大图上单帧就要 500~2300ms（见对方 app.log 的 [卡顿] 记录）。
         // 现在只给舞台挂一个 translate3d，合成器直接挪，松手时再提交一次真实视图。
         this._dragDx = dx;
         this._dragDy = dy;
@@ -926,6 +1261,14 @@ export class MapView {
       });
     }
     this.el.addEventListener('wheel', (e) => {
+      // **Alt + 滚轮 = 切楼层**（用户 2026-12-11：「在主界面的地图，alt+滚轮可以切换层数」）。
+      // 只给主地图开：小地图是主窗口按 state 广播驱动的，它自己改层会被下一次广播按回去，
+      // 而且雷达窗里滚轮本来就是调倍率的手感，别抢。
+      if (e.altKey && !this.mini) {
+        e.preventDefault();
+        this.#stepFloor(e.deltaY < 0 ? 1 : -1);   // 往上滚 = 上一层
+        return;
+      }
       e.preventDefault();
       const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
       const rect = this.el.getBoundingClientRect();
@@ -960,6 +1303,9 @@ export class MapView {
     //   - worldG 的 transform：底图（整张 SVG/瓦片）实时平移，拖到哪都有内容
     //   - overlaySvg 的 CSS translate：标记层同步平移，位置不会错
     // 配合 .mapstage-overlay svg { overflow: visible } 让视口外的标记也露出来。
+    // 无论硬件加速还是软件合成，拖拽中标记层都照常跟手平移、绝不隐藏（用户 2026-12-23）：
+    // 2026-12-21 曾为防"软件合成重影"在拖拽时把覆盖层藏起来，但用户实测软件合成下
+    // 拖动本来就没有重影、图标一直好好显示，藏起来反而让图标凭空消失 —— 撤回该隐藏逻辑。
     const r = this.el.getBoundingClientRect();
     const next = panCenterAfterDrag(scx, scy, this.view.scale, this.view.rot, dx, dy);
     const t = `translate(${(r.width || 100) / 2} ${(r.height || 100) / 2}) rotate(${(this.view.rot * 180) / Math.PI}) scale(${this.view.scale}) translate(${-next.cx} ${-next.cy})`;
@@ -975,6 +1321,12 @@ export class MapView {
   }
 
   /**
+   * 兼容旧调用：曾经用于软件合成时拖拽隐藏覆盖层，现已撤回（拖动始终保留图标）。
+   * 保留空实现，避免渲染层或外部调用报错。
+   */
+  setSoftwareCompositing(_on) {}
+
+  /**
    * 外部改完 view 的内部状态后请求重绘。
    * `#requestRender` 是私有方法（带 #），外面的模块调不到 —— 比如切换低性能模式
    * 外部改完 view 的内部状态（比如开关标记）后要立刻重画一遍，走这个公开入口。
@@ -984,9 +1336,17 @@ export class MapView {
   }
 
   #requestRender() {
-    if (this._raf) return;
+    if (this._raf) {
+      // rAF 排了太久还没回调 = 被暂停了（遮挡 / 节流）。旧 id 永远不来，
+      // 不作废它的话这一句会把之后所有重绘全挡死 —— 作废旧 id，重新排。
+      if (Date.now() - (this._rafAt || 0) < RAF_STALL_MS) return;
+      try { cancelAnimationFrame(this._raf); } catch {}
+      this._raf = 0;
+    }
+    this._rafAt = Date.now();
     this._raf = requestAnimationFrame(() => {
       this._raf = null;
+      this._rafAt = 0;
       this.#renderTransform();
       this.#renderOverlay();
     });
@@ -1016,6 +1376,9 @@ export class MapView {
   /** 尺子测距开关 */
   setMeasureMode(on) {
     this.measureMode = !!on;
+    // 尺子开着时地图上的图标必须全部穿透：不然点图标会弹信息卡，
+    // 而且标记自己的 click 监听 stopPropagation，尺子根本收不到这一下（用户 2026-12-08）。
+    this.el.classList.toggle('measure-mode', this.measureMode);
     if (!on) {
       this.measurePoints = [];
       this.measurePending = false;
@@ -1043,8 +1406,16 @@ export class MapView {
     // 程序自己的缩放会把用户调好的倍率覆盖掉 —— 表现就是"重启后记录又没了"。
     this.#rememberScale();
     this.userZoomed = true;
-    this.#diag(`zoom -> ${this.view.scale.toFixed(4)}`);
+    this.#logZoomLater();
     if (this.onUserZoom) this.onUserZoom();
+  }
+
+  #logZoomLater() {
+    clearTimeout(this._zoomLogTimer);
+    this._zoomLogTimer = setTimeout(() => {
+      if (!this.detail) return;
+      this.#diag(`手动缩放：${this.view.scale.toFixed(2)} 倍（已记住，下次打开这张图沿用）`);
+    }, 600);
   }
 
   /** 公开：以圆心为中心的滚轮缩放（供小地图锁定态由主进程全局滚轮钩子转发调用） */
@@ -1092,6 +1463,11 @@ export class MapView {
    *                      （由主进程 listMaps 提供，无 SVG 的图才会用到）
    */
   async setMap(detail, svgText, opts = {}) {
+    // 图标清单必须在动 DOM 之前就位：缓存命中时这里没有挂起，下面的底图重建、视野计算、
+    // #renderTransform 全在同一帧同步做完。以前是在重建完 DOM 之后才 await loadIcons()，
+    // 中间那一帧底图已经换了、外层 viewBox 却停在源 SVG 的固有尺寸（旧的 worldG 变换还挂着），
+    // 看起来就是「切图先居中闪一下，再跳到用户的缩放/平移位置」（用户 2026-12-23）。
+    if (!this.iconSet) await this.loadIcons();
     // 换图才抹标点：右键标点是世界坐标，留在另一张图上会指到莫名其妙的地方。
     // **首次加载（prevId 为空）绝不能抹** —— 窗口刚打开时主进程的状态推送往往比地图先到，
     // 抹掉之后没有谁会再推一次，表现就是「小地图关了再开，标点不见了，刷新一次才出现」；
@@ -1104,8 +1480,6 @@ export class MapView {
       this.rightPin = null;
       this.rightPinKey = null; // 强制下一帧重建节点，别拿旧图的指纹当"没变"
     }
-    // 钥匙连线也是按图算的（门和刷新点都在同一张图上才有意义）
-    this.keyLink = null;
     // 无 SVG 的图走瓦片底图：只有本地确实下过瓦片才开，否则保持原来的"无底图"模式
     // 卫星图模式：即使有 SVG 也走瓦片（用户 2026-11-24 的"卫星图/抽象图"切换）。
     // 瓦片不存在时 buildTileLayers 返回 null，后面会自动退回 SVG，不会白屏。
@@ -1144,35 +1518,56 @@ export class MapView {
     this.#resetOverlay();
     this.#buildBase(svgText);
     this.#buildOverlay();
-    await this.loadIcons();
-    // 视野中心回到新图中心（旧图坐标在新图上没有意义），缩放取**这张图自己**记住的倍率。
-    // 没有记录（第一次来这张图）就用"整图适配 × 2"= 视野只装地图的一半（用户要求）。
-    this.view.cx = this.px.minX + this.px.width / 2;
-    this.view.cy = this.px.minY + this.px.height / 2;
+    // 切底图（卫星图 ↔ 抽象图）不能动视野：用户刚拖到的位置、当前倍率都原样保留，
+    // 标记层随后按旧 cx/cy 重画，正好落在同一块地皮上（用户 2026-12-09：
+    // 「切换卫星图与抽象图时，地图缩放与平移应一致，不要重新回到中心」）。
+    // 换地图那条路不许带这个开关 —— 旧图坐标在新图上没有意义（见 map.js loadMapDetail）。
+    const keepScales = { cx: this.view.cx, cy: this.view.cy, scale: this.view.scale };
     const r = this.el.getBoundingClientRect();
     const fitScale = Math.min(r.width / Math.max(this.px.width, 1), r.height / Math.max(this.px.height, 1)) * (this.mini ? 1 : 0.95);
-    // 图标大小基准 = 这张图"整图适配"的缩放比（每张图各自算，否则换到尺寸差很多的图时
-    // view.scale / refScale 会突然差几十倍，图标直接炸开）
-    this.refScale = Math.max(fitScale, 0.02);
-    const savedRaw = this.scaleStore ? this.scaleStore.get(detail.id) : null;
-    // **记录要过合理性检查**（用户 2026-11-30：切到工厂只看到一个小方块）。
-    // 记下的倍率如果比"整图适配的一半"还小，说明是坏值（容器没布局时存的、或者早期
-    // 下限是 0.01 时滚出来的），直接丢弃 —— 否则这张图永远打不开，用户也不知道去哪清。
-    const minSane = this.refScale * 0.4;
-    const saved = savedRaw != null && savedRaw >= minSane ? savedRaw : null;
-    const fallback = Math.min(60, Math.max(this.refScale * DEFAULT_ZOOM_FACTOR, 0.02));
-    this.view.scale = saved != null ? saved : fallback;
-    // 坏值顺手覆盖掉：不然每次切到这张图都要重新判断一遍，日志也一直刷"已忽略"
-    if (savedRaw != null && saved == null) {
-      try { this.scaleStore.set(detail.id, fallback); this._scaleSaved = fallback; } catch {}
+    if (opts.keepView) {
+      // 底图换了一张，但看着的还是同一块地方：中心与倍率一律照旧
+      // 图标大小基准仍按新底图重算（卫星图和抽象图范围一样，但别赌这个）
+      this.refScale = Math.max(fitScale, 0.02);
+      this.view.cx = keepScales.cx;
+      this.view.cy = keepScales.cy;
+      this.view.scale = keepScales.scale;
+    } else {
+      // 视野中心回到新图中心（旧图坐标在新图上没有意义），缩放取**这张图自己**记住的倍率。
+      // 图标大小基准 = 这张图"整图适配"的缩放比（每张图各自算，否则换到尺寸差很多的图时
+      // view.scale / refScale 会突然差几十倍，图标直接炸开）
+      this.refScale = Math.max(fitScale, 0.02);
+      // 没有记录（第一次来这张图）就用"整图适配 × 2"= 视野只装地图的一半（用户要求）。
+      this.view.cx = this.px.minX + this.px.width / 2;
+      this.view.cy = this.px.minY + this.px.height / 2;
+      const savedRaw = this.scaleStore ? this.scaleStore.get(detail.id) : null;
+      // **记录要过合理性检查**（用户 2026-11-30：切到工厂只看到一个小方块）。
+      // 记下的倍率如果比"整图适配的一半"还小，说明是坏值（容器没布局时存的、或者早期
+      // 下限是 0.01 时滚出来的），直接丢弃 —— 否则这张图永远打不开，用户也不知道去哪清。
+      const minSane = this.refScale * 0.4;
+      const saved = savedRaw != null && savedRaw >= minSane ? savedRaw : null;
+      const fallback = Math.min(60, Math.max(this.refScale * DEFAULT_ZOOM_FACTOR, 0.02));
+      this.view.scale = saved != null ? saved : fallback;
+      // 坏值顺手覆盖掉：不然每次切到这张图都要重新判断一遍，日志也一直刷"已忽略"
+      if (savedRaw != null && saved == null) {
+        try { this.scaleStore.set(detail.id, fallback); this._scaleSaved = fallback; } catch {}
+      }
+      this.#diag(`加载地图「${detail.name || detail.key || detail.id}」：缩放 ${this.view.scale.toFixed(2)} 倍`
+        + (savedRaw != null && saved == null
+          ? `（上次记录的 ${Number(savedRaw).toFixed(2)} 太小已忽略，改用默认 ${fallback.toFixed(2)}）`
+          : saved != null ? '（沿用上次记录的倍率）' : '（没有记录，用默认倍率）'));
+      this._scaleSaved = this.view.scale;
+      // 这张图有用户记录 -> 本次会话不再让"定位自动缩放"改它（用户既然调过就按他的来）
+      this.userZoomed = saved != null;
     }
-    this.#diag(`setMap ${detail.id} saved=${savedRaw} fallback=${fallback.toFixed(4)} use=${this.view.scale.toFixed(4)}`
-      + `${savedRaw != null && saved == null ? `（记录 ${savedRaw} 低于 ${minSane.toFixed(4)}，已忽略）` : ''}`);
-    this._scaleSaved = this.view.scale;
-    // 这张图有用户记录 -> 本次会话不再让"定位自动缩放"改它（用户既然调过就按他的来）
-    this.userZoomed = saved != null;
+    // 每张图单独记的旋转角（2026-12-14）：换图就换成那张图的角度；
+    // 换底图（keepView）时还是同一张图，读出来的值自然一样，不会跳。
+    this.manualRotDeg = this.#savedRotation(detail.id);
+    this.view.rot = this.#targetRotation();
     this.#renderTransform();
-    this.#renderOverlay();
+    // 覆盖层立刻重画（不等下一帧）：否则底图已经按最终视野画好、标记还是空的/旧的，
+    // 切图仍会闪一帧没标记的地图。
+    this.#renderOverlayNow();
     this.#emitView();
     return this.px;
   }
@@ -1230,7 +1625,9 @@ export class MapView {
       if (vb) {
         const [a, b, c, d] = vb.trim().split(/\s+/).map(Number);
         this.setSvgSize(d - a, d - b);
-        this.svg.setAttribute('viewBox', `0 0 ${d - a} ${d - b}`);
+        // 注意：这里绝对不要改 this.svg 的 viewBox。外层 viewBox 只由 #renderTransform 按
+        // 视口尺寸设置；中途改成源 SVG 固有尺寸会露出「整图居中」的一帧（用户 2026-12-23
+        // 报的切图闪烁）。底图坐标系由 clone 上的 x/y/width/height 决定，与这个值无关。
       }
       // 复制原始 SVG 并隐藏非当前层
       const clone = root.cloneNode(true);
@@ -1240,14 +1637,16 @@ export class MapView {
       for (const t of clone.querySelectorAll('title')) t.remove();
       clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
       clone.removeAttribute('width'); clone.removeAttribute('height');
-      // 底图偏移修正（像素）：部分图的 SVG 底图与投影/标记点存在整体错位。
-      // reserve 底图整体往北（屏幕上方）偏约 25m，往南（y 增大）移回。
-      const BASE_OFFSET = { reserve: { dx: 0, dy: 25 * (this.detail.transform?.[2] || 1) } };
-      const boff = BASE_OFFSET[this.detail.key] || { dx: 0, dy: 0 };
-      clone.setAttribute('x', this.px.minX + boff.dx);
-      clone.setAttribute('y', this.px.minY + boff.dy);
-      clone.setAttribute('width', this.px.width);
-      clone.setAttribute('height', this.px.height);
+      // SVG 铺到哪：按 svgBounds（SVG 自己声明的世界范围）算，不是 detail.bounds。
+      // 以前所有图都拿 detail.bounds 的 bbox 铺，bounds 与 svgBounds 不一致的图（储备站
+      // 的 z 范围 537 vs 546）整张抽象图就会缩放/偏移，边缘能差 4~5m；储备站还为此硬编码了
+      // 「往南移 25m」。用户 2026-12-10 实测同一地物：抽象 173.5,-240.5 / 卫星 172.7,-245.0，
+      // 按 svgBounds 摆放后两者重合，硬编码也一并删掉。
+      const box = svgPlacementBox(this.detail, this.proj) || this.px;
+      clone.setAttribute('x', box.minX);
+      clone.setAttribute('y', box.minY);
+      clone.setAttribute('width', box.width);
+      clone.setAttribute('height', box.height);
       clone.setAttribute('preserveAspectRatio', 'none');
       this.baseSvg = clone;
       this.worldG.appendChild(clone);
@@ -1272,36 +1671,79 @@ export class MapView {
     this.#emitView();
   }
 
+  /**
+   * Alt + 滚轮：切到上/下一层（用户 2026-12-11）。
+   *
+   * **优先交给宿主**（`onFloorPick`）而不是自己 `setFloor` —— 宿主那条路（map.js#pickFloor）
+   * 还会上报主进程、刷新顶栏下拉和大地图头部的高亮。自己改层的话，下一次状态广播
+   * （位置更新/配置变更/房间事件）会把楼层按回主进程那份旧值，表现为"滚完马上弹回原层"。
+   * 没有宿主（单测 / 独立使用）时才退回本地切。
+   *
+   * @param {number} step +1 = 上一层，-1 = 下一层
+   * @returns {string|null} 切到的层 key（没动就是 null）
+   */
+  #stepFloor(step) {
+    // 当前层优先用手选的 `floor`（它本身就是 floors 里的 key）；'auto' 才去解析"实际显示的那层"
+    const cur = this.floor && this.floor !== 'auto' ? this.floor : this.resolvedFloorKey();
+    const next = nextFloorKey(this.floors, cur, step);
+    if (!next) return null;
+    if (typeof this.onFloorPick === 'function') this.onFloorPick(next);
+    else this.setFloor(next);
+    return next;
+  }
+
   #applyFloor() {
     if (this.tiles) return this.#applyRasterFloor();
     if (!this.baseSvg) return;
     const target = this.#resolveFloorLayer();
-    // 只切换"顶层图层组"（g[data-layer]），嵌套子组随父级显隐（复刻原站 Vme 语义）
-    let groups = Array.from(this.baseSvg.querySelectorAll('g[data-layer]'));
-    if (groups.length === 0) {
-      groups = Array.from(this.baseSvg.children).filter((c) => c.tagName === 'g');
-    }
+    // 候选组 = 带 data-layer 的组（多数图）+ 顶层 <g id>（海关 / 立交桥这类用 id 标层）。
+    // 旧实现只扫 `g[data-layer]`，海关底图里只有 1 个（仓库内部叠加层），于是切楼层
+    // 永远匹配不上、走"全显示"兜底 —— 画面一动不动（用户 2026-12-09）。
+    // 两路都收，再用 dump 的层名白名单过一遍：Trees/Roads/Ground 这些装饰组不能当层开关。
+    const seen = new Set();
+    const cand = [];
+    const collect = (g) => {
+      if (!g || g.tagName !== 'g' || seen.has(g)) return;
+      const name = g.getAttribute('data-layer') || g.getAttribute('id');
+      if (!name) return;
+      seen.add(g);
+      cand.push({
+        el: g,
+        name,
+        keepWith: g.getAttribute('data-keep-with-group') || '',
+        hidden: /display\s*:\s*none/i.test(g.getAttribute('style') || ''),
+      });
+    };
+    for (const g of Array.from(this.baseSvg.querySelectorAll('g[data-layer]'))) collect(g);
+    for (const g of Array.from(this.baseSvg.children)) collect(g);
+    const layerNames = [this.baseLayer, ...this.layers.map((l) => l.svgLayer || l.name)].filter(Boolean);
+    const groups = floorSwitchGroups(cand, layerNames);
+    const meta = new Map(groups.map((x) => [x.el, x]));
+    const ghostOpacity = ghostBaseOpacity(this.detail && this.detail.key);
     let found = 0;
-    for (const g of groups) {
-      const layer = g.getAttribute('data-layer') || g.getAttribute('id');
-      if (!layer) continue;
-      // data-keep-with-group：叠加层跟着它标注的那一层一起显示。
-      // 储备站地堡的隧道线（Reserve_Bunker_Paths）、一层夹层（First_Floor）、
-      // 海关仓库内部都是这种 —— 只认 data-layer===当前层的话它们永远不显示，
-      // 地堡那层就只剩 2 条轮廓，看着"地下缺了一块"。
-      const keepWith = g.getAttribute('data-keep-with-group');
-      if (layer === target || (keepWith && keepWith === target)) {
+    for (const g of groups.map((x) => x.el)) {
+      const { name: layer, keepWith } = meta.get(g);
+      // 一层本身、以及 keep-with 跟一层的叠加层（海关仓库内部 / 储备站夹层）都算"地面"
+      const isGround = layer === this.baseLayer || (!!keepWith && keepWith === this.baseLayer);
+      if (layer === target || (!!keepWith && keepWith === target)) {
         showGroup(g);
+        unghostGroup(g);
         if (layer === target) found++;
+      } else if (ghostOpacity > 0 && isGround) {
+        // 上楼之后一层不整块藏掉，压成很淡的影子（保留空间感，用户 2026-12-09）
+        showGroup(g);
+        ghostGroup(g, ghostOpacity);
       } else {
         g.setAttribute('display', 'none');
+        unghostGroup(g);
       }
     }
-    // 若该层无可切换组，则全部显示（兜底；作者参考层仍然不翻出来）
+    // 若该层无可切换组，则全部显示（兜底；作者参考层仍然不翻出来，淡影也一律还原）
     if (!found) {
-      for (const g of groups) {
-        if (/display\s*:\s*none/i.test(g.getAttribute('style') || '')) continue;
+      for (const g of groups.map((x) => x.el)) {
+        if (meta.get(g).hidden) continue;
         showGroup(g);
+        unghostGroup(g);
       }
     }
   }
@@ -1355,6 +1797,100 @@ export class MapView {
       layers: this.layers,
       player: this.player,
     });
+  }
+
+  /** 当前**实际显示**的楼层 key（floor==='auto' 时是按玩家高度算出来的那层） */
+  resolvedFloorKey() {
+    return this.#resolveFloorLayer();
+  }
+
+  /**
+   * 点某个标记时该切到哪一层（用户 2026-12-09：「点击某个图标，就转换到该图标的楼层」）。
+   * 依次认三种线索，取第一个能对上楼层清单的：
+   * 1. `m.layer` —— 显式层名（破冰船那种手写映射，见 areaLayerNames）；
+   * 2. `m.floor` —— 数据里的层号（散落点/玩偶点带，floorNoOf 把"二层"翻成 2）；
+   * 3. `m.y` —— 按层高反查（和自动切层同一套 extents 判定）。
+   * 都对不上就返回 null：宁可不跳，也不跳到错的层。
+   * @returns {string|null} 楼层 key（view.setFloor 用的那个）
+   */
+  floorKeyForMarker(m) {
+    if (!m) return null;
+    const floors = (this.floors || []).filter((f) => f && f.key);
+    if (!floors.length) return null;
+    const matchName = (name) => {
+      const hit = floors.find((f) => f.key === name || f.name === name);
+      return hit ? hit.key : null;
+    };
+    for (const name of areaLayerNames(m)) {
+      const key = matchName(name);
+      if (key) return key;
+    }
+    const want = Number(m.floor);
+    if (Number.isFinite(want)) {
+      const hit = floors.find((f) => floorNoOf(f.name || f.key) === want);
+      if (hit) return hit.key;
+    }
+    const y = Number(m.y);
+    if (Number.isFinite(y) && Array.isArray(this.layers) && this.layers.length > 1) {
+      const hit = floorAtPoint(this.layers, m.x, m.z, y);
+      // 没命中任何一层 = 站在基础层（floorAtPoint 的语义，跟 tooltip 里写的楼层同一套）。
+      // 这里必须回基础层：以前没命中就当"认不出"返回 null，于是**地面层的图标点不动**——
+      // 用户 2026-12-10 报「跳到 2 楼后，点 1 楼图标跳不回去」。基础层的 key 在
+      // floors[0] 里（svgFloors 建的），matchName 认得出。
+      const key = matchName(hit ? hit.svgLayer : this.baseLayer);
+      if (key) return key;
+    }
+    return null;
+  }
+
+  /**
+   * 任务区域/刷新点该切到哪一层（用户 2026-12-10：「点击任务区域，也应该换到对应的楼层」）。
+   * 任务数据里**没有**楼层字段，但每个 zone 都带竖直范围 top/bottom（全库 545 个 zone 都有）：
+   * 1. 先按 z.y 落在哪层判（和自动切层、图标跳层同一套 floorAtPoint）；
+   * 2. 点高度正好落在层与层的缝里时，改用 [bottom, top] 与各层高度区间重叠最多的那层
+   *    （撤离点判层也是这套区间思路，区别是不取"最上层"而取"重叠最多"，因为任务区域
+   *    往往贴着某一层的地板，取最上层会一站到楼上）；
+   * 3. 都认不出返回 null —— 宁可不跳，也不跳到错的层。
+   * @returns {string|null} 楼层 key（view.setFloor 用的那个）
+   */
+  floorKeyForZone(z) {
+    if (!z) return null;
+    const floors = (this.floors || []).filter((f) => f && f.key);
+    if (!floors.length) return null;
+    const matchName = (name) => {
+      const hit = floors.find((f) => f.key === name || f.name === name);
+      return hit ? hit.key : null;
+    };
+    const y = Number(z.y);
+    if (Number.isFinite(y) && Array.isArray(this.layers) && this.layers.length > 1) {
+      const hit = floorAtPoint(this.layers, z.x, z.z, y);
+      // 储备站的「圆顶隧道」这类 extent 是一条 -10000~18 的通吃区间：地面上的任务点也会
+      // 被它圈进去。点高离该层高度带太远（>2m）就别信这次命中，否则会把地面点切到地下层。
+      if (hit && this.#layerHeightDistance(hit, y) <= 2) {
+        const key = matchName(hit.svgLayer || hit.name);
+        if (key) return key;
+      }
+    }
+    let top = Number(z.top);
+    let bot = Number(z.bottom);
+    if (!Number.isFinite(top) || !Number.isFinite(bot)) return null;
+    if (top < bot) [top, bot] = [bot, top];
+    let best = null;
+    let bestOverlap = 0;
+    for (const l of this.layers || []) {
+      let overlap = 0;
+      for (const [lo, hi] of this.#layerHeightRanges(l)) {
+        // 「-10000~18」这类通吃区间不参与重叠量比较：它会把楼顶的任务点也算成"和地下重叠"，
+        // 于是点一下楼顶区域就切到地下层。真正的上下限靠窄区间（branch 1 已经能判）。
+        if (lo <= -1000) continue;
+        overlap += Math.max(0, Math.min(hi, top) - Math.max(lo, bot));
+      }
+      if (overlap > bestOverlap + 1e-6) {
+        bestOverlap = overlap;
+        best = l.svgLayer || l.name;
+      }
+    }
+    return matchName(best) || matchName(this.baseLayer);
   }
 
   // ------------------------------------------------------------------ Players & markers
@@ -1479,6 +2015,15 @@ export class MapView {
     this._annoDraft = null;
     this.#renderOverlay();
     if (this.onAnnoChange) this.onAnnoChange(this.annos);
+  }
+
+  /**
+   * 公开版「屏幕像素 -> 世界坐标」，给工具栏的坐标值工具读鼠标位置用。
+   * 和标注落笔走的是同一个 #clientToWorld，所以读出来的数和画出来的点严格一致。
+   * @returns {{x:number,z:number}|null}
+   */
+  worldAtClient(clientX, clientY) {
+    return this.#clientToWorld(clientX, clientY);
   }
 
   /** 屏幕坐标 -> 世界坐标 */
@@ -1854,6 +2399,25 @@ export class MapView {
   }
 
   /**
+   * 击杀区（图例「任务标记 > 击杀区」）。
+   *
+   * 2026-12-09 起"击杀区"从侧边栏的地图开关挪到了图例里，但**开关的真相仍是
+   * `quest.ui.showKill`**（小地图也读它）：这里只做两件事 —— 让图例知道现在是开还是关、
+   * 让图例显示"本图一共有几个击杀区"（关着的时候也要能数出来，否则用户不知道值不值得打开）。
+   * @param {{on?:boolean, zones?:number, spots?:number}} info
+   */
+  setQuestKill(info) {
+    const src = info && typeof info === 'object' ? info : {};
+    this.questKill = {
+      on: src.on === true,
+      zones: Math.max(0, Number(src.zones) || 0),
+      spots: Math.max(0, Number(src.spots) || 0),
+    };
+    // 刻意不在这里重画：调用方（syncQuestLayer）紧接着就 setQuests()，本身会触发一次渲染；
+    // 这里只管"图例读得到的状态"，不含像素。
+  }
+
+  /**
    * 队友勾选的任务是否可见：自己勾的永远画；只被队友勾的看他那个开关。
    * 合并显示的前提就在这里 —— 同一个任务只画一次，只要还有一方可见就画。
    */
@@ -1891,11 +2455,32 @@ export class MapView {
     if (String(key).startsWith('boss:') && this.markerToggles && !(key in this.markerToggles)) {
       return this.markerToggles.boss === false;
     }
+    // 撤离点 2026-12-10 定稿只有三类：Scav / PMC / 合作。老存档里可能残留
+    // `extract_both` 这个已经删掉的键（曾经短暂存在过一版「共用撤离点」），
+    // 没人再读它，留着也无害 —— 别为它加兜底，那只会把「共用」这层语义又捡回来。
     return Boolean(this.markerToggles && this.markerToggles[key] === false);
+  }
+
+  /**
+   * 这颗标记是不是被图例开关藏起来了（考虑 `alsoGroup` 这个"第二归属"）。
+   *
+   * 只有一种标记带 alsoGroup：双方**各自**都能走的撤离点。它们没有自己的图例行
+   * （用户 2026-12-10：「不要『共用撤离点』，只分 scav pmc 合作」），一条标记挂 PMC 组、
+   * 同时归 Scav 组管 —— 任一行还开着就得画，两行都关才藏；两个图例行的条数都算它
+   * （用户 2026-12-10：「点开 pmc，scav 的也打开了，而且不算 pmc 的」）。
+   * 判定口径和散落物资的 `looseMarkerVisible` 一样：**任一行开着就画**。
+   */
+  #hiddenByToggle(m) {
+    if (!this.#off(m.group)) return false;
+    const also = m.alsoGroup;
+    return !also || this.#off(also);
   }
 
   /** 某个标记分组现在画不画（含上面那条"老存档跟着地名走"的兜底），给顶栏开关读状态用 */
   groupVisible(groupKey) {
+    // 击杀区不是 markerToggles 里的键（真相是 quest.ui.showKill，见 setQuestKill），
+    // 图例的勾选态/组头计数都走这里，所以单独返回。
+    if (groupKey === 'quest:kill') return Boolean(this.questKill && this.questKill.on);
     return !this.#off(groupKey);
   }
 
@@ -1977,6 +2562,8 @@ export class MapView {
       // 鼠标悬停能看到"是谁勾选的"（自己 + 队友，合并显示时都列出来）
       const ownerTip = item.ownersText ? `（${item.ownersText} 勾选）` : '';
       for (const z of showZones ? item.zones || [] : []) {
+        // 击杀区（shoot 目标）用红色，跟「任务区域」的橙色分开：图例里「击杀区」也是红的
+        const zc = z.kill ? QUEST_KILL_COLOR : color;
         // 不在当前楼层的区域淡化（有定位时才有意义）——不隐藏，因为有些区域跨层
         const offFloor = py != null && z.top != null && z.bottom != null && (z.top < py - 1.5 || z.bottom > py + 1.5);
         const pc = this.proj.project(z.x, z.z);
@@ -1998,9 +2585,9 @@ export class MapView {
           if (this.#boxNearCenter(minX, minY, maxX, maxY, cullR)) {
             const poly = document.createElementNS(ns(), 'polygon');
             poly.setAttribute('points', pts.join(' '));
-            poly.setAttribute('fill', color);
+            poly.setAttribute('fill', zc);
             poly.setAttribute('fill-opacity', String(offFloor ? op * 0.4 : op));
-            poly.setAttribute('stroke', color);
+            poly.setAttribute('stroke', zc);
             poly.setAttribute('stroke-opacity', offFloor ? '0.35' : '0.95');
             poly.setAttribute('stroke-width', '1.8');
             if (offFloor) poly.setAttribute('stroke-dasharray', '4 4');
@@ -2019,9 +2606,9 @@ export class MapView {
         box.setAttribute('width', String(questBox));
         box.setAttribute('height', String(questBox));
         box.setAttribute('rx', '2.5');
-        box.setAttribute('fill', color);
+        box.setAttribute('fill', zc);
         box.setAttribute('fill-opacity', offFloor ? '0.14' : '0.3');
-        box.setAttribute('stroke', color);
+        box.setAttribute('stroke', zc);
         box.setAttribute('stroke-width', '1.8');
         if (offFloor) box.setAttribute('stroke-dasharray', '3 2');
         box.setAttribute('class', 'quest-dot');
@@ -2036,6 +2623,7 @@ export class MapView {
         if (showNames && item.label) namePts.push({ x: sc.x, y: sc.y, label: item.label });
       }
       for (const sp of showSpots ? item.spots || [] : []) {
+        const spColor = sp.kill ? QUEST_KILL_COLOR : color;
         const pr = this.proj.project(sp.x, sp.z);
         if (cullR > 0 && Math.hypot(pr.x - this.view.cx, pr.y - this.view.cy) > cullR + questBox) continue;
         const s = this.#worldToScreen(pr.x, pr.y);
@@ -2044,10 +2632,10 @@ export class MapView {
         c.setAttribute('cx', String(s.x));
         c.setAttribute('cy', String(s.y));
         c.setAttribute('r', String(spotR));
-        c.setAttribute('fill', color);
+        c.setAttribute('fill', spColor);
         // 用户 2026-11-15：透明度滑块要连刷新点一起管（原来这里写死 0.18）
         c.setAttribute('fill-opacity', String(op));
-        c.setAttribute('stroke', color);
+        c.setAttribute('stroke', spColor);
         c.setAttribute('stroke-width', '1.8');
         c.setAttribute('stroke-dasharray', '4 3');
         c.setAttribute('class', 'quest-spot');
@@ -2127,6 +2715,187 @@ export class MapView {
     this.#renderOverlay();
   }
 
+  /**
+   * 目标物品（用户 2026-12-09：「可以在图例处，搜索选择自己正在寻找的物品，
+   * 然后以一种特别的图标把所有刷新该物品的地点标记出来」）。
+   * 入参 `[{id,name,on}]`：on === false 的那件只是图例行被取消勾选，点位不画；
+   * 名字给图例/悬浮提示用，图标直接走 `app://data/item-icons/<id>-icon.webp`。
+   */
+  setWantedItems(list) {
+    const next = (Array.isArray(list) ? list : [])
+      .filter((it) => it && it.id)
+      .map((it) => ({ id: String(it.id), name: String(it.name || ''), on: it.on !== false }));
+    const sig = JSON.stringify(next);
+    if (sig === this.wantedSig) return;
+    this.wantedSig = sig;
+    this.wantedItems = next;
+    this.#renderOverlay();
+  }
+
+  /** 老配置只有单件：当成只有一项的清单 */
+  setWantedItem(item) {
+    this.setWantedItems(item && item.id ? [item] : []);
+  }
+
+  /** 当前勾着的目标物品 */
+  wantedItemsOn() {
+    return (this.wantedItems || []).filter((w) => w && w.id && w.on !== false);
+  }
+
+  /**
+   * 能刷出目标物品的点位（散落点 + 玩偶刷点 —— 玩偶点本来就是散落点的一个子集）。
+   * 这个查询**不看图例开关**：散落物资整类关掉了，目标高亮照样要画。
+   * itemId 只算那一件；不传 = 所有勾着的物品的并集。
+   */
+  wantedMarkers(itemId) {
+    const items = itemId
+      ? (this.wantedItems || []).filter((w) => w && w.id === itemId)
+      : this.wantedItemsOn();
+    if (!items.length) return [];
+    if (!this.markerCache) this.markerCache = this.#buildMarkers();
+    const ids = new Set(items.map((w) => w.id));
+    return (this.markerCache || []).filter((m) => {
+      if (!m || !Number.isFinite(m.x) || !Number.isFinite(m.z)) return false;
+      const pool = (m.loose && m.loose.items) || (m.doll && m.doll.items) || [];
+      return pool.some((it) => it && ids.has(it.id));
+    });
+  }
+
+  /** 这个点位上能刷出哪些"目标物品"（按 wantedItems 的顺序） */
+  wantedItemsAt(m) {
+    if (!m) return [];
+    const pool = (m.loose && m.loose.items) || (m.doll && m.doll.items) || [];
+    const ids = new Set(pool.filter(Boolean).map((it) => it.id));
+    return this.wantedItemsOn().filter((w) => ids.has(w.id));
+  }
+
+  /**
+   * 图标尺寸的"缩放系数"：随地图缩放 + 用户"标记大小"设置变，雷达窗额外 ×2（窗口小）。
+   * 抽出来是为了让普通标记和目标物品高亮用**同一个**系数 —— 高亮那颗是它的 1.5 倍，
+   * 两处各算一遍迟早会漂。
+   */
+  #markerScaleFactor() {
+    const ref = this.refScale || this.view.scale;
+    const uiScale = Math.max(0.4, Math.min(3, this.markerScale || 1));
+    return (this.mini
+      ? Math.max(0.1, this.view.scale / (ref || 1)) * 2
+      : Math.max(0.3, this.view.scale / (ref || 1))) * uiScale;
+  }
+
+  /**
+   * 这颗标记的图标当前该画多大（屏幕像素）。
+   *
+   * 原来这段内联在 `#paintOverlayInner()` 的循环里，目标物品高亮要"跟它一样大再乘 1.5"
+   * 只能复制一份公式 —— 复制两份就等着哪天改一处忘另一处。抽成方法后两边共用。
+   *
+   * @param {object} m 标记
+   * @param {number} sf `#markerScaleFactor()` 的结果（循环里算一次，别逐点算）
+   */
+  #iconSizeFor(m, sf) {
+    // 钥匙卡（lock）和玩偶刷点（doll）要画得更大、并且跟着缩放变大（用户 2026-12-08）。
+    // 原来上限被 markerMaxSize 卡死，放大到一定程度就不动了 —— 这两类给更高上限。
+    const bigGroup = m.group === 'lock' || m.group === 'doll';
+    const baseSize = isBossGroup(m.group) ? 30
+      : bigGroup ? (m.group === 'lock' ? 38 : 34)
+        : (m.group.startsWith('loot:') ? 22 : 26);
+    // 图标像素级钳制：跟随缩放，但限制在 [markerMinSize, markerMaxSize] 区间，
+    // 避免缩小看不见、放大挡完地图。
+    const rawSize = baseSize * (this.mini ? 1.12 : 1) * sf;
+    // 这一类自己的倍率（图例里那颗「Nx」按钮），和全局"标记大小"是乘法关系。
+    // 散落物资的图例行键是 loose:<类型名>，标记挂在粗分组 loose 上，
+    // 所以这里不能直接取 m.group —— 否则点了 0.5x/2x 永远查不到值、看着"不起效"。
+    // 玩偶刷新点现在图例行和标记都是 `doll`（同一行），#dollScale 直接读它。
+    const gScale = m.group === 'doll' ? this.#dollScale(m)
+      : m.group === 'loose' ? this.#looseScale(m)
+        : this.markerGroupScale(m.group);
+    const clampMax = this.markerMaxSize * (bigGroup ? 2.2 : 1);
+    // 用户 2026-12-09：钥匙锁/娃娃刷点"大了一圈"，缩到 0.5（钳制之后再乘，
+    // 保证是这两类真·小一半，而不是被 markerMinSize 托住）。
+    const bigShrink = bigGroup ? 0.5 : 1;
+    return Math.max(this.markerMinSize, Math.min(clampMax, rawSize)) * gScale * bigShrink;
+  }
+
+  /**
+   * 目标物品高亮层：每个"可能刷出"的点位叠一颗虚线光圈 + **散落物资图标**。
+   *
+   * 光圈用固定屏幕像素（不跟 view.scale 缩），放大缩小都保持同样显眼 ——
+   * 这一层的目的是"一眼扫到"，不是等比还原地图。
+   *
+   * **2026-12-09 用户改口径**：「假如我搜索 axel 鹦鹉雕像，那么，就只把对应的散落物资图标展示，
+   * 并且画圈标记，而不是显示物品图标」。
+   * 原来这里并排画的是目标物品的缩略图（一个点位刷 3 件就挤 3 张 22px 的图，还会跟底下
+   * 那颗散落物资标记的图标叠在一起）—— 一堆小图挤在圈里，反而看不出"这儿是个散落点"。
+   * 现在统一只画**这个点位自己的散落物资图标**，物品名放到悬浮提示和点击后的信息卡里。
+   */
+  #renderWantedMarks() {
+    // **雷达窗也要画**（用户 2026-12-09：「小地图也看不到」）。原来这里直接 `this.mini` 早退，
+    // 等于搜索功能在雷达上完全不存在 —— 而雷达才是局内真正一直开着的那块屏。
+    // 雷达上只画圆盘内的（整图几百个点全建 DOM 会让透明小窗掉帧/发白，见 #visibleMarkers）。
+    if (!this.markerLayer) return;
+    this.markerLayer.querySelectorAll('.wanted-mark').forEach((o) => o.remove());
+    const items = this.wantedItemsOn();
+    if (!items.length || !this.proj) return;
+    const byMarker = new Map();
+    for (const w of items) {
+      for (const m of this.wantedMarkers(w.id)) {
+        const arr = byMarker.get(m) || [];
+        if (!arr.some((x) => x.id === w.id)) arr.push(w);
+        byMarker.set(m, arr);
+      }
+    }
+    if (!byMarker.size) return;
+    const cullR = this.mini ? this.#miniDiscRadius() : 0;
+    const sf = this.#markerScaleFactor();
+    const frag = document.createDocumentFragment();
+    for (const [m, ws] of byMarker) {
+      const pr = this.proj.project(m.x, m.z);
+      if (cullR > 0 && Math.hypot(pr.x - this.view.cx, pr.y - this.view.cy) > cullR) continue;
+      const s = this.#worldToScreen(pr.x, pr.y);
+      const g = document.createElementNS(ns(), 'g');
+      g.setAttribute('class', 'wanted-mark');
+      // data-wanted 留着（一件物品可能对应多个点位，反过来靠它查也方便）
+      g.setAttribute('data-wanted', ws.map((w) => w.id).join(' '));
+      g.setAttribute('transform', `translate(${s.x} ${s.y})`);
+      // 图标 = **这个点位普通散落物资图标的 1.5 倍**（用户 2026-12-09：「图标太大了，
+      // 放到跟其他散落物资的两倍就好」→ 紧接着「1.5 倍吧」）。
+      // 关键是跟着散落物资自己的尺寸走，而不是写死像素 —— 写死就会出现
+      // "缩小时显得特别大、放大时反而比旁边那颗还小"。
+      const px = Math.max(10, this.#iconSizeFor(m, sf) * WANTED_ICON_SCALE);
+      // 光圈跟着图标走：半个图标 + 5px 余量；一个点位能刷多件目标物品时再各放 9px
+      // （不再用"并排几张图"表达，但"这里能刷好几件"这个信息不能丢）。
+      const R = px / 2 + 5 + (ws.length - 1) * 9;
+      const halo = document.createElementNS(ns(), 'circle');
+      halo.setAttribute('r', String(R));
+      halo.setAttribute('fill', 'rgba(251, 191, 36, 0.16)');
+      halo.setAttribute('stroke', '#fbbf24');
+      halo.setAttribute('stroke-width', this.mini ? '2.4' : '2');
+      halo.setAttribute('stroke-dasharray', '5 4');
+      halo.setAttribute('class', 'wanted-halo');
+      g.appendChild(halo);
+      // 圈里只放这个点位自己的图标（散落物资 / 玩偶刷点），不再放物品缩略图。
+      const icon = this.#iconFor(m);
+      if (icon) {
+        const img = document.createElementNS(ns(), 'image');
+        img.setAttribute('href', this.#iconSrc(icon));
+        img.setAttribute('x', String(-px / 2));
+        img.setAttribute('y', String(-px / 2));
+        img.setAttribute('width', String(px));
+        img.setAttribute('height', String(px));
+        img.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+        img.setAttribute('class', 'wanted-icon');
+        g.appendChild(img);
+      }
+      this.#tip(g, `目标物品：${ws.map((w) => w.name).join(' / ')} · 这个点位可能刷出它`);
+      g.addEventListener('click', (e) => {
+        if (this.measureMode) { this.#mapClick(e.clientX, e.clientY); return; }
+        e.stopPropagation();
+        this.onMarkerClick && this.onMarkerClick(m);
+      });
+      frag.appendChild(g);
+    }
+    this.markerLayer.appendChild(frag);
+  }
+
   /** 当前图例全部组 id（含动态物资组与赛季文件组），供"全部/无"使用 */
   allGroupIds() {
     return this.getLegend().flatMap((group) => (group.items || []).map((it) => it.id));
@@ -2158,18 +2927,47 @@ export class MapView {
 
   /** 图标素材清单（data/icons/manifest.json） */
   async loadIcons() {
+    // 清单只在第一次取：以前每次 setMap 都重新 fetch，await 期间会暴露上面说的中间帧。
+    if (this.iconSet) return;
     try {
       const m = await (await fetch('app://data/icons/manifest.json')).json();
       this.iconSet = new Set(Object.keys(m.files || {}));
     } catch {
-      this.iconSet = new Set();
+      // 取不到时保持 null：下次换图还会重试（和以前每次重试一致）
     }
   }
 
   /** 标记 -> 图标文件名（无则 null） */
+  /**
+   * 图标地址解析：`data/icons` 那套给的是文件名（key.png），物品缩略图给的是
+   * `app://` 绝对地址。绘制前统一在这里补前缀，调用方不用关心来源。
+   */
+  #iconSrc(f) {
+    const s = String(f || '');
+    return /^app:\/\//.test(s) ? s : 'app://data/icons/' + s;
+  }
+
   #iconFor(m) {
+    // 轮机舱钥匙卡（用户 2026-12-09）：它是一"物品"，直接用这张卡自己的物品缩略图
+    // （`item-icons/<keyId>-icon.webp`），不再跟普通钥匙锁共用粉点 key.png ——
+    // 图例和地图上一眼就能认出是哪张卡。返回值可能是绝对地址，见 #iconSrc。
+    const mg = String((m && m.group) || '');
+    if (mg.startsWith('manual:key')) {
+      const kid = String((m && m.keyId) || mg.slice('manual:key:'.length) || '');
+      if (kid) return `app://data/item-icons/${encodeURIComponent(kid)}-icon.webp`;
+    }
+    if (mg === 'keyspawn') {
+      // 钥匙刷新点（用户 2026-12-09）：用那把钥匙自己的物品缩略图，
+      // 一眼能看出"这儿刷的是哪把钥匙"。没有 keyId 才退回 key.png。
+      const kid2 = String((m && m.keyId) || '');
+      if (kid2) return `app://data/item-icons/${encodeURIComponent(kid2)}-icon.webp`;
+      return this.iconSet && this.iconSet.has('key') ? 'key.png' : null;
+    }
     if (!this.iconSet) return null;
     const has = (k) => this.iconSet.has(k);
+    // 双走撤离点（main group + alsoGroup）：图标在绘制层画**两颗重叠的单色图**
+    // （Scav 橙 + PMC 绿），这里返回主组单色作为兜底（高亮层/图例等只画一颗的场景）。
+    // 用户 2026-12-10 终局：不用双色合成图，要两颗图标叠着看。
     if (m.group === 'extract_pmc' && has('extract_pmc')) return 'extract_pmc.png';
     if (m.group === 'extract_scav' && has('extract_scav')) return 'extract_scav.png';
     if (m.group === 'extract_shared' && has('extract_shared')) return 'extract_shared.png';
@@ -2180,15 +2978,12 @@ export class MapView {
       return has('spawn_boss') ? 'spawn_boss.png' : null;
     }
     if (m.group === 'lock') return has('key') ? 'key.png' : has('lock') ? 'lock.png' : null;
+    if (m.group === 'doll') return has('doll') ? 'doll.webp' : null;
     if (m.group === 'switch') return has('switch') ? 'switch.png' : null;
     if (m.group === 'hazard') return has('hazard') ? 'hazard.png' : null;
+    if (m.group === 'sniperScav') return has('spawn_sniper_scav') ? 'spawn_sniper_scav.png' : null;
     if (m.group === 'weapon') return has('stationarygun') ? 'stationarygun.png' : null;
     if (m.group === 'btrStop') return has('btr_stop') ? 'btr_stop.png' : has('switch') ? 'switch.png' : null;
-    // 赛季文件：用物品自身图标（data/icons/season_<type>.webp，由 tools/fetch-season.js 下载）
-    if (m.group.startsWith('season:')) {
-      const type = m.seasonType?.type || m.group.slice(7);
-      return `season_${type}.webp`;
-    }
     if (m.group === 'spawn_pmc') {
       return has('spawn_pmc') ? 'spawn_pmc.png' : (has('spawn_bot_pmc') ? 'spawn_bot_pmc.png' : null);
     }
@@ -2204,10 +2999,8 @@ export class MapView {
       if (has('spawn_bot_pmc')) return 'spawn_bot_pmc.png';
       return null;
     }
-    if (m.group === 'loose') {
-      if (m.highValue && has('loose_loot_high')) return 'loose_loot_high.png';
-      return has('loose_loot_favorite') ? 'loose_loot_favorite.png' : null;
-    }
+    if (m.group === 'loose:high') return has('loose_loot_high') ? 'loose_loot_high.png' : null;
+    if (m.group === 'loose') return has('loose_loot_favorite') ? 'loose_loot_favorite.png' : null;
     if (m.group.startsWith('loot:')) {
       let name = m.group.slice(5).toLowerCase().replace(/\s+/g, '-');
       const alias = {
@@ -2240,15 +3033,17 @@ export class MapView {
       case 'spawn_all': return has('spawn_bot_pmc') ? 'spawn_bot_pmc.png' : (has('spawn_pmc') ? 'spawn_pmc.png' : null);
       case 'spawn': return has('spawn_pmc') ? 'spawn_pmc.png' : (has('spawn_scav') ? 'spawn_scav.png' : null);
       case 'lock': return has('key') ? 'key.png' : (has('lock') ? 'lock.png' : null);
+      case 'doll': return has('doll') ? 'doll.webp' : null;
       case 'switch': return has('switch') ? 'switch.png' : null;
       case 'hazard': return has('hazard') ? 'hazard.png' : null;
+      case 'sniperScav': return has('spawn_sniper_scav') ? 'spawn_sniper_scav.png' : null;
       case 'weapon': return has('stationarygun') ? 'stationarygun.png' : null;
       case 'btrStop': return has('btr_stop') ? 'btr_stop.png' : (has('switch') ? 'switch.png' : null);
       case 'loose': return has('loose_loot_favorite') ? 'loose_loot_favorite.png' : null;
+      case 'loose:high': return has('loose_loot_high') ? 'loose_loot_high.png' : null;
       default:
         // 单个 BOSS 的分组没有静态表项，统一用通用 BOSS 图标兜底
         if (String(key).startsWith('boss:')) return has('spawn_boss') ? 'spawn_boss.png' : null;
-        if (key.startsWith('season:')) return `season_${key.slice(7)}.webp`;
         if (key.startsWith('loot:')) return this.#lootIcon(key.slice(5));
         return null; // 地名等没有图标的组
     }
@@ -2273,14 +3068,25 @@ export class MapView {
   }
 
   /** 是否显示名称标签（相对参考缩放判定，随缩放大小时标尺变化） */
+  /** 玩偶刷新点标签：所有点刷同一批玩偶，直接写站点给的名字（不再按种类筛） */
+  #dollLabel(m) {
+    const items = (m && m.doll && m.doll.items) || [];
+    const names = items.map((it) => it && it.name).filter(Boolean);
+    return names.length ? `玩偶: ${names.slice(0, 3).join('、')}${names.length > 3 ? ' 等' : ''}` : (m.shortLabel || m.label);
+  }
+
   #labelVisible(m) {
     if (this.mini) return false;
     if (this.#textOff(m.group)) return false; // 图例里把这一大类的文字关掉了 -> 只留图标
-    if (m.group === 'loose' || isLabelGroup(m.group) || m.group.startsWith('spawn')) return false;
+    // BOSS 刷新范围是面，不写字：一个 BOSS 可能有好几片，每片一行字会压在图上
+    if (isBossAreaGroup(m.group)) return false;
+    // BOSS 的同一个 zone 有多个出生槽，只有第一个写字，其余只画点
+    if (m.labelMuted) return false;
+    if (m.group === 'loose' || m.group === 'loose:high' || isLabelGroup(m.group) || m.group.startsWith('spawn')) return false;
     const always = ['extract_pmc', 'extract_scav', 'extract_shared', 'transit'];
     if (always.includes(m.group) || isBossGroup(m.group)) return true;
-    // 赛季文件刷点与 BTR 站点始终显示中文名（版本活动找东西靠它）
-    if (m.group.startsWith('season:') || m.group === 'btrStop') return true;
+    // BTR 站点始终显示中文名（站点名字本身就是导航信息）
+    if (m.group === 'btrStop') return true;
     // 物资/锁/开关/危险/武器等：放大到参考缩放的 0.6 倍后显示标签，避免密集区域重叠
     const ref = this.refScale || this.view.scale;
     return this.view.scale >= ref * 0.6;
@@ -2298,21 +3104,6 @@ export class MapView {
     return new Set([...set].filter((m) => !this.#textOff(m && m.group)));
   }
 
-  /**
-   * 赛季文件刷点数据（data/season-documents.json）
-   * @param {object} data 全量数据 { season, types, maps }
-   * @param {string} mapId 当前地图 id（tarkov map id）
-   */
-  setSeasonDocuments(data, mapId) {
-    this.seasonTypes = data?.types || null;
-    this.seasonNo = data?.season || null;
-    const entry = data?.maps ? data.maps[mapId] : null;
-    this.seasonDocs = entry?.points?.length ? entry.points : null;
-    this.markerCache = null;
-    this.markerCounts = null;
-    this.#renderOverlay();
-  }
-
   setViewMode({ follow, rotate }) {
     if (follow !== undefined) {
       this.follow = follow;
@@ -2328,7 +3119,8 @@ export class MapView {
 
   /** 当前该用的旋转角：随朝向旋转 -> 把朝向转到屏幕上方；否则固定 0（正北朝上） */
   #targetRotation() {
-    return this.rotate && this.heading ? (this.heading.screenAngleDeg + 90) * Math.PI / 180 : 0;
+    const base = this.rotate && this.heading ? (this.heading.screenAngleDeg + 90) : 0;
+    return (base + (this.manualRotDeg || 0)) * Math.PI / 180;
   }
 
   /** 只按新模式更新旋转角并重画（不动视野中心） */
@@ -2337,6 +3129,40 @@ export class MapView {
     this.#renderTransform();
     this.#renderOverlay();
     this.#emitView();
+  }
+
+  /**
+   * 用户手动旋转地图（2026-12-14 用户要求：标注工具条最右侧加一条）。
+   *
+   * 和 `setRotation`（随角色朝向）是**叠加**关系：开了随朝向旋转时，这个值是额外偏移；
+   * 普通地图它就是唯一的旋转来源。角度按**每张图**记 —— 工厂摆 30° 方便对图，
+   * 换到海关不该还歪着。
+   *
+   * @param {number} deg 0~360；负数、超过 360 的自动归一化
+   * @returns {number} 实际生效的角度
+   */
+  setManualRotation(deg) {
+    const v = clampDeg(deg);
+    if (v == null) return this.manualRotDeg;
+    if (v === this.manualRotDeg) return v;
+    this.manualRotDeg = v;
+    this.#applyRotation();
+    // 只有用户手势能改它（同 #rememberScale 的道理）：程序自己算的旋转一律不落盘
+    try {
+      if (this.rotateStore && this.detail) this.rotateStore.set(this.detail.id, v);
+    } catch { /* 记不住不影响这一次旋转 */ }
+    return v;
+  }
+
+  /** 当前手动角度（度） */
+  getManualRotation() { return this.manualRotDeg; }
+
+  /** 这张图记住的角度；没记录 / 记录坏了按 0° */
+  #savedRotation(id) {
+    try {
+      const v = this.rotateStore && id ? this.rotateStore.get(id) : null;
+      return v == null ? 0 : v;
+    } catch { return 0; }
   }
 
   #centerOnPlayer() {
@@ -2440,13 +3266,13 @@ export class MapView {
       this.#paintOverlayInner();
     } finally {
       this._rect = null;
-      // 慢帧留个证据：用户报"卡"的时候，光看 [lag] 只知道卡了多久，不知道卡在哪一层。
+      // 慢帧留个证据：用户报"卡"的时候，光看 [卡顿] 只知道卡了多久，不知道卡在哪一层。
       // 超过 200ms 才记，且 3 秒内只记一次（拖拽时会连发，别把日志刷爆）。
       if (t0) {
         const cost = performance.now() - t0;
         if (cost > 200 && Date.now() - (this._slowPaintAt || 0) > 3000) {
           this._slowPaintAt = Date.now();
-          this.#diag(`慢帧 ${Math.round(cost)}ms（标记 ${(this.markerCache || []).length} 个，任务 ${(this.questItems || []).length} 个）`);
+          this.#diag(`重绘较慢：${Math.round(cost)}ms（标记 ${(this.markerCache || []).length} 个，任务 ${(this.questItems || []).length} 个）`);
         }
       }
     }
@@ -2513,18 +3339,10 @@ export class MapView {
     const questFrag = document.createDocumentFragment(); // 任务点（压在上面）
     this.markerEls = [];
     // 标记大小（复刻原站逻辑：屏幕尺寸恒定≈24px/文字12px，乘以用户"标记大小"设置，
-    // 并随缩放轻微增长；下限保证整图视图仍可辨识）
-    const ref = this.refScale || this.view.scale;
-    const uiScale = Math.max(0.4, Math.min(3, this.markerScale || 1));
-    // 小地图：图标明显放大（原来固定 12px，在游戏里"跟蚂蚁一样"完全看不清），并跟随"标记大小"设置；
-    // 同时让图标随缩放**线性**变化（与地图缩放同比例：放大图标变大、缩小图标变小），
-    // 不再用主地图那种 0.2 次方的温和跟随——那样缩小时图标还是显得太大。
-    // 图标跟随地图缩放（线性），但最终像素尺寸由 markerMinSize/markerMaxSize 钳制：
-    // 缩小时图标不会小到看不见，放大看细节时图标也不会大到把地图挡完。
-    // 小地图额外放大 2 倍（窗口小、图标要更醒目）。
-    const sf = (this.mini
-      ? Math.max(0.1, this.view.scale / (ref || 1)) * 2
-      : Math.max(0.3, this.view.scale / (ref || 1))) * uiScale;
+    // 并随缩放轻微增长；下限保证整图视图仍可辨识）。
+    // 公式挪进 #markerScaleFactor()：目标物品高亮那颗图标要"和散落物资一样大再乘 1.5"，
+    // 两处各写一遍迟早会漂（见 #iconSizeFor）。
+    const sf = this.#markerScaleFactor();
     const miniLabeled = this.mini ? this.#miniLabelSet(markers) : null;
     for (const m of markers) {
       // "地名"没有图标、标记本身就是那行字：关掉它的文字就没什么可画的了（图例里对它只给
@@ -2563,31 +3381,136 @@ export class MapView {
         poly.setAttribute('transform', `translate(${-s.x} ${-s.y})`);
         el.appendChild(poly);
       }
+      // BOSS 刷新范围（面状）：**按 BOSS 上色**，同色填充 + 虚线描边。
+      //
+      // 第一版统一用淡灰（0.16），用户当天就退回来了：「太淡了，而且 boss 没区分」。
+      // 一图好几个 BOSS 全糊成一样的灰块，等于没画。现在用这个 BOSS 在图例里的颜色，
+      // 面和它的图标/图例是同一个色，一眼能对上；填充抬到 0.28，既能看出是"一片区域"，
+      // 又不至于把底图的水泥地/草地糊死。
+      const isBossArea = Array.isArray(m.polygon) && m.polygon.length >= 3;
+      if (isBossArea) {
+        const pts = m.polygon.map((q) => {
+          const pr = this.proj.project(q.x, q.z);
+          const so = this.#worldToScreen(pr.x, pr.y);
+          return `${so.x},${so.y}`;
+        }).join(' ');
+        // 统一浅色（用户 2026-12-08：「不以颜色为区分」），只靠粗虚线框标出"这一片"
+        const areaColor = BOSS_AREA_STROKE;
+        // 层数一致 → 描边不透明；不在这一层 → 整体压暗
+        const sameFloor = !m.offFloor;
+        const poly = document.createElementNS(ns(), 'polygon');
+        poly.setAttribute('points', pts);
+        poly.setAttribute('fill', BOSS_AREA_FILL);
+        poly.setAttribute('fill-opacity', sameFloor ? '1' : BOSS_AREA_FILL_OFF_FLOOR_OPACITY);
+        poly.setAttribute('stroke', areaColor);
+        poly.setAttribute('stroke-opacity', sameFloor ? '1' : BOSS_AREA_OFF_FLOOR_OPACITY);
+        // 屏幕像素宽度（**不除 scale**）：参考图里那个框不管缩放多少都是这么粗。
+        // 虚线节拍也跟着屏幕像素走，否则放大后线粗了、间隔没变，看着像实线。
+        poly.setAttribute('stroke-width', String(this.mini ? BOSS_AREA_STROKE_PX * 0.6 : BOSS_AREA_STROKE_PX));
+        poly.setAttribute('stroke-dasharray', this.mini ? '16 10' : BOSS_AREA_DASH);
+        poly.setAttribute('stroke-linejoin', 'round');
+        poly.setAttribute('transform', `translate(${-s.x} ${-s.y})`);
+        poly.setAttribute('class', 'boss-area');
+        el.appendChild(poly);
+        // 面中心放这只 BOSS 的图标（参考图就是这样：框里一个 BOSS 头）。
+        // 颜色已经不区分了，图标才是"这一片归谁"的主要线索；没有图标素材时退回写名字。
+        const areaIcon = this.#bossAreaIcon(m);
+        if (!this.mini && areaIcon) {
+          const iconPx = Math.max(18, Math.min(this.markerMaxSize, 30 * sf));
+          const img = document.createElementNS(ns(), 'image');
+          img.setAttribute('href', 'app://data/icons/' + areaIcon);
+          img.setAttribute('x', String(-iconPx / 2));
+          img.setAttribute('y', String(-iconPx / 2));
+          img.setAttribute('width', String(iconPx));
+          img.setAttribute('height', String(iconPx));
+          img.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+          img.setAttribute('opacity', sameFloor ? '1' : '0.45');
+          img.setAttribute('class', 'boss-area-icon');
+          el.appendChild(img);
+        } else if (!this.mini && m.shortLabel && !this.#textOff(m.group)) {
+          const fsArea = Math.max(10, Math.min(20, 12 * sf));
+          const t = document.createElementNS(ns(), 'text');
+          t.setAttribute('x', '0');
+          t.setAttribute('y', '0');
+          t.setAttribute('text-anchor', 'middle');
+          t.setAttribute('dominant-baseline', 'middle');
+          t.setAttribute('font-size', String(fsArea));
+          t.setAttribute('font-weight', '600');
+          t.setAttribute('font-family', '"Microsoft YaHei", "Segoe UI", sans-serif');
+          t.setAttribute('fill', areaColor);
+          t.setAttribute('stroke', 'rgba(11, 14, 19, 0.85)');
+          t.setAttribute('stroke-width', String(Math.max(2, fsArea * 0.22)));
+          t.setAttribute('stroke-linejoin', 'round');
+          t.setAttribute('paint-order', 'stroke');
+          t.setAttribute('opacity', sameFloor ? '0.95' : '0.35');
+          t.setAttribute('class', 'boss-area-label');
+          t.textContent = m.shortLabel;
+          el.appendChild(t);
+        }
+      }
       // 图标 + 标签（复刻原站：图标 24px 级 / 文字 12px 级，随"标记大小"设置与缩放微调）
       const icon = this.#iconFor(m);
-      const baseSize = isBossGroup(m.group) ? 30 : (m.group.startsWith('loot:') ? 22 : 26);
-      // 图标像素级钳制：跟随缩放，但限制在 [markerMinSize, markerMaxSize] 区间，
-      // 避免缩小看不见、放大挡完地图。
-      const rawSize = baseSize * (this.mini ? 1.12 : 1) * sf;
-      // 这一类自己的倍率（图例里那颗「Nx」按钮），和全局"标记大小"是乘法关系
-      const gScale = this.markerGroupScale(m.group);
-      const iconSize = Math.max(this.markerMinSize, Math.min(this.markerMaxSize, rawSize)) * gScale;
+      // 尺寸公式见 #iconSizeFor（目标物品高亮复用同一份，再乘 WANTED_ICON_SCALE）
+      const iconSize = this.#iconSizeFor(m, sf);
       // 所有标记一律只画图标本体——不加任何底盘/圆形背景（主窗口与雷达一致）
       const label = this.mini
         ? (miniLabeled && miniLabeled.has(m) ? shortText(m.shortLabel || m.label, 8) : null)
-        : (this.#labelVisible(m) ? (m.shortLabel || m.label) : null);
+        : (this.#labelVisible(m) ? (m.group === 'doll' ? this.#dollLabel(m) : (m.shortLabel || m.label)) : null);
       // 文字标签也做像素钳制，随图标一起缩放但不失控
       const rawFs = (this.mini ? 10 : 12) * sf * (this.markerLabelScale || 1);
       const fs = Math.max(this.markerMinSize * 0.55, Math.min(this.markerMaxSize * 0.6, rawFs));
-      if (icon) {
-        const img = document.createElementNS(ns(), 'image');
-        img.setAttribute('href', 'app://data/icons/' + icon);
-        img.setAttribute('x', String(-iconSize / 2));
-        img.setAttribute('y', String(-iconSize / 2));
-        img.setAttribute('width', String(iconSize));
-        img.setAttribute('height', String(iconSize));
-        img.setAttribute('preserveAspectRatio', 'xMidYMid meet');
-        el.appendChild(img);
+      if (isBossArea) {
+        // 面在上面已经画完：不再叠图标，也不在重心写文字（见上面的注释）
+      } else if (icon) {
+        // 双走撤离点（PMC 和 Scav 都能走，如工厂 3号门）：画**两颗重叠的单色图标**
+        // —— Scav 橙在左、PMC 绿在右，各缩到 0.72 倍并左右错开。用户 2026-12-10 终局：
+        // 试过双色合成图和"只换主组颜色"，两边都不满意，两颗叠着最直观。
+        //
+        // **雷达（小地图）也要画两颗**（用户 2026-12-11：「小地图上，共享撤离点的图标还是单个」）。
+        // 之前这里写了 `!this.mini` 直接退回单色，理由是"雷达太小叠两颗糊成一团" ——
+        // 但糊的根因不是两颗本身，而是雷达图标被 markerMinSize(9px) 钳住后，
+        // 每颗只剩 6.5px、错开 2.3px，看上去就是一团脏像素。
+        // 所以雷达上给双走点单独兜一个下限（13px），两颗各 9.4px、错开 3.4px，能看清是"双色一对"。
+        const dualExtract = m.alsoGroup
+          && (m.group === 'extract_scav' || m.group === 'extract_pmc');
+        if (dualExtract && this.iconSet && this.iconSet.has('extract_scav') && this.iconSet.has('extract_pmc')) {
+          const geom = dualExtractGeom(iconSize, this.mini);
+          const half = geom.half;
+          const dx = geom.dx;
+          const left = document.createElementNS(ns(), 'image');
+          left.setAttribute('href', this.#iconSrc('extract_scav.png'));
+          left.setAttribute('x', String(-half / 2 - dx));
+          left.setAttribute('y', String(-half / 2));
+          left.setAttribute('width', String(half));
+          left.setAttribute('height', String(half));
+          left.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+          const right = document.createElementNS(ns(), 'image');
+          right.setAttribute('href', this.#iconSrc('extract_pmc.png'));
+          right.setAttribute('x', String(-half / 2 + dx));
+          right.setAttribute('y', String(-half / 2));
+          right.setAttribute('width', String(half));
+          right.setAttribute('height', String(half));
+          right.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+          el.appendChild(left);
+          el.appendChild(right);
+        } else {
+          const img = document.createElementNS(ns(), 'image');
+          img.setAttribute('href', this.#iconSrc(icon));
+          img.setAttribute('x', String(-iconSize / 2));
+          img.setAttribute('y', String(-iconSize / 2));
+          img.setAttribute('width', String(iconSize));
+          img.setAttribute('height', String(iconSize));
+          img.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+          // 钥匙刷新点用的是 data/item-icons 里的物品缩略图，个别钥匙没图会裂开 ——
+          // 退回 data/icons/key.png，别在地图上留一个空白（用户 2026-12-09）。
+          if (m.group === 'keyspawn') {
+            img.addEventListener('error', () => {
+              if (img.getAttribute('href') === 'app://data/icons/key.png') return;
+              img.setAttribute('href', 'app://data/icons/key.png');
+            });
+          }
+          el.appendChild(img);
+        }
         if (label) el.appendChild(labelPill(label, iconSize, fs));
         // 最近撤离点高亮圈
         if (this.nearestExfil && m === this.nearestExfil) {
@@ -2603,7 +3526,8 @@ export class MapView {
         // 地名（户外 / 室内）：白色内色 + 深色外框（paint-order: stroke = 先描边再填充，
         // 描边不会侵蚀字形，笔画交界处平滑），大小随缩放与"地名文字大小"设置
         const text = document.createElementNS(ns(), 'text');
-        const fsLabel = mapLabelFontSize(sf, this.labelScale, this.mini, { min: this.markerMinSize, max: this.markerMaxSize }) * gScale;
+        const fsLabel = mapLabelFontSize(sf, this.labelScale, this.mini, { min: this.markerMinSize, max: this.markerMaxSize })
+          * this.markerGroupScale(m.group);
         const style = mapLabelStyle(fsLabel);
         text.setAttribute('x', '0');
         text.setAttribute('y', '-2');
@@ -2631,7 +3555,7 @@ export class MapView {
       }
       // 不在当前楼层：整块淡下去 + 一圈虚线（"这儿有个箱子，但不在你这一层"）。
       // 地名不加圈：它是文字，套个虚线圈看着像被框住的重点。
-      if (m.offFloor) {
+      if (m.offFloor && !isBossAreaGroup(m.group)) {
         el.setAttribute('opacity', '0.42');
         if (!isLabelGroup(m.group)) {
           const ring = document.createElementNS(ns(), 'circle');
@@ -2653,6 +3577,7 @@ export class MapView {
       el.setAttribute('data-legend', legendGroupIdOf(m.group) || '');
       el.classList.add('map-marker');
       el.addEventListener('click', (e) => {
+        if (this.measureMode) { this.#mapClick(e.clientX, e.clientY); return; } // 尺子模式：图标也用来取点
         e.stopPropagation();
         this.onMarkerClick && this.onMarkerClick(m);
       });
@@ -2666,11 +3591,13 @@ export class MapView {
     old.forEach((o) => o.remove());
     this.markerLayer.appendChild(frag);
     this.questMarkLayer.appendChild(questFrag);
-    this.#renderKeyLink();
+    // 目标物品高亮叠在标记之上（画在标记之后），否则光圈/图标会被标记盖住
+    this.#renderWantedMarks();
     this.#renderSwitchLink();
     this.#renderStoryPin();
     this.#renderMeasure();
     this.#renderRightPin();
+    this.#renderPeerPins();
   }
 
   /**
@@ -2787,6 +3714,17 @@ export class MapView {
     return this.rightPin;
   }
 
+  /**
+   * 队友的标点（房间 v2）：{ peerId: {map,x,z} }，调用方按当前地图过滤好。
+   * 样式和"自己的右键标点"一致（虚线引导 + 实心点），但颜色走 peerColor(id)，
+   * 这样手机上一眼能看出是哪个队友标的 —— 和队友箭头/轨迹同一套配色。
+   */
+  setPeerPins(pins, peers) {
+    this.peerPins = pins && typeof pins === 'object' ? pins : {};
+    this.peerPinPeers = Array.isArray(peers) ? peers : [];
+    this.#renderOverlay();
+  }
+
   /** 长按右键：追加一个点；离上一个点太近就不重复加（避免按住不放刷出一堆重合点） */
   addRightPin(pin) {
     const x = Number(pin && pin.x);
@@ -2843,6 +3781,126 @@ export class MapView {
   clearRightPin() { return this.setRightPin(null); }
 
   /** 右键路径永远画在最上层（压过剧情图钉、尺子、任务区域） */
+  /** 队友的标点层：和队友箭头同色，带"人 → 点"虚线（手机长按走同一条协议） */
+  #renderPeerPins() {
+    if (!this.overlaySvg) return;
+    if (!this.peerPinLayer) {
+      this.peerPinLayer = document.createElementNS(ns(), 'g');
+      this.peerPinLayer.setAttribute('class', 'peer-pin-layer');
+    }
+    this.overlaySvg.appendChild(this.peerPinLayer);
+    this.peerPinLayer.replaceChildren();
+    if (!this.proj) return;
+    const frag = document.createDocumentFragment();
+    for (const [id, pin] of Object.entries(this.peerPins || {})) {
+      if (!pin || pin.clear || !Number.isFinite(pin.x) || !Number.isFinite(pin.z)) continue;
+      const q = this.proj.project(pin.x, pin.z);
+      const s = this.#worldToScreen(q.x, q.y);
+      const color = peerColor(id);
+      const peer = (this.peerPinPeers || []).find((p) => p && p.id === id);
+      // 电脑右键标点带 path（连续多点）：先画折线，再给每个点画准星
+      const path = Array.isArray(pin.path) ? pin.path : null;
+      if (path && path.length > 1) {
+        const d = path.map((p) => {
+          const pq = this.proj.project(p.x, p.z);
+          const ps = this.#worldToScreen(pq.x, pq.y);
+          return ps;
+        });
+        const poly = document.createElementNS(ns(), 'polyline');
+        poly.setAttribute('points', d.map((pt) => `${pt.x},${pt.y}`).join(' '));
+        poly.setAttribute('fill', 'none');
+        poly.setAttribute('stroke', color);
+        poly.setAttribute('stroke-width', '1.8');
+        poly.setAttribute('stroke-dasharray', '7 5');
+        poly.setAttribute('stroke-linecap', 'round');
+        poly.setAttribute('opacity', '0.8');
+        poly.setAttribute('pointer-events', 'none');
+        frag.appendChild(poly);
+        for (const pt of d) {
+          const gg = document.createElementNS(ns(), 'g');
+          gg.setAttribute('transform', `translate(${pt.x} ${pt.y})`);
+          const halo = document.createElementNS(ns(), 'circle');
+          halo.setAttribute('r', '14'); halo.setAttribute('fill', color);
+          halo.setAttribute('fill-opacity', '0.14'); halo.setAttribute('stroke', color);
+          halo.setAttribute('stroke-width', '1.5'); gg.appendChild(halo);
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const tick = document.createElementNS(ns(), 'line');
+            tick.setAttribute('x1', String(dx * 8)); tick.setAttribute('y1', String(dy * 8));
+            tick.setAttribute('x2', String(dx * 13)); tick.setAttribute('y2', String(dy * 13));
+            tick.setAttribute('stroke', color); tick.setAttribute('stroke-width', '1.8');
+            tick.setAttribute('stroke-linecap', 'round'); gg.appendChild(tick);
+          }
+          const dot = document.createElementNS(ns(), 'circle');
+          dot.setAttribute('r', '3'); dot.setAttribute('fill', color);
+          dot.setAttribute('stroke', '#0b0e13'); dot.setAttribute('stroke-width', '1.2');
+          gg.appendChild(dot); gg.setAttribute('pointer-events', 'none');
+          frag.appendChild(gg);
+        }
+      }
+      if (peer && peer.pos) {
+        const pq = this.proj.project(peer.pos.x, peer.pos.z);
+        const ps = this.#worldToScreen(pq.x, pq.y);
+        const line = document.createElementNS(ns(), 'line');
+        line.setAttribute('x1', String(ps.x)); line.setAttribute('y1', String(ps.y));
+        line.setAttribute('x2', String(s.x)); line.setAttribute('y2', String(s.y));
+        line.setAttribute('stroke', color);
+        line.setAttribute('stroke-width', '1.6');
+        line.setAttribute('stroke-dasharray', '7 5');
+        line.setAttribute('stroke-linecap', 'round');
+        line.setAttribute('opacity', '0.75');
+        line.setAttribute('pointer-events', 'none');
+        frag.appendChild(line);
+      }
+      // 单点（非路径）才在这画准星；路径的准星已在上面 path 循环里画过了
+      if (!path || path.length <= 1) {
+      // 和电脑右键标点同款：光晕圈 + 十字准星 + 中心点（用户 2026-12-15：
+      // 队友标的点要和右键标点一个样式，别再画普通小圆点）
+      const g = document.createElementNS(ns(), 'g');
+      g.setAttribute('transform', `translate(${s.x} ${s.y})`);
+      const halo = document.createElementNS(ns(), 'circle');
+      halo.setAttribute('r', '14');
+      halo.setAttribute('fill', color);
+      halo.setAttribute('fill-opacity', '0.14');
+      halo.setAttribute('stroke', color);
+      halo.setAttribute('stroke-width', '1.5');
+      g.appendChild(halo);
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const tick = document.createElementNS(ns(), 'line');
+        tick.setAttribute('x1', String(dx * 8)); tick.setAttribute('y1', String(dy * 8));
+        tick.setAttribute('x2', String(dx * 13)); tick.setAttribute('y2', String(dy * 13));
+        tick.setAttribute('stroke', color);
+        tick.setAttribute('stroke-width', '1.8');
+        tick.setAttribute('stroke-linecap', 'round');
+        g.appendChild(tick);
+      }
+      const dot = document.createElementNS(ns(), 'circle');
+      dot.setAttribute('r', '3');
+      dot.setAttribute('fill', color);
+      dot.setAttribute('stroke', '#0b0e13');
+      dot.setAttribute('stroke-width', '1.2');
+      g.appendChild(dot);
+      g.setAttribute('pointer-events', 'none');
+      frag.appendChild(g);
+      } // end !path
+      const label = document.createElementNS(ns(), 'text');
+      label.textContent = pin.from === 'phone' ? '手机' : '电脑';
+      const labelPt = (path && path.length > 1)
+        ? this.#worldToScreen(this.proj.project(path[path.length - 1].x, path[path.length - 1].z).x, this.proj.project(path[path.length - 1].x, path[path.length - 1].z).y)
+        : s;
+      label.setAttribute('x', String(labelPt.x));
+      label.setAttribute('y', String(labelPt.y - 12));
+      label.setAttribute('text-anchor', 'middle');
+      label.setAttribute('font-size', '11');
+      label.setAttribute('fill', color);
+      label.setAttribute('stroke', 'rgba(0,0,0,0.8)');
+      label.setAttribute('stroke-width', '3');
+      label.setAttribute('paint-order', 'stroke');
+      label.setAttribute('pointer-events', 'none');
+      frag.appendChild(label);
+    }
+    this.peerPinLayer.appendChild(frag);
+  }
+
   #renderRightPin() {
     if (!this.overlaySvg) return;
     if (!this.rightPinLayer) {
@@ -2994,75 +4052,6 @@ export class MapView {
   }
 
   /**
-   * 钥匙连线：把「这扇门」和「本图的刷新点」连起来。
-   *
-   * 用户原话（2026-11-11）："如果是同图内钥匙，点开钥匙的信息面板后，可以画一条线连接钥匙
-   * 与刷新地点"。所以只在**同一张图**有刷新点时才画 —— 跨图的点连过去只会是一条穿出地图的线。
-   * @param {{from:{x:number,z:number}, to:Array<{x:number,z:number}>}|null} link
-   */
-  setKeyLink(link) {
-    const ok = link && link.from && Array.isArray(link.to) && link.to.length
-      && Number.isFinite(link.from.x) && Number.isFinite(link.from.z);
-    this.keyLink = ok ? link : null;
-    this.#renderOverlay();
-  }
-
-  clearKeyLink() { this.setKeyLink(null); }
-
-  /** 钥匙连线画在标记之上、图钉之下（虚线不抢眼，但要看得到） */
-  #renderKeyLink() {
-    if (!this.overlaySvg) return;
-    if (!this.keyLinkLayer) {
-      this.keyLinkLayer = document.createElementNS(ns(), 'g');
-      this.keyLinkLayer.setAttribute('class', 'key-link-layer');
-    }
-    this.overlaySvg.appendChild(this.keyLinkLayer);
-    const link = this.keyLink;
-    // 换了一把钥匙（或者关掉了）才重建节点；同一把钥匙在拖动/缩放时只改坐标，
-    // 免得每帧重造十几个 SVG 节点（连线图那次卡顿就是这么来的）
-    if (this.keyLinkRef !== link) {
-      this.keyLinkRef = link;
-      this.keyLinkLayer.innerHTML = '';
-      this.keyLinkParts = null;
-      if (link && this.proj) {
-        const door = document.createElementNS(ns(), 'circle');
-        door.setAttribute('r', '5');
-        door.setAttribute('class', 'key-link-door');
-        this.keyLinkLayer.appendChild(door);
-        const parts = [];
-        for (const to of link.to) {
-          if (!to || !Number.isFinite(to.x) || !Number.isFinite(to.z)) continue;
-          const line = document.createElementNS(ns(), 'line');
-          line.setAttribute('class', 'key-link');
-          const dot = document.createElementNS(ns(), 'circle');
-          dot.setAttribute('r', '4');
-          dot.setAttribute('class', 'key-link-dot');
-          this.keyLinkLayer.appendChild(line);
-          this.keyLinkLayer.appendChild(dot);
-          parts.push({ line, dot, to });
-        }
-        this.keyLinkParts = { door, from: link.from, items: parts };
-      }
-    }
-    const parts = this.keyLinkParts;
-    if (!parts) return;
-    const p0 = this.proj.project(parts.from.x, parts.from.z);
-    const s0 = this.#worldToScreen(p0.x, p0.y);
-    parts.door.setAttribute('cx', String(s0.x));
-    parts.door.setAttribute('cy', String(s0.y));
-    for (const it of parts.items) {
-      const p = this.proj.project(it.to.x, it.to.z);
-      const s = this.#worldToScreen(p.x, p.y);
-      it.line.setAttribute('x1', String(s0.x));
-      it.line.setAttribute('y1', String(s0.y));
-      it.line.setAttribute('x2', String(s.x));
-      it.line.setAttribute('y2', String(s.y));
-      it.dot.setAttribute('cx', String(s.x));
-      it.dot.setAttribute('cy', String(s.y));
-    }
-  }
-
-  /**
    * 撤离点 ↔ 闸 的连线（用户 2026-11-16："点击需要拉闸的撤离点图标时……将撤离点和闸之间
    * 加一个连线，黄色的虚线就行"）。
    *
@@ -3095,8 +4084,7 @@ export class MapView {
     }
     this.overlaySvg.appendChild(this.switchLinkLayer);
     const link = this.switchLink;
-    // 换了目标才重建节点；拖动/缩放时只改坐标（跟 #renderKeyLink 同一个理由：
-    // 每帧重造节点在街区那种图上会掉帧）
+    // 换了目标才重建节点；拖动/缩放时只改坐标（每帧重造节点在街区那种图上会掉帧）
     if (this.switchLinkRef !== link) {
       this.switchLinkRef = link;
       this.switchLinkLayer.innerHTML = '';
@@ -3168,9 +4156,13 @@ export class MapView {
       txt.setAttribute('text-anchor', 'middle');
       const fsM = Math.max(9, Math.min(14, 11 * (this.markerScale || 1)));
       txt.setAttribute('font-size', String(fsM));
-      txt.setAttribute('fill', '#fbbf24');
+      // 长度数字：白字 + 黑描边（用户 2026-12-08）。paint-order 让描边画在字后面，
+      // 不然细描边会从中间把白字挖黑，反而不清楚。
+      txt.setAttribute('fill', '#ffffff');
       txt.setAttribute('stroke', '#0b0e13');
-      txt.setAttribute('stroke-width', '0.8');
+      txt.setAttribute('stroke-width', '3');
+      txt.setAttribute('paint-order', 'stroke');
+      txt.setAttribute('stroke-linejoin', 'round');
       txt.textContent = `${d.toFixed(0)} 米`;
       grp.appendChild(txt);
     }
@@ -3211,6 +4203,34 @@ export class MapView {
   }
 
   /**
+   * 玩偶刷新点那一颗标记该用多大倍率。
+   * 2026-12-10 合并成「物资」里的一行后，只有 `doll` 一个键：直接读它。
+   * 老存档里按种类存的 `doll:<物品id>` 倍率没人读了，不做迁移（数据源都换了）。
+   */
+  #dollScale(_m) {
+    return this.markerGroupScale('doll');
+  }
+
+  /**
+   * 散落物资那一颗标记该用多大倍率（用户 2026-12-09：高价值/普通两类改成
+   * "一类物品一行"之后，图例行的键是 `loose:<类型名>`，而标记挂在 group `loose`）。
+   * 和娃娃刷点同一套规则：取这个点涉及的类型里**第一个被调过**的倍率，
+   * 一个点刷好几类时调哪一类都有反应（0.5x 也算）；都没调过就是 1。
+   */
+  #looseScale(m) {
+    const cats = (m && m.loose && m.loose.cats) || [];
+    // 老配置里可能还有整组 'loose' 的倍率（以前图例只有一行"散落物资"）——优先用它。
+    const base = this.markerGroupScale('loose');
+    if (base !== 1) return base;
+    // 同上：0.5x 也要能生效，所以不能取"最大"。
+    for (const c of cats) {
+      const s = this.markerGroupScale('loose:' + c);
+      if (s !== 1) return s;
+    }
+    return 1;
+  }
+
+  /**
    * 某一类标记里**当前画得出来**的那些（图例的「→」轮流定位用）。
    * 按距玩家由近到远排：第一次点就是最近的那个，局内最实用；没有玩家位置时保持数据顺序。
    */
@@ -3218,6 +4238,19 @@ export class MapView {
     if (!this.markerCache) this.markerCache = this.#buildMarkers();
     let list = (this.markerCache || []).filter((m) => m && m.group === groupKey
       && Number.isFinite(m.x) && Number.isFinite(m.z));
+    // 按距玩家由近到远排：第一次点就是最近的那个，局内最实用；没有玩家位置时保持数据顺序
+    const me = this.player;
+    const byDist = (arr) => (me
+      ? arr.slice().sort((a, b) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(b.x - me.x, b.z - me.z))
+      : arr);
+    // 图例里「散落物资」按物品类型分行（loose:<类型>），图上画的是共享的一颗标记
+    // （group loose）—— 定位按钮要按内容反查，否则点了「→」一个标记都找不到。
+    // 玩偶刷新点 2026-12-10 并进「物资」后只有 `doll` 一行，group 同名，走上面的默认筛选即可。
+    if (String(groupKey).startsWith('loose:')) {
+      const cat = String(groupKey).slice(6);
+      list = (this.markerCache || []).filter((m) => m && m.group === 'loose'
+        && ((m.loose && m.loose.cats) || []).includes(cat) && Number.isFinite(m.x) && Number.isFinite(m.z));
+    }
     // 任务区域 / 刷新点**不在 markerCache 里**（它们单独在 questLayer 里画），
     // 从 questItems 里取；顺带带上 item/zone，点「→」时能弹任务详情卡。
     if (groupKey === 'quest:zone' || groupKey === 'quest:spot') {
@@ -3232,9 +4265,27 @@ export class MapView {
       }
       list = out;
     }
-    const me = this.player;
-    if (!me) return list;
-    return list.slice().sort((a, b) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(b.x - me.x, b.z - me.z));
+    // 击杀区同理：用的是每个任务的 killZones / killSpots（不管当前画没画，定位按钮都能用）
+    if (groupKey === 'quest:kill') {
+      const out = [];
+      for (const it of this.questItems || []) {
+        if (!this.#questVisible(it)) continue;
+        for (const z of it.killZones || []) {
+          if (!z || !Number.isFinite(z.x) || !Number.isFinite(z.z)) continue;
+          out.push({ x: z.x, z: z.z, group: groupKey, questItem: it, questZone: z });
+        }
+        for (const s of it.killSpots || []) {
+          if (!s || !Number.isFinite(s.x) || !Number.isFinite(s.z)) continue;
+          out.push({ x: s.x, z: s.z, group: groupKey, questItem: it, questSpot: s });
+        }
+      }
+      list = out;
+    }
+    // 目标物品：整栏定位（含未勾选的那几件之外的并集）
+    if (groupKey === 'wanted') list = this.wantedMarkers();
+    // 单独一件目标物品的定位（wanted:<id>）
+    else if (String(groupKey).startsWith('wanted:')) list = this.wantedMarkers(String(groupKey).slice(7));
+    return byDist(list);
   }
 
   setMarkerSizeLimits(min, max) {
@@ -3305,16 +4356,55 @@ export class MapView {
     }
     let picks = [];
     const floorTarget = this.offFloorStyle === 'all' ? null : this.#resolveFloorLayer();
+    // 目标物品（用户 2026-12-09）：「我希望这个图标应该与『珠宝』『医疗用品』等等逻辑一样，
+    // 点了之后，只是把包含鹦鹉雕像的图标显示而已，外加一个虚线圈」。
+    // 所以勾了目标物品之后，散落点/玩偶点**只留命中它的那些** —— 别的分类整类让位，
+    // 不再出现"89 个黄点里 32 个带圈、分不出谁是谁"。命中集合先算一次，别在循环里逐点算。
+    const wantItems = this.wantedItemsOn();
+    let wantedHits = null;
+    if (wantItems.length) {
+      wantedHits = new Set();
+      for (const w of wantItems) {
+        for (const m of this.wantedMarkers(w.id)) wantedHits.add(m);
+      }
+    }
     for (const m of this.markerCache) {
+      // **勾了目标物品：散落点/玩偶点一律交给高亮层画**（命中的画「图标 + 虚线圈」，
+      // 没命中的完全不画）。用户 2026-12-09：「我希望这个图标应该与『珠宝』『医疗用品』
+      // 等等逻辑一样，点了之后，只是把包含鹦鹉雕像的图标显示而已，外加一个虚线圈」。
+      // 交给高亮层的好处：不会出现"普通标记画一颗图标、高亮层再叠一颗"的重影，
+      // 而且高亮层本来就不看图例开关（散落物资整类关掉时照样能看见在找的东西）。
+      if (wantedHits && (m.group === 'loose' || m.group === 'doll')) continue;
       // 用 #off 而不是直接读 markerToggles：室内地名在"老存档没这个键"时要跟着「地名」走
-      if (this.#off(m.group)) continue;
+      // 散落物资的键是 `loose:<类型名>`，不能只看 `loose`（见 looseMarkerVisible）
+      // 撤离点里「双方各自都能走」的点没有自己的图例行：一条标记挂 Scav 组、
+      // 同时归 PMC 组管（alsoGroup）。任一行还开着就画，两行都关才消失 ——
+      // 否则"关掉 Scav"会把这扇 PMC 也能走的门一起关掉（2026-12-10 定稿）。
+      // 玩偶刷新点 2026-12-10 并进「物资」，只认一个 `doll` 开关
+      if (m.group !== 'loose' && this.#hiddenByToggle(m)) continue;
+      // 散落物资（用户 2026-12-09：实验室里把散落物资图例全关掉，图标还在）——
+      // 一行一种物品类型（`loose:<类型名>`），一个点可能刷好几类，规则同娃娃刷点。
+      if (m.group === 'loose') {
+        if (!looseMarkerVisible((m.loose && m.loose.cats) || [], (k) => this.#off(k))) continue;
+      }
       // 楼层：先判定"在不在当前层"，再决定藏起来还是虚线淡显（cache 里的对象是复用的，先清标记）
       // 只有撤离点/转移点/BTR 豁免（见 FLOOR_ALWAYS_GROUPS 的注释）；
       // **Boss 跟着楼层走**：不在当前层就淡显（offFloorStyle='ghost'）或隐藏（'hide'）。
       m.offFloor = false;
-      if (floorTarget && !FLOOR_ALWAYS_GROUPS.has(m.group) && this.#markerFloorLayer(m) !== floorTarget) {
-        if (this.offFloorStyle !== 'ghost') continue;
-        m.offFloor = true;
+      // BOSS 刷新范围**任何设置下都要判层**，包括默认的「显示全部标记」。
+      // 面状框有 10px 粗描边，一整片画错层比一个图标刺眼得多 —— 储备站格鲁哈那片
+      // 地堡（floor_key=-1）以前在地面层上跟地面那 6 片一样实，看着就是"地下刷新点
+      // 跑到地面了"（用户 2026-12-08）。层不一致只淡显，不整片藏掉：
+      // 「层数一致时描边不透明」是用户定的口径，反过来就是"淡"。
+      if (isBossAreaGroup(m.group) || m.group === 'keyspawn') {
+        // 钥匙刷新点也带 eftarkov 的层号（floor_key）：不在当前层就淡显，别让人在
+        // 地面层上照着"三层刷点"的图标满地图找（用户 2026-12-09）。
+        if (!this.#areaOnFloor(m)) m.offFloor = true;
+      } else if (floorTarget && !FLOOR_ALWAYS_GROUPS.has(m.group)) {
+        if (this.#markerOffFloor(m, floorTarget)) {
+          if (this.offFloorStyle !== 'ghost') continue;
+          m.offFloor = true;
+        }
       }
       if (cullR > 0) {
         const p = this.proj.project(m.x, m.z);
@@ -3362,9 +4452,146 @@ export class MapView {
    * 这个标记在哪一层（没命中任何层 = 基础层/地面）。
    * 和 tooltip 里写的楼层是同一套判定，否则会出现"写着二层、却被当成不在本层"。
    */
+  /**
+   * BOSS 面状范围"在不在当前楼层"。
+   *
+   * eftarkov 的 area 只给 `floor_key`（'-1' / '1' / '2' / '3'），我们的底图层叫
+   * '2nd Floor' / '一层' / 'Ground_Level' —— 名字对不上，但**序号**能对上
+   * （见 floorNoOf）。用户 2026-12-08：「killa 是一个二层一个三层啊」，
+   * 立交桥那两片必须能分别跟着楼层亮/暗。
+   *
+   * 认不出当前楼层序号时一律当作"在同一层"—— 宁可亮着，也不能因为名字不认识
+   * 就把整片范围藏掉。
+   */
+  /**
+   * 当前**实际显示**的楼层 key。
+   *
+   * 不能直接用 `#resolveFloorLayer()`：瓦片图（破冰船）的 `layers[].svgLayer` 是空的，
+   * 自动切层按玩家高度命中后返回的是 undefined，而 `#applyRasterFloor` 那时会
+   * 落到 `tiles.layers[0]`。判楼层要和**真正画出来的那一层**一致，
+   * 否则面状范围会在"看不见的层"上判成同层/异层。
+   */
+  #currentFloorKey() {
+    const t = this.#resolveFloorLayer();
+    if (t) return t;
+    if (this.tiles && Array.isArray(this.tiles.layers) && this.tiles.layers.length) {
+      return this.tiles.layers[0].key || null;
+    }
+    return this.baseLayer || null;
+  }
+
+  #areaOnFloor(m) {
+    const target = this.#currentFloorKey();
+    if (!target) return true;
+    // 没有层号（钥匙刷新点里 floor_key 是英文层名的图）：认不出就按"同层"处理
+    if (!m || m.floor == null || m.floor === '') return true;
+    // 有显式映射（破冰船那种两套编号对不上的图）就**按层名精确比**：
+    // 'Storage/Security' === 'Storage/Security'，不用再猜序号。
+    // 一个 floor_key 可能对多个层名（地下2层 = 轮机舱上层 + 燃油泵上/下），命中任一即同层。
+    const explicit = areaLayerNames(m);
+    if (explicit.length) {
+      const hit = (this.floors || []).find((f) => f && (f.key === target || f.name === target));
+      const curName = String((hit && (hit.key || hit.name)) || target);
+      const curName2 = String((hit && hit.name) || '');
+      return explicit.some((n) => n === curName || n === curName2 || n === target);
+    }
+    const want = Number(m && m.floor);
+    if (!Number.isFinite(want)) return true;
+    const hit = (this.floors || []).find((f) => f && (f.key === target || f.name === target));
+    const cur = floorNoOf(hit ? (hit.name || hit.key) : target);
+    if (cur == null) return true;
+    return cur === want;
+  }
+
+  /**
+   * 点 BOSS 刷新范围时该切到哪一层（用户 2026-12-08：「点击boss区域，应该自动跳转到对应层数」）。
+   *
+   * 优先用 `m.layer`（显式映射，破冰船靠它），否则把 floor_key 当层号，在楼层清单里
+   * 找序号相同的那一层。找不到返回 null —— **宁可不跳，也不跳到错的层**。
+   * @returns {string|null} 楼层 key（view.setFloor 用的那个）
+   */
+  floorKeyForArea(m) {
+    if (!isBossAreaGroup(m && m.group)) return null;
+    const floors = this.floors || [];
+    const explicit = areaLayerNames(m);
+    if (explicit.length) {
+      // 多个层名时取楼层清单里**第一个**能对上的（清单已按物理层序排过，第一个就是最上面的）
+      for (const name of explicit) {
+        const hit = floors.find((f) => f && (f.key === name || f.name === name));
+        if (hit) return hit.key;
+      }
+      return null;
+    }
+    const want = Number(m && m.floor);
+    if (!Number.isFinite(want)) return null;
+    const hit = floors.find((f) => f && f.key && floorNoOf(f.name || f.key) === want);
+    return hit ? hit.key : null;
+  }
+
+  /**
+   * 面状范围中心要画的 BOSS 图标（和点位标记用同一套素材）。
+   * 拿不到就返回 null，调用方退回写名字。
+   */
+  #bossAreaIcon(m) {
+    if (!this.iconSet) return null;
+    const boss = String((m && m.boss) || '');
+    if (boss && this.iconSet.has('boss_' + boss)) return 'boss_' + boss + '.png';
+    // 邪教徒没有 `boss_cultist-priest.png`（上游只给了 `spawn_*` 那张头像），
+    // 退回同一只 BOSS 的 spawn 图标，别一整个面只剩个通用骷髅头
+    if (boss && this.iconSet.has('spawn_' + boss)) return 'spawn_' + boss + '.png';
+    return this.iconSet.has('spawn_boss') ? 'spawn_boss.png' : null;
+  }
+
   #markerFloorLayer(m) {
+    // 撤离点走"整块区间"判层（2026-12-09）：单点 y 噪声太大，撤离门的上下沿才是它真的占的层。
+    // 区间和所有层高都不相交 → EXTRACT_OFF_FLOOR（上层视角直接藏掉，不留淡影）；
+    // 相交则取最上面那个相交层（撤离点常常一条竖井通两三层，按最上层算）。
+    if (isExtractGroup(m && m.group)) {
+      const span = extractVerticalSpan(m);
+      if (span) {
+        const hits = this.layers.filter((l) => this.#layerHeightRanges(l).some(([lo, hi]) => span[1] >= lo && span[0] <= hi));
+        if (hits.length) return hits[0].svgLayer || hits[0].name;
+        return this.#spanOutsideEveryLayer(span) ? EXTRACT_OFF_FLOOR : this.baseLayer;
+      }
+    }
+    // 显式楼层优先（lock-overrides.json 里写了 layer 的，用户实测该图标属于哪层就用哪层，
+    // 不再靠 y 猜 —— 破冰船的层高边界很窄，差 0.5m 就会掉到隔壁层）
+    if (m && m.layer) {
+      const named = this.layers.find((l) => l.name === m.layer || l.svgLayer === m.layer);
+      if (named) return named.svgLayer || named.name;
+    }
     const hit = floorAtPoint(this.layers, m.x, m.z, m.y);
     return hit ? (hit.svgLayer || hit.name) : this.baseLayer;
+  }
+
+  /** 一层的高度区间清单：extents[].height 是 [a, b] 两元数组，统一成 [[lo, hi], ...] */
+  #layerHeightRanges(layer) {
+    return ((layer && layer.extents) || [])
+      .map((e) => (e && Array.isArray(e.height) ? [Math.min(e.height[0], e.height[1]), Math.max(e.height[0], e.height[1])] : null))
+      .filter(Boolean);
+  }
+
+  /** 点到某层高度带的最小距离（落在带内 = 0）；用来过滤「-10000~18」这种通吃区间的假命中 */
+  #layerHeightDistance(layer, y) {
+    let best = Infinity;
+    for (const [lo, hi] of this.#layerHeightRanges(layer)) {
+      const d = y < lo ? lo - y : y > hi ? y - hi : 0;
+      if (d < best) best = d;
+    }
+    return best;
+  }
+
+  /** 整段区间是否落在所有层高之外（撤离点判层的兜底） */
+  #spanOutsideEveryLayer(span) {
+    const all = this.layers.flatMap((l) => this.#layerHeightRanges(l));
+    if (!all.length) return false;
+    return !all.some(([lo, hi]) => span[1] >= lo && span[0] <= hi);
+  }
+
+  /** 标记是否"不在当前楼层"：撤离点站一层不判（地面视角所有撤离点都该实色） */
+  #markerOffFloor(m, floorTarget) {
+    if (isExtractGroup(m && m.group) && (!floorTarget || floorTarget === this.baseLayer)) return false;
+    return this.#markerFloorLayer(m) !== floorTarget;
   }
 
   /** 构建当前地图的标记列表（含分组/坐标/颜色），并缓存计数供图例使用 */
@@ -3387,6 +4614,10 @@ export class MapView {
       };
       out.push(m);
       counts[group] = (counts[group] || 0) + 1;
+      // 双方都能走的撤离点（alsoGroup）：两个图例行**都**计数。
+      // 用户 2026-12-10：「点开 pmc，scav 的也打开了，而且不算 pmc 的」——
+      // 这类门 PMC 也能撤，PMC 行的数字里必须有它，Scav 行同样保留。
+      if (extra.alsoGroup) counts[extra.alsoGroup] = (counts[extra.alsoGroup] || 0) + 1;
     };
     const p = (obj) => (obj ? { x: obj.x, z: obj.z, y: obj.y } : null);
 
@@ -3395,11 +4626,44 @@ export class MapView {
     // 那时这张表已经齐了，直接塞给闸标记，点闸就能反向画线。
     const switchToExtracts = new Map();
 
-    // 同一扇门被上游按阵营拆成 pmc/scav 两条（id 相同、坐标差几米）：合并成一条共享撤离点，
+    // 同一扇门被上游按阵营拆成 pmc/scav 两条（id 相同、坐标差几米）：合并成一条，
     // 否则图上会出现两个几乎重叠的标记，且其中一条的 y 偏移常把它甩进别的楼层（见 extract-merge.js）
     for (const e of mergeExtractFactions(detail.extracts || [])) {
       const faction = String(e.faction || '').toLowerCase();
-      const group = faction === 'scav' ? 'extract_scav' : faction === 'shared' || faction === 'pmc/scav' ? 'extract_shared' : 'extract_pmc';
+      // shared 里混着两种东西，按名字分（用户 2026-12-10：「双方都能走不是合作！
+      // 是必须一起走才叫合作」）：
+      //   名字带「合作」→ extract_shared（合作撤离点，必须 PMC+Scav 同时在场）
+      //   其余 shared  → 双方**各自**都能走。**不单独成图例行**（用户定稿：
+      //                  「不要『共用撤离点』，只分 scav pmc 合作」）：
+      //                  一条标记挂 **PMC 行**（用户 2026-12-10：「不算 pmc 的」——
+      //                  装甲列车这种双方都能走的门，PMC 行的条数里必须有它），
+      //                  Scav 行也管着它（alsoGroup，见 #hiddenByToggle），
+      //                  两个图例行的计数都 +1（见 push()）
+      // 阵营以 eftarkov **网站**为准（用户 2026-12-10：「scav撤离点数量听它的」）。
+      // siteSides 由 src/maps-data.js#applyExtractSides 从网站 `category_path` 配出来：
+      // 同一个门网站会同时列在 PMC 和 SCAV 两栏，所以两个 true 就是"双方各自都能走"。
+      // 网站没收录的点退回上游 faction，不会凭空丢点。
+      const site = e.siteSides;
+      const isShared = faction === 'shared' || faction === 'pmc/scav';
+      // 「合作」= 必须一起走，只看名字（用户定的语义），跟阵营归属无关：
+      // 网站把合作点也同时列进 PMC / SCAV 两栏，但我们仍给它单独一行
+      const coop = isCoopExtract(e);
+      const sideScav = site ? site.scav === true : (faction === 'scav' || isShared);
+      const sidePmc = site ? site.pmc === true : (faction !== 'scav' || isShared);
+      const both = !coop && sideScav && sidePmc;
+      // 主组必须是 **Scav**（2026-12-10 定稿，别再翻回 PMC）：
+      // 用户报「工厂 scav 撤离点标记了双倍 —— 3号门/走私者小道显示成绿色的」——
+      // 图标完全按 m.group 选（extract_pmc.png 绿 / extract_scav.png 橙），双走点主组挂 PMC
+      // 就被画成绿色，Scav 玩家看不到自己的撤离点（中心区/立交桥同样被骂过）。
+      // 双走点主组 Scav → 橙色，同时 alsoGroup=PMC → PMC 开关照样能画、PMC 行照样计数。
+      const group = coop ? 'extract_shared'
+        : sideScav ? 'extract_scav'
+          : 'extract_pmc';
+      const alsoGroup = both ? 'extract_pmc' : null;
+      // 提示里的阵营写中文：双方都能走的写 PMC/Scav，别再造一个"共用"词
+      const factionZh = coop ? '合作'
+        : both ? 'PMC/Scav'
+          : group === 'extract_scav' ? 'Scav' : 'PMC';
       // 撤离条件（储备站 D-2 拉闸这类）：短标签拼进地图文字一眼能看到，
       // 完整句子留在 condition 字段 —— 悬浮提示和点击信息卡里展示
       // 条件由 src/extract-conditions.js 在数据加载时标注好（applyExtractConditions
@@ -3415,13 +4679,19 @@ export class MapView {
         arr.push({ name: e.name, x: e.position.x, z: e.position.z, y: e.position.y });
         switchToExtracts.set(swLink.switchName, arr);
       }
-      push(group, e.position.x, e.position.z, e.position.y, `撤离点[${e.faction}]: ${e.name}`,
+      push(group, e.position.x, e.position.z, e.position.y, `撤离点[${factionZh}]: ${e.name}`,
         {
+          // 双方各自都能走的点（网站两栏都列）：Scav 图例行也管着它（任一行开着就画），
+          // 计数见 #buildMarkers 的 push()——两边都 +1（用户 2026-12-10 口径）
+          ...(alsoGroup ? { alsoGroup } : {}),
           outline: e.outline,
           shortLabel,
           condition: e.condition || null,              // 完整句子（信息卡里展示）
           conditionShort: e.conditionShort || null,    // 短标签（地图文字后面拼）
           isRandomExtract: e.isRandomExtract === true, // 不保证每局可用（信息卡挂红标签）
+          // 整块撤离区的高度（跨楼层淡出用）：上游给上下沿，老数据没有就是 null
+          top: Number.isFinite(Number(e.top)) ? Number(e.top) : null,
+          bottom: Number.isFinite(Number(e.bottom)) ? Number(e.bottom) : null,
           extractName: e.name,                                  // 点开信息卡时按原名查表
           switchTo: swLink ? swLink.to : null,                  // 闸的世界坐标（没有就是 null）
           switchLabel: swLink ? swLink.label : null,
@@ -3439,16 +4709,47 @@ export class MapView {
       // 这时候别显示 0%，干脆不写百分比 —— 标个假的 0% 比不标更误导
       for (const it of resolveBossSpawns(detail)) {
         const pct = it.chance == null ? null : Math.round(it.chance * 100);
-        const name = it.boss && it.boss.name;
+        // 显示名先过中文覆盖表（邪教徒），再退回上游名 —— 见 BOSS_NAME_ZH
+        const name = bossDisplayName(it.boss && it.boss.normalizedName, it.boss && it.boss.name);
         const isCultist = /sectantPriest|cultist-priest/i.test((it.boss && (it.boss.id || it.boss.normalizedName)) || '');
         const bossLabel = isCultist
           ? `邪教徒据点（祭司${it.cultistWarriors ? ` + ${it.cultistWarriors} 战士` : ''}）${it.nightOnly ? ' · 限定夜间' : ''}${pct == null ? '' : ` · ${pct}%`}`
           : pct == null ? `Boss: ${name}` : `Boss[${pct}%]: ${name}`;
-        push(bossGroupKey(it.boss && it.boss.normalizedName, name), it.pos.x, it.pos.z, it.pos.y, bossLabel, {
+        // 面状刷新范围：**一个 BOSS 一行图例**，按 BOSS 上色 + 虚线描边的多边形
+        const bkey = bossGroupKey(it.boss && it.boss.normalizedName, name);
+        const bcolor = this.#bossColorMap().get(bkey) || bossGroupColor(bkey);
+        if (it.polygon) {
+          push(bossAreaGroupKey(it.boss && it.boss.normalizedName), it.pos.x, it.pos.z, it.pos.y,
+            `${bossLabel} · 刷新范围`, {
+              boss: (it.boss && (it.boss.normalizedName || it.boss.id)) || undefined,
+              shortLabel: name,
+              polygon: it.polygon,
+              floor: it.floor,
+              layer: it.layer,
+              // 信息卡/tooltip 的「楼层」：面没有高度，能写的就是显式映射的层名
+              // （破冰船 'Storage/Security' 这种，比写个 -1 有用）
+              floorText: it.layer || null,
+              color: bcolor,
+            });
+          continue;
+        }
+        push(bkey, it.pos.x, it.pos.z, it.pos.y, bossLabel, {
           boss: (it.boss && (it.boss.normalizedName || it.boss.id)) || undefined,
           shortLabel: isCultist ? '邪教徒据点' : name,
+          // 同一 zone 的其余出生槽只画点不写字（见 resolveBossSpawns）
+          labelMuted: it.labelMuted === true,
+          // 点标记平时用图标，颜色只在没有图标时兜底画圆点 —— 和面/图例保持同色
+          color: bcolor,
         });
       }
+    }
+    // 人工补录的轮机舱钥匙卡（用户实测，坐标来自 manual-key-points.json）
+    for (const k of detail.manualKeyPoints || []) {
+      const q = p(k.position) || p(k);
+      if (!q) continue;
+      // 一把钥匙一个分组：图例的「→」只在自己那把钥匙的点里轮换，
+      // 否则两颗钥匙共用一个 group，点着点着就跳到另一把去了（用户 2026-12-08 报的）。
+      push('manual:key:' + (k.keyId || k.id), q.x, q.z, q.y, k.name || '轮机舱钥匙卡', { keyId: k.keyId || null, note: k.note || null });
     }
     // 出生点：`zoneName` 是游戏内部名（`ZoneStoneBunker` 这种），甚至有一大半是 UUID。
     // 直接用就是「出生点: ZoneStoneBunker」—— 玩家看不懂，而这恰恰有用
@@ -3457,6 +4758,7 @@ export class MapView {
     // 上游 sides 全库只有四种：["scav"] 1850 / ["all"] 755 / ["pmc"] 527 / ["none"] 2。
     // "all" = 玩家和 bot 都能在这儿出生，必须单独一类 —— 塞进 PMC 或 Scav 都是骗人。
     for (const s of detail.spawns || []) {
+      if (detail.key === 'icebreaker') continue; // 这张图的 upstream spawns 全是 BOSS 区误标成 scav
       const zn = zoneLabel(s.zoneName);
       const sides = (s.sides || []).map((x) => String(x).toLowerCase());
       const both = sides.includes('all') || (sides.includes('pmc') && sides.includes('scav'));
@@ -3486,7 +4788,27 @@ export class MapView {
           keyShort: l.key?.shortName || null,
           lockType: l.lockType || 'door',
           needsPower: l.needsPower === true,
+          layer: l.layer || null,
         });
+    }
+    // 钥匙「100% 刷新点」（用户 2026-12-09）：detail.keySpawns 由 main.js 的 mergedDump()
+    // 从 data/key-spawns.json 挂上来（tools/fetch-key-spawns.js 生成），每条带实拍图。
+    // 描述原文「三个刷点，每一局百分百刷新在其中一个地方」—— 必刷，但具体落在哪个点看局。
+    for (const sp of detail.keySpawns || []) {
+      if (!sp || !Number.isFinite(Number(sp.x)) || !Number.isFinite(Number(sp.z))) continue;
+      const keyName = sp.key || sp.title || '钥匙';
+      const no = Number(sp.floor);
+      push('keyspawn', Number(sp.x), Number(sp.z), 0, `钥匙刷新点: ${keyName}`, {
+        keyId: sp.keyId || null,
+        spawn: sp,
+        // eftarkov 层号 '3' / '-1'…；认不出（英文层名）就置空，按"同层"显示
+        floor: sp.floor !== '' && Number.isFinite(no) ? no : null,
+        // 破冰船那种"层号对不上底图"的图：优先用 floorLayer 的层名精确比楼层
+        // （用户 2026-12-10：轮机舱钥匙卡=医务室、载员舱=健身房/食堂、C-1=舰桥）。
+        // 只给数字层号的话 floorNoOf('Infirmary') 认不出来 → 每层都画。
+        layer: sp.floorLayer ? String(sp.floorLayer) : null,
+        shortLabel: `钥匙刷新点 · ${keyName}`,
+      });
     }
     for (const sw of detail.switches || []) {
       const q = p(sw.position) || p(sw);
@@ -3508,16 +4830,75 @@ export class MapView {
       const q = p(h.position) || p(h);
       if (q) push('hazard', q.x, q.z, q.y, `危险: ${h.name || h.hazard?.name || ''}`, { shortLabel: h.name || h.hazard?.name });
     }
+    // 狙击手 Scav 刷新点：只用 `spawns` 里 sides=scav 且 categories 同时含 bot/sniper 的点。
+    // **不能用 hazards 里的 hazardType=sniper** —— 那是狙击枪的射击危险区（带 outline），
+    // 不是 scav 站的位置（用户 2026-12-06：照那个画"错得非常离谱"）。
+    for (const s of detail.spawns || []) {
+      if (detail.key === 'icebreaker') continue;
+      const cats = (s.categories || []).map((c) => String(c).toLowerCase());
+      if (!cats.includes('sniper') || !cats.includes('bot')) continue;
+      if (!(s.sides || []).includes('scav')) continue;
+      const q = p(s.position) || p(s);
+      if (!q) continue;
+      push('sniperScav', q.x, q.z, q.y, '狙击手 Scav 刷新点', {
+        shortLabel: '狙击手 Scav', zoneName: s.zoneName || '',
+      });
+    }
     for (const lc of detail.lootContainers || []) {
       const name = lc.lootContainer?.name || '物资';
       // 物资箱（保险箱/银行保险箱…）带上楼层：楼多的图里"这个保险箱在几楼"是刚需
       const pos = lc.position || {};
       push('loot:' + (lc.lootContainer?.normalizedName || name), pos.x, pos.z, pos.y, `物资箱: ${name}`, { color: '#facc15', shortLabel: name, floorText: this.#floorText({ x: pos.x, z: pos.z, y: pos.y }) });
     }
-    for (const lc of detail.lootLoose || []) {
+    // 破冰船不画散落物资，也不画上游把 BOSS 区误标成 scav 的出生点
+    // （用户 2026-12-08：这图没 scav 出生点）。
+    // 散落物资（用户 2026-12-09）：不再按"高价值/普通"拆两个图例项 —— 所有散落点都画，
+    // 图例那一栏按"这一格能刷什么类型的物品"分行（loose:<类型名>，类型来自 economy-dump 的图鉴分类）。
+    // 一个点只有一颗标记，点开能看到这一格具体会刷哪些物品（map.js 的信息卡）。
+    const noLoose = detail.key === 'icebreaker';
+    const lootMeta = detail.looseItemMeta || {};
+    for (const lc of noLoose ? [] : (detail.lootLoose || [])) {
       const q = p(lc.position);
       if (!q) continue;
-      push('loose', q.x, q.z, q.y, `散落物资${lc.highValue ? ' ★高价值' : ''}`, { color: lc.highValue ? '#fde047' : '#facc15', highValue: !!lc.highValue });
+      const items = [];
+      const cats = new Set();
+      for (const ref of lc.items || []) {
+        const id = ref && ref.id;
+        if (!id) continue;
+        const mm = lootMeta[id] || {};
+        if (mm.c) cats.add(mm.c);
+        items.push({ id, name: mm.n || id, short: mm.s || '', cat: mm.c || '' });
+      }
+      push('loose', q.x, q.z, q.y, `散落物资 · 可能刷 ${items.length} 种`, {
+        color: '#facc15',
+        loose: { items, cats: [...cats] },
+        shortLabel: '散落物资',
+      });
+    }
+    // 可收集玩偶刷新点（Scav / PMC / Prapor 娃娃…）：数据来自散落物资点的战利品池，
+    // 由 mergedDump() 算好挂到 detail.dolls。格子里的玩偶是"可能刷出"，不是必出。
+    // **放在散落物资之后建**：标记按数组顺序往图层里 append，后建的盖在上面 ——
+    // 玩偶点本身也是散落点的一个子集，同一点上两张标记会重叠，用户要玩偶的
+    // 粉色图章露在上面（2026-12-10「把玩偶的渲染图层调到散落物资上面」）。
+    for (const d of detail.dolls || []) {
+      if (!d || !Number.isFinite(Number(d.x)) || !Number.isFinite(Number(d.z))) continue;
+      const names = (d.items || []).map((it) => it.name).filter(Boolean);
+      // 楼层虚化（用户 2026-12-10）：网站给的 `floor` 是层号（'1'/'2'/'3'/'-1'），
+      // 但像素 y 不能当世界高度 —— 原来 y=0 让所有玩偶点落在地面层，切到 2/3 层整批消失。
+      // 按层号反查本图的层名/层 key，塞进 m.layer（#markerFloorLayer 优先读它）：
+      // 同层实色、异层虚化或隐藏，点击也能跳到对应层。认不出层号就留空，按坐标判（不误藏）。
+      const floorNo = Number(d.floor);
+      const floorLayer = Number.isFinite(floorNo) && String(d.floor || '') !== ''
+        ? (this.layers.find((l) => l && (l.key || l.name) && floorNoOf(l.name || l.key) === floorNo)
+          || null)
+        : null;
+      push('doll', Number(d.x), Number(d.z), Number(d.y) || 0,
+        `玩偶刷新点: ${names.slice(0, 3).join('、')}${names.length > 3 ? ' 等' : ''}`, {
+          doll: d,
+          floor: floorLayer ? floorNo : null,
+          layer: floorLayer ? (floorLayer.svgLayer || floorLayer.name) : null,
+          shortLabel: `玩偶 ×${names.length || 1}`,
+        });
     }
     for (const w of detail.stationaryWeapons || []) push('weapon', w.position.x, w.position.z, w.position.y, `固定武器: ${w.stationaryWeapon?.name}`, { shortLabel: w.stationaryWeapon?.name });
     // BTR 站点（1.1.5.0 灯塔/森林/街区新增；字段为扁平的 x/y/z）
@@ -3525,26 +4906,15 @@ export class MapView {
       const q = p(b.position) || p(b);
       if (q) push('btrStop', q.x, q.z, q.y, `BTR站点: ${b.name || b.id}`, { shortLabel: b.name || 'BTR站点', btrId: b.id });
     }
-    // 赛季文件刷点（版本活动：在地图上找赛季文件）
-    for (const s of this.seasonDocs || []) {
-      const t = (this.seasonTypes && this.seasonTypes[s.itemId]) || null;
-      const type = t?.type || s.type || s.itemId;
-      const zh = t?.name || type;
-      const short = t?.shortName || type;
-      push(`season:${type}`, s.x, s.z, s.y, `赛季文件: ${zh}（${num(s.x)}, ${num(s.y)}, ${num(s.z)}）`, {
-        shortLabel: short,
-        seasonType: t || { type, name: zh, shortName: short, icon: `season_${type}.webp`, color: '#f59e0b' },
-        seasonImage: s.image || null,
-        seasonImageLocal: s.imageLocal || null,
-        uuid: s.uuid,
-        color: t?.color || '#f59e0b',
-      });
-    }
     for (const lb of detail.labels || []) {
       const [x, z] = lb.position;
       // 高度用上游给的高度区间算（以前写死 0，整张图的地名全被当成地面层）
       // 室内/户外分成两组：顶栏"商场店名"开关只关室内那批（见 isUpperLabel）
-      push(isUpperLabel(lb) ? 'labelUpper' : 'label', x, z, labelHeight(lb), lb.text, { color: 'rgba(255,255,255,0.75)', size: 'label' });
+      // 地名来自 data/labels-eftarkov.json 时带 layer（eftarkov 的 floor_key 映射过来的层名），
+      // 渲染层判层优先认它，不再只靠 y 猜（用户 2026-12-17：地名以 eftarkov 地图为准）
+      push(isUpperLabel(lb) ? 'labelUpper' : 'label', x, z, labelHeight(lb), lb.text, {
+        color: 'rgba(255,255,255,0.75)', size: 'label', layer: lb.layer || undefined,
+      });
     }
     this.markerCounts = counts;
     // 每个组在地图上实际用到哪些图标（图例按这个显示，保证"地图上看到的图标图例里都有"：
@@ -3563,7 +4933,22 @@ export class MapView {
   /** Boss 分组的中文名（从已建好的标记里取，标记上带 shortLabel） */
   #bossLabelOf(key) {
     const hit = (this.markerCache || []).find((m) => m && m.group === key);
-    return (hit && hit.shortLabel) || String(key).replace(/^boss:/, '') || 'Boss';
+    if (hit && hit.shortLabel) return hit.shortLabel;
+    const norm = String(key == null ? '' : key).replace(/^(?:bossArea|boss):/i, '').toLowerCase();
+    if (!norm) return 'Boss';
+    // 只有面状范围、没有点标记的 BOSS：markerCache 里根本没有 `boss:<norm>` 这一组，
+    // 以前直接回退成内部 id —— 图例上就是「cultist-priest · 刷新范围」这种鬼东西
+    // （用户 2026-12-08：「cultist 翻译成邪教徒」）。名字从 detail.bosses 里按
+    // normalizedName 找，找不到再看面状数据自带的 title（eftarkov 的中文标题）。
+    for (const b of (this.detail && this.detail.bosses) || []) {
+      const n = b && b.boss && String(b.boss.normalizedName || '').toLowerCase();
+      if (n && n === norm) return bossDisplayName(n, b.boss.name);
+    }
+    for (const a of (this.detail && this.detail.bossAreas) || []) {
+      if (String(a && a.boss || '').toLowerCase() !== norm) continue;
+      if (a.title) return bossDisplayName(norm, a.title);
+    }
+    return bossDisplayName(norm, '');
   }
 
   /** 图例要显示的图标（按出现次数排序，最多 3 个）；没有素材时退化成静态映射/圆点 */
@@ -3576,6 +4961,30 @@ export class MapView {
   }
 
   /**
+   * 这张图的 BOSS 配色表：`boss:<normalizedName>` -> 颜色。
+   *
+   * **图例和地图标记共用这一份**。用户 2026-12-08 说「boss 没区分」——面状刷新范围
+   * 如果各画各的颜色，就会出现"图例里 Reshala 是红的、图上一片绿"这种对不上的情况。
+   *
+   * 先把 id **排序**再去重：`bossLegendColors` 是按传入顺序占色的，不排序的话
+   * 同一张图两次调用（一次建标记、一次建图例）可能给出不同结果。
+   * 排序后结果只跟这张图有哪些 BOSS 有关，跟谁先被遍历到无关。
+   */
+  #bossColorMap() {
+    const key = this.detail && this.detail.id;
+    if (this._bossColors && this._bossColorsFor === key) return this._bossColors;
+    const ids = [];
+    for (const b of (this.detail && this.detail.bosses) || []) {
+      const n = b && b.boss && b.boss.normalizedName;
+      if (n) ids.push(bossGroupKey(n));
+    }
+    ids.sort();
+    this._bossColors = bossLegendColors(ids);
+    this._bossColorsFor = key;
+    return this._bossColors;
+  }
+
+  /**
    * 图例：按大类分组，每组都有"批量显示/隐藏"的组开关；会写字的组还带 text=true
    * （组头据此显示 "Aa" 文字开关，见 LEGEND_TEXT_GROUPS）。
    * @returns {Array<{id:string,label:string,text:boolean,items:Array<{id:string,label:string,color?:string,count:number,icon?:string}>}>}
@@ -3583,8 +4992,7 @@ export class MapView {
   getLegend() {
     if (!this.detail) return [];
     if (!this.markerCache) this.markerCache = this.#buildMarkers();
-    const counts = this.markerCounts || {};
-    const entry = (key) => {
+    const counts = this.markerCounts || {};    const entry = (key) => {
       const d = MARKER_GROUPS[key];
       if (!counts[key] || !d) return null;
       const icons = this.#legendIcons(key);
@@ -3601,6 +5009,19 @@ export class MapView {
       { id: 'quest:zone', label: '任务区域', count: questZones, swatch: 'zone', color: '#f59e0b' },
       { id: 'quest:spot', label: '任务物品刷新点', count: questSpots, swatch: 'spot', color: '#f59e0b' },
     ];
+    // 击杀区（用户 2026-12-09：从侧边栏的地图开关挪成「任务标记」下的一个图例项）。
+    // 计数用 syncQuestLayer 报上来的总数（**关了也要显示**：不然不知道本图有没有击杀区）；
+    // 开关状态由 groupVisible('quest:kill') 读 showKill。
+    const killTotal = (this.questKill ? this.questKill.zones + this.questKill.spots : 0);
+    if (killTotal > 0) {
+      questItems.push({
+        id: 'quest:kill',
+        label: '击杀区',
+        count: killTotal,
+        swatch: 'zone',
+        color: '#ef4444',
+      });
+    }
     // 队友勾选的任务：每人一项「XX勾选的任务」（同一个任务两人都勾了只画一次，计数按任务数）。
     // 计数只算**真的会画出来**的那些（关掉他那项以后，只被他勾的任务不画了，计数就要跟着掉）
     for (const [pid] of this.questPeers || []) {
@@ -3683,9 +5104,10 @@ export class MapView {
     }
 
     // 1) 撤离 · 转移 · 交通（BTR 站点也是载具上下车点）
+    //    四类撤离点按用户口径排：Scav → PMC → 合作 → 转移点
     groups.push({
       id: 'g-extract', label: '撤离 · 转移 · 交通',
-      items: ['extract_pmc', 'extract_scav', 'extract_shared', 'transit', 'btrStop'].map(entry).filter(Boolean),
+      items: ['extract_scav', 'extract_pmc', 'extract_shared', 'transit', 'btrStop'].map(entry).filter(Boolean),
     });
     // 2) Boss · 出生点（威胁分布）—— **一个 BOSS 一行**（用户 2026-11-21：
     //    「把每个 BOSS 单独做成图例，邪教徒、游荡者什么的都分开」）。
@@ -3701,51 +5123,65 @@ export class MapView {
     }
     bossItems.sort((a, b) => b.count - a.count || String(a.label).localeCompare(String(b.label), 'zh'));
     // 同图去重：哈希会撞（海岸线的 Knight 和守军），两个 BOSS 同色比没颜色更糟
-    const bossColors = bossLegendColors(bossItems.map((x) => x.id));
+    const bossColors = this.#bossColorMap();
     for (const it of bossItems) it.color = bossColors.get(it.id) || it.color;
+
+    // 面状刷新范围：**一个 BOSS 一行**（用户 2026-12-08「按不同 boss 做图例项」）。
+    // 标签写成「Reshala · 刷新范围」，图例图标直接用**这只 BOSS 的头像** ——
+    // 用户 2026-12-08：「图例项里面显示 boss 头像，别显示带色区域了」。
+    // 面本身已经统一成浅色粗虚线（不再按 BOSS 上色），色块在图例里既不像面、
+    // 也不像点，换成头像才一眼对得上"这一片归谁"。
+    const areaItems = [];
+    for (const key of Object.keys(counts)) {
+      if (!isBossAreaGroup(key)) continue;
+      const norm = key.slice(key.indexOf(':') + 1);
+      const bkey = `boss:${norm}`;
+      const areaIcon = this.#bossAreaIcon({ boss: norm });
+      areaItems.push({
+        id: key,
+        label: `${this.#bossLabelOf(bkey)} · 刷新范围`,
+        color: bossColors.get(bkey) || bossGroupColor(bkey),
+        count: counts[key],
+        icon: areaIcon,
+        icons: areaIcon ? [areaIcon] : [],
+      });
+    }
+    areaItems.sort((a, b) => b.count - a.count || String(a.label).localeCompare(String(b.label), 'zh'));
     groups.push({
       id: 'g-threat', label: 'Boss · 出生点',
-      items: [...bossItems, ...['boss', 'spawn_pmc', 'spawn_scav', 'spawn_all'].map(entry).filter(Boolean)],
+      items: [
+        // 面状刷新范围：一个 BOSS 一行（用户 2026-12-08「按不同 boss 做图例项」），
+        // 排在最前是因为它最粗 —— 先看"哪一片归谁"，再看具体点位
+        ...areaItems,
+        ...bossItems,
+        ...['boss', 'spawn_pmc', 'spawn_scav', 'spawn_all', 'sniperScav'].map(entry).filter(Boolean),
+      ],
     });
     // 3) 钥匙锁 · 开关（开门/机关）
+    // 钥匙刷新点重新上地图（用户 2026-12-09）：改数据源为 eftarkov 地图页「钥匙刷新点」
+    // 分类（有坐标 + 层号 + 实拍图），单独一行「钥匙刷新点」，挂在这一大类下面。
+    // （2026-12-02 那次下掉是因为当时只有 Fandom 的文字、没有坐标 —— 现在有坐标了。）
     groups.push({
       id: 'g-access', label: '钥匙锁 · 开关',
-      items: ['lock', 'switch'].map(entry).filter(Boolean),
+      items: ['lock', 'switch'].map(entry).filter(Boolean).concat(
+        counts.keyspawn ? [{ id: 'keyspawn', label: '钥匙刷新点', color: '#f59e0b', count: counts.keyspawn }] : [],
+      ).concat(
+        (this.detail.manualKeyPoints || []).map((k) => {
+          const id = 'manual:key:' + (k.keyId || k.id);
+          return counts[id] ? { id, label: k.name || '钥匙获取点', color: '#f0abfc', count: counts[id] } : null;
+        }).filter(Boolean),
+      ),
     });
+    // 3b) 玩偶刷新点 2026-12-10 并进「物资」（用户：不再作为一个图例类，合并为同一个）。
+    // 数据源换成 eftarkov 实标点，站点写明所有点刷的是同一批玩偶 —— 一个 `doll` 开关管全部，
+    // 不再按娃娃种类拆行。图例行本身在下面 g-loot 里构造（这里只留注释说明去哪了）。
     // 4) 危险 · 固定武器
     groups.push({
       id: 'g-hazard', label: '危险 · 固定武器',
       items: ['hazard', 'weapon'].map(entry).filter(Boolean),
     });
 
-    // 5) 赛季文件刷点（版本活动找东西，按文件类型分开开关）
-    const season = [];
-    for (const key of Object.keys(counts)) {
-      if (!key.startsWith('season:')) continue;
-      const type = key.slice(7);
-      const meta = Object.values(this.seasonTypes || {}).find((t) => t && t.type === type) || null;
-      const icons = this.#legendIcons(key);
-      season.push({
-        id: key,
-        label: meta?.name || type,
-        shortLabel: meta?.shortName || type,
-        icon: icons[0] || meta?.icon || `season_${type}.webp`,
-        icons: icons.length ? icons : [meta?.icon || `season_${type}.webp`],
-        color: meta?.color || '#f59e0b',
-        count: counts[key],
-      });
-    }
-    if (season.length) {
-      const order = Object.values(this.seasonTypes || {}).map((t) => t.type);
-      season.sort((a, b) => order.indexOf(a.id.slice(7)) - order.indexOf(b.id.slice(7)));
-      groups.push({
-        id: 'g-season',
-        label: `赛季文件刷点${this.seasonNo ? `（赛季 ${this.seasonNo}）` : ''}`,
-        items: season,
-      });
-    }
-
-    // 6) 物资箱 · 散落物资
+    // 6) 物资（用户 2026-12-10：「把『物资箱』改为『物资』」）
     const loot = [];
     for (const key of Object.keys(counts)) {
       if (!key.startsWith('loot:')) continue;
@@ -3753,9 +5189,38 @@ export class MapView {
       const icons = this.#legendIcons(key);
       loot.push({ id: key, label: this.#zhLootName(name), color: '#facc15', count: counts[key], icon: icons[0] || null, icons });
     }
-    const loose = entry('loose');
-    if (loose) loot.push(loose);
-    if (loot.length) groups.push({ id: 'g-loot', label: '物资箱 · 散落物资', items: loot });
+    // 玩偶刷新点作为「物资」里的一行：图标用 Scav 玩偶（doll.webp），一个开关管全部点。
+    if (counts.doll) {
+      loot.unshift({
+        id: 'doll', label: '玩偶刷新点', count: counts.doll,
+        color: '#f0abfc', icon: this.iconSet && this.iconSet.has('doll') ? 'doll.webp' : null,
+      });
+    }
+    if (loot.length) groups.push({ id: 'g-loot', label: '物资', items: loot });
+
+    // 6b) 散落物资（用户 2026-12-09：「散落物资重新开一栏图例，里面放不同类型的物品，
+    // 逻辑类似于娃娃刷点」）—— **单独一大类**，一行一种物品类型（loose:<类型名>）。
+    // 勾掉某一类 = 所有只刷这一类的散落点不再画；一个点可能同时刷好几类，
+    // 只要还有任一类勾着就照画（和娃娃刷点一个规则）。点击标记能看到这一格具体刷什么。
+    // 数据侧由 main.js mergedDump() 用 economy-dump 的图鉴分类算好挂 detail.looseCats。
+    const looseCats = Array.isArray(this.detail.looseCats) ? this.detail.looseCats : [];
+    if (looseCats.length) {
+      groups.push({
+        id: 'g-loose',
+        label: '散落物资',
+        items: looseCats.map((c, i) => ({
+          id: 'loose:' + c.name,
+          label: c.name,
+          color: ['#facc15', '#fbbf24', '#f59e0b', '#fcd34d', '#fde68a', '#eab308'][i % 6],
+          count: c.count,
+          icon: this.#legendIcons('loose')[0] || null,
+        })),
+      });
+    } else {
+      // 老数据（没有 looseCats 字段）退回整组一个开关，别让这张图完全没有散落物资图例。
+      const loose = entry('loose');
+      if (loose) groups.push({ id: 'g-loose', label: '散落物资', items: [loose] });
+    }
 
     // 7) 地名（户外 + 室内；室内那行只在真有室内地名时才出现 —— entry 计数为 0 会返回 null）
     groups.push({ id: 'g-label', label: '地名', items: ['label', 'labelUpper'].map(entry).filter(Boolean) });
@@ -3836,15 +5301,16 @@ export class MapView {
     // 极小值，一旦存下来就是"这张图永远打不开"。
     if (s < Math.max(0.02, (this.refScale || 0) * 0.4)) return;
     this._scaleSaved = s;
-    const v = this.scaleStore.set(this.detail.id, s);
-    this.#diag(`save ${this.detail.id} = ${v}`);
+    this.scaleStore.set(this.detail.id, s);
   }
 
   /** 诊断日志（进 userData/app.log）：记录类问题只能靠现场日志定位 */
   #diag(text) {
     try {
       if (typeof window !== 'undefined' && window.api && window.api.logToApp) {
-        window.api.logToApp(`[scale] ${this.mini ? 'mini' : 'main'} ${text}`);
+        const page = this.mini ? '小地图'
+          : (typeof location !== 'undefined' && /[?&]bigmap=1/.test(location.search) ? '大地图' : '主地图');
+        window.api.logToApp(`[${page}] ${text}`);
       }
     } catch { /* 日志失败不影响功能 */ }
   }
@@ -4151,31 +5617,90 @@ function labelPill(text, iconSize, fs) {
 export function resolveBossSpawns(detail) {
   const out = [];
   if (!detail) return out;
-  // **优先用精确点位**（detail.bossPoints ← data/boss-points.json，2026-11-29）：
+  // **面状范围优先**（detail.bossAreas ← data/boss-areas.json，2026-12-08）：
+  // 用户明确「boss 生成范围听 eftarkov 的」「范围是个面状」。eftarkov 的 area 标记
+  // 直接给多边形，比"点在哪儿"更贴近游戏里"这个 BOSS 负责这一片"的观感。
+  //
+  // 和点位是**互补**：同一张图里有的 BOSS 有范围（海关 Reshala / Knight），有的没有
+  // （Partisan 是游走型，eftarkov 没给 area），后者仍然画点。所以按 BOSS 名逐个判断，
+  // 不能"这张图有范围就全用范围"——那样 Partisan 会整只消失。
+  const metaByName = new Map();
+  for (const b of detail.bosses || []) {
+    const n = (b.boss && (b.boss.normalizedName || b.boss.name)) || '';
+    if (n) metaByName.set(String(n).toLowerCase(), b);
+  }
+  const areaBosses = new Set();
+  // 每个 BOSS 的出生点 y 均值：面状范围本身只有 x/z（eftarkov 的 area 不给高度），
+  // 但"这一片在第几层"要拿 y 判 —— 用同一只 BOSS 的出生点高度顶上，没有点就留空
+  const yByBoss = new Map();
+  for (const p of detail.bossPoints || []) {
+    // 点位数据里高度字段叫 alt（takefu 的 world.y），老数据可能叫 y
+    const h = Number.isFinite(p && p.alt) ? p.alt : (p && p.y);
+    if (!p || !Number.isFinite(h)) continue;
+    const k = String(p.name || '').toLowerCase();
+    const cur = yByBoss.get(k) || { sum: 0, n: 0 };
+    cur.sum += h; cur.n += 1;
+    yByBoss.set(k, cur);
+  }
+  for (const a of detail.bossAreas || []) {
+    if (!a || !Array.isArray(a.points) || a.points.length < 3) continue;
+    const norm = String(a.boss || '').toLowerCase();
+    if (!norm) continue;
+    const meta = metaByName.get(norm) || null;
+    areaBosses.add(norm);
+    // 标签挂在多边形重心：用顶点平均就够（凹多边形也能落在形状附近，
+    // 真正的几何重心对"标个名字"没有意义）
+    let sx = 0, sz = 0;
+    for (const q of a.points) { sx += q.x; sz += q.z; }
+    const yStat = yByBoss.get(norm);
+    out.push({
+      boss: meta ? meta.boss : { name: a.title || a.boss, normalizedName: norm },
+      locName: a.title || a.boss,
+      pos: { x: sx / a.points.length, z: sz / a.points.length, y: yStat ? yStat.sum / yStat.n : undefined },
+      chance: meta && meta.spawnChance != null ? meta.spawnChance : null,
+      cultistWarriors: 0,
+      nightOnly: false,
+      floor: a.floor || null,
+      // 显式楼层映射（data/boss-area-floors.json）：只有「eftarkov 层号和我们的层名
+      // 对不上」的图才有（破冰船）。有它就**按层名精确比**，比按序号猜靠谱。
+      layer: a.layer || null,
+      polygon: a.points,
+    });
+  }
+  // **优先用精确点位**（detail.bossPoints ← data/boss-points.json）：
   // 上游只给 zone 名，坐标靠 detail.spawns 里同名 zone 的中心点估算，一个 zone 几十米宽，
-  // 画出来就是"大概那一片"。用户 2026-11-29 报「Reshala 刷新点还是错的」就是这个原因。
-  // 这份点位是 eftarkov.com 每个 marker 的实际坐标，已反算成游戏坐标（13 张图全部落在 bounds 内）。
+  // 画出来就是"大概那一片"。这份点位是 takefu.cn 每个出生槽的实际坐标（世界坐标原值）。
   if (Array.isArray(detail.bossPoints) && detail.bossPoints.length) {
-    const metaByName = new Map();
-    for (const b of detail.bosses || []) {
-      const n = (b.boss && (b.boss.normalizedName || b.boss.name)) || '';
-      if (n) metaByName.set(String(n).toLowerCase(), b);
-    }
     const seen = new Set();
+    // 一个 zone 能有十几二十个出生槽（海关 Reshala 19 个）。点全画，但**同一个 zone
+    // 只让第一个带文字** —— 否则「Boss[60%]: Reshala」会叠成一片，把地图糊死。
+    const labeled = new Set();
     for (const p of detail.bossPoints) {
       if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.z)) continue;
       const key = `${Math.round(p.x)},${Math.round(p.z)}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      const meta = metaByName.get(String(p.name || '').toLowerCase()) || null;
+      const norm = String(p.name || '').toLowerCase();
+      // 这个 BOSS 已经有面状范围了：点就不用画，不然范围里套着一堆点，两套信息打架
+      if (areaBosses.has(norm)) continue;
+      const meta = metaByName.get(norm) || null;
+      const zoneKey = `${norm}@${p.zone || ''}`;
+      const first = !labeled.has(zoneKey);
+      labeled.add(zoneKey);
+      // 高度一定要带下去（takefu 的 alt 就是世界坐标 y）：不带的话 `floorAtPoint`
+      // 拿到 undefined 直接返回 null，**所有点位都会落到基础层**——地下/二层的
+      // BOSS 点全被画到地面（用户 2026-12-08 反复报的"层数错误"就是这个）
+      const h = Number.isFinite(p.alt) ? p.alt : (Number.isFinite(p.y) ? p.y : undefined);
       out.push({
-        boss: meta ? meta.boss : { name: p.name, normalizedName: String(p.name || '').toLowerCase() },
+        boss: meta ? meta.boss : { name: bossDisplayName(norm, p.name), normalizedName: norm },
         locName: p.name || null,
-        pos: { x: p.x, z: p.z },
+        pos: { x: p.x, z: p.z, y: h },
         chance: meta && meta.spawnChance != null ? meta.spawnChance : null,
         cultistWarriors: 0,
         nightOnly: false,
         floor: p.floor || null,
+        zone: p.zone || null,
+        labelMuted: !first,
       });
     }
     return out;
@@ -4190,31 +5715,63 @@ export function resolveBossSpawns(detail) {
     z.all.push(s.position);
     if ((s.categories || []).includes('boss')) z.boss.push(s.position);
   }
+  /**
+   * 一个刷新区可能**横跨两层**，必须拆开算质心。
+   *
+   * 用户 2026-12-08：「格鲁哈有一个刷新点在地下」。储备站 `daily-boss:ZoneSubStorage`
+   * 只有两个出生槽：一个在 -12.2（地堡），一个在 -5.1（地面）。整簇取质心得到 y≈-8.6、
+   * 坐标落在两者中间 —— 最后只画一颗标记，地下那个点直接消失（或者反过来，
+   * 地面点被拖进地堡）。按 `floorAtPoint` 分簇后一层一颗，和立交桥 Killa 的
+   * 二/三层面状范围是同一套思路。
+   *
+   * 只有一层有 BOSS 点时原样返回：质心还是按整簇算，免得把普通刷新点挤到一边。
+   */
+  const layers = Array.isArray(detail.layers) ? detail.layers : [];
+  const floorKeyOf = (p) => {
+    if (layers.length <= 1) return '';
+    const hit = floorAtPoint(layers, p.x, p.z, p.y);
+    return hit ? String(hit.svgLayer || hit.name) : '';
+  };
+  const splitByFloor = (z) => {
+    if (layers.length <= 1) return [z];
+    const groups = new Map();
+    for (const p of z.all) {
+      const k = floorKeyOf(p);
+      if (!groups.has(k)) groups.set(k, { boss: [], all: [] });
+      const g = groups.get(k);
+      g.all.push(p);
+      if (z.boss.includes(p)) g.boss.push(p);
+    }
+    const withBoss = [...groups.values()].filter((g) => g.boss.length);
+    return withBoss.length > 1 ? withBoss : [z];
+  };
   for (const b of detail.bosses) {
     // 同一坐标只画一次：上游偶尔会把同一个 zone 重复列在 spawnLocations 里。
     const seen = new Set();
     for (const loc of b.spawnLocations || []) {
       const z = zones.get(bossZoneKey(loc.spawnKey)) || zones.get(bossZoneKey(loc.name));
       if (!z) continue;
-      const pos = zonePoint(z);
-      if (!pos) continue;
-      const dedupe = `${Math.round(pos.x)},${Math.round(pos.z)}`;
-      if (seen.has(dedupe)) continue;
-      seen.add(dedupe);
-      const chance = loc.chance ?? b.spawnChance;
-      // 邪教徒战士（sectantWarrior）是祭司的 escort，数据里只有数量、没有独立坐标，
-      // 它跟祭司在同一个 zone 刷新。把战士数量带下去，界面上就能写明
-      // "这里蹲着祭司 + N 战士"，不用编一套假坐标（用户 2026-11-25 要的"战士蹲守点"）。
-      const warriors = (b.escorts || [])
-        .filter((e) => /sectantWarrior|cultist-warrior/i.test((e.boss && (e.boss.id || e.boss.normalizedName)) || ''))
-        .map((e) => (e.amount || []).reduce((mx, a) => Math.max(mx, Number(a.count) || 0), 0))
-        .reduce((a, b2) => a + b2, 0);
-      out.push({
-        boss: b.boss, locName: loc.name, pos, chance: chance == null ? null : chance,
-        cultistWarriors: warriors || 0,
-        // 工厂邪教徒只在夜间刷（用户 2026-11-25）：这类据点标"限定夜间"，免得白天白跑一趟。
-        nightOnly: !!b.nightOnly || /night|夜间/i.test(String(loc.name || '')),
-      });
+      for (const part of splitByFloor(z)) {
+        const pos = zonePoint(part);
+        if (!pos) continue;
+        const dedupe = `${Math.round(pos.x)},${Math.round(pos.z)},${Math.round(Number(pos.y) || 0)}`;
+        if (seen.has(dedupe)) continue;
+        seen.add(dedupe);
+        const chance = loc.chance ?? b.spawnChance;
+        // 邪教徒战士（sectantWarrior）是祭司的 escort，数据里只有数量、没有独立坐标，
+        // 它跟祭司在同一个 zone 刷新。把战士数量带下去，界面上就能写明
+        // "这里蹲着祭司 + N 战士"，不用编一套假坐标（用户 2026-11-25 要的"战士蹲守点"）。
+        const warriors = (b.escorts || [])
+          .filter((e) => /sectantWarrior|cultist-warrior/i.test((e.boss && (e.boss.id || e.boss.normalizedName)) || ''))
+          .map((e) => (e.amount || []).reduce((mx, a) => Math.max(mx, Number(a.count) || 0), 0))
+          .reduce((a, b2) => a + b2, 0);
+        out.push({
+          boss: b.boss, locName: loc.name, pos, chance: chance == null ? null : chance,
+          cultistWarriors: warriors || 0,
+          // 工厂邪教徒只在夜间刷（用户 2026-11-25）：这类据点标"限定夜间"，免得白天白跑一趟。
+          nightOnly: !!b.nightOnly || /night|夜间/i.test(String(loc.name || '')),
+        });
+      }
     }
   }
   return out;
@@ -4321,6 +5878,25 @@ export function mapPixelBounds(detail, proj, scale = 1) {
   ];
   const xs = pts.map((q) => q.x * scale), ys = pts.map((q) => q.y * scale);
   return { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
+}
+
+/**
+ * SVG 底图（抽象图）应该铺到哪块像素矩形上。
+ *
+ * 地图数据给了两套世界范围：detail.bounds（整张图可玩范围，瓦片/标记用）和
+ * detail.svgBounds（SVG 画布本身覆盖的范围）。同一张图两套往往不一样（储备站 z 方向
+ * 537 vs 546），所以把 SVG 按 bounds 的 bbox 拉伸 = 整张抽象图缩放/平移错位，越靠边缘
+ * 偏得越多。SVG 的 viewBox 与 svgBounds 一一对应，因此这里按 svgBounds 算 bbox。
+ *
+ * @param detail maps-dump 里的 detail
+ * @param proj 可选的 makeProjection(detail) 结果
+ * @returns {{minX:number,minY:number,maxX:number,maxY:number,width:number,height:number}|null}
+ */
+export function svgPlacementBox(detail, proj) {
+  if (!detail) return null;
+  const box = Array.isArray(detail.svgBounds) && detail.svgBounds.length >= 2 ? detail.svgBounds : detail.bounds;
+  if (!Array.isArray(box) || box.length < 2 || !Array.isArray(box[0]) || !Array.isArray(box[1])) return null;
+  return mapPixelBounds({ ...detail, bounds: box }, proj);
 }
 
 /**

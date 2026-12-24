@@ -19,6 +19,14 @@
 export const VEHICLE_KEY_RE = /(车钥匙|后备箱|卡车|轿车|货车|越野车|快递车|驾驶室|SMW|Merin)/i;
 
 /**
+ * 保险箱 / 箱子类钥匙：上游把它们的锁点标成 `trunk`，但那是容器不是车尾箱
+ * （USEC 小屋保险箱、别墅保险箱……）。名字带保险/箱子的要放行，否则
+ * 「USEC灯塔二号保险箱钥匙」在度假村/街区那几处图标全没了
+ * （用户 2026-12-06）。和 src/key-usage.js 的 SAFE_KEY_RE 逐字一致。
+ */
+export const SAFE_KEY_RE = /(保险箱|保险柜|储物箱|箱子|行李箱|safe|case|stash)/i;
+
+/**
  * 钥匙名里出现的地图关键词 -> 该图 key（和 src/key-usage.js 的 KEY_NAME_MAP_HINTS 逐字一致）。
  *
  * 用来挡"名字点名了某张图、锁却挂在别的图"的错挂。实测（用户 2026-11-15）：
@@ -49,11 +57,14 @@ export const KEY_NAME_MAP_HINTS = [
  */
 export function trustLockKey(lockType, keyName, mapKey) {
   const name = String(keyName || '');
-  if (mapKey) {
+  const isTrunk = String(lockType) === 'trunk';
+  const isSafe = SAFE_KEY_RE.test(name);
+  // 保险箱/箱子被上游错标成 trunk：名称里的地名不做一致性检查（同上）
+  if (mapKey && !(isTrunk && isSafe)) {
     for (const [re, key] of KEY_NAME_MAP_HINTS) {
       if (re.test(name) && String(mapKey) !== key) return false;
     }
   }
-  if (String(lockType) !== 'trunk') return true;
-  return VEHICLE_KEY_RE.test(name);
+  if (!isTrunk) return true;
+  return VEHICLE_KEY_RE.test(name) || isSafe;
 }

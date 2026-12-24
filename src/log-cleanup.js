@@ -44,9 +44,9 @@ function deleteSessionsBefore(root, cutoff, opts = {}) {
       fs.rmSync(full, { recursive: true, force: true });
       out.deleted++;
       out.names.push(name);
-      log(`[questlog] 删除转生前的会话目录：${name}`);
+      log(`[任务] 删除转生前的会话目录：${name}`);
     } catch (e) {
-      log(`[questlog] 删除失败 ${name}：${(e && e.message) || e}`);
+      log(`[任务] 删除会话目录失败 ${name}：${(e && e.message) || e}`);
     }
   }
   return out;

@@ -18,7 +18,11 @@ import { groupZones, zonesText, zonesTitle } from './common/gear-zones.js';
  * =========================================================================== */
 
 import { foldText } from './common/search-fold.js';
-import { chanceSpotsText } from './common/key-chance.js';
+// Wiki 刷点截图点击放大（用户 2026-12-02："资料库的图片应该能放大才对"）
+import { installShotZoom } from './common/shot-zoom.js';
+// 「获取方式」的刷点列表（Boss 归并 + 按地图分组，两个窗口同一套口径）
+import { keySpawnsHtml } from './common/key-spawns.js';
+import { floorLabel as layerFloorLabel } from './common/floor-names.js';
 
 const api = window.api;
 const $ = function (sel) { return document.querySelector(sel); };
@@ -1167,42 +1171,55 @@ function keyExtraHtml(info) {
     const who = escapeHtml(b.trader) + (b.level ? ' Lv' + b.level : '');
     acqRows.push(['交换', who + '：用 ' + (req || '—') + ' 换' + (b.taskUnlock ? '（需任务 ' + escapeHtml(b.taskUnlock) + '）' : '')]);
   }
-  // 用户 2026-11-15："资料库里面的排列方式也要跟信息卡一样"（指钥匙详情）——
-  // 「获取方式」里依次是 商人 / 跳蚤市场 / 交换 / 固定位置刷新，**有才写**；
-  // 三个来源都没有时写一句「随机刷出」。
-  const spawnGroups = Array.isArray(info.spawns) ? info.spawns : [];
+  // 用户 2026-12-02 定的口径：**只有「获取方式」这一节**，里面依次是
+  // 商人 / 跳蚤市场 / 交换 / Fandom Wiki 的刷新位置 + 截图。
+  // 「固定位置刷新」（eftarkov / lootLoose 的坐标点位）整节去掉 ——
+  // 用户："数据只参考 escapefromtarkov.fandom.com/wiki/"，而 Wiki 没有机器可读坐标。
+  const fdk = info.fandom;
   html += '<h4>获取方式</h4>';
   if (acqRows.length) {
     html += '<table class="mini-table"><thead><tr><th>方式</th><th>说明</th></tr></thead><tbody>';
     for (const r of acqRows) html += '<tr><td>' + r[0] + '</td><td>' + r[1] + '</td></tr>';
     html += '</tbody></table>';
   }
-  // 刷点：上游 spawns + eftarkov 的「XX钥匙刷点」卡片合并（上游常常只有一两张图）。
-  // 楼层同样来自 eftarkov（上游点位没有楼层）。
-  const eftSpawns = Array.isArray(info.spawnLocations) ? info.spawnLocations : [];
-  const eftSpawnByMap = new Map();
-  for (const s of eftSpawns) if (s && s.mapId) eftSpawnByMap.set(s.mapId, s);
-  const spawnRows = spawnGroups.map(function (g) {
-    return { mapId: g.mapId, mapName: g.mapName, count: g.count };
-  });
-  for (const s of eftSpawns) {
-    if (!spawnRows.some(function (r) { return r.mapId === s.mapId; })) {
-      spawnRows.push({ mapId: s.mapId, mapName: s.map, count: s.count || 1 });
-    }
-  }
-  if (spawnRows.length) {
-    const totalSpots = spawnRows.reduce(function (n, r) { return n + r.count; }, 0);
-    html += '<h4>固定位置刷新（' + totalSpots + ' 处）</h4>';
-    html += '<table class="mini-table"><thead><tr><th>地图</th><th>楼层</th><th class="num">点位</th></tr></thead><tbody>';
-    for (const r of spawnRows) {
-      const e = eftSpawnByMap.get(r.mapId);
-      const fl = e && Array.isArray(e.floors) && e.floors.length ? e.floors.join('、') : '';
-      html += '<tr><td>' + escapeHtml(r.mapName) + '</td><td>' + escapeHtml(fl) + '</td>'
-        + '<td class="num">' + r.count + ' 处</td></tr>';
+  // 固定刷新点（每局 100%，eftarkov 地图上的「钥匙刷新点」标记；见 main.js 的 ensureKeyFixedSpawns）。
+  // 用户 2026-12-10："有固定钥匙刷新点的钥匙，要在获取方式中加上，比如 tarcone 主管办公室钥匙，
+  // 我在资料库中搜索，获取方式在就有按钮，可以一键查看图上的位置"
+  // —— 所以这里必须给「定位」按钮，不能只写文字坐标；点下去走的就是「使用位置」那套 wireKeyJump。
+  const fixedSpawns = Array.isArray(info.fixedSpawns) ? info.fixedSpawns : [];
+  if (fixedSpawns.length) {
+    html += '<div class="detail-note">固定刷新点（每局必刷）</div>';
+    html += '<table class="mini-table"><thead><tr><th>地图</th><th>楼层</th><th>刷点</th><th>定位</th></tr></thead><tbody>';
+    for (const s of fixedSpawns) {
+      const canLocate = s.mapId && Number.isFinite(Number(s.x)) && Number.isFinite(Number(s.z));
+      const jump = canLocate
+        ? '<button class="key-jump" data-jump-map="' + escapeHtml(s.mapId) + '"'
+          + ' data-jump-x="' + Number(s.x) + '" data-jump-z="' + Number(s.z) + '"'
+          + ' title="在主地图上定位这个固定刷点">定位</button>'
+        : '<span class="cell-sub">无坐标</span>';
+      html += '<tr><td>' + escapeHtml(s.map || '') + '</td><td>' + escapeHtml(fixedSpawnFloor(s)) + '</td>'
+        + '<td>' + escapeHtml(s.desc || s.title || '') + '</td><td>' + jump + '</td></tr>';
     }
     html += '</tbody></table>';
-  } else if (!acqRows.length) {
-    html += '<div class="detail-note">' + escapeHtml(chanceSpotsText(info.chanceSpots)) + '</div>';
+  }
+  // 用户 2026-12-02 的新口径（见 renderer/common/key-spawns.js）：
+  // 只在 Boss / 邪教徒身上刷新的不写地图、统一放在最前面；同一张图的多个刷点共用一个编号。
+  const hasWiki = !!(fdk && ((Array.isArray(fdk.bossSpawns) && fdk.bossSpawns.length)
+    || (Array.isArray(fdk.spawns) && fdk.spawns.length)));
+  if (hasWiki) {
+    html += keySpawnsHtml(fdk);
+    // Wiki 截图（只取 ==Key Location== 段的 gallery，不含开锁/战利品图）
+    if (Array.isArray(fdk.screenshots) && fdk.screenshots.length) {
+      html += '<div class="key-shots">';
+      for (const s of fdk.screenshots) {
+        const cap = s.caption || s.name || '';
+        html += '<figure><img loading="lazy" alt="' + escapeHtml(cap) + '"'
+          + ' src="' + escapeHtml(s.src) + '" /><figcaption>' + escapeHtml(cap) + '</figcaption></figure>';
+      }
+      html += '</div>';
+    }
+  } else if (!acqRows.length && !fixedSpawns.length) {
+    html += '<div class="detail-note">Wiki 未收录这把钥匙的刷新位置。</div>';
   }
 
   // ---- 使用位置（原「用途」）----
@@ -1220,7 +1237,11 @@ function keyExtraHtml(info) {
   for (const l of eftLocs) if (l && l.mapId) eftByMap.set(l.mapId, l);
   const floorsOf = function (mapId) {
     const e = eftByMap.get(mapId);
-    return e && Array.isArray(e.floors) && e.floors.length ? e.floors.join('、') : '';
+    if (!e) return '';
+    // 破冰船那种层号对不上底图的图：主进程已经把层号翻成了层名（floorLayers），
+    // 优先显示「军官甲板」而不是「7层」（用户 2026-12-10）。
+    if (Array.isArray(e.floorLayers) && e.floorLayers.length) return e.floorLayers.join('、');
+    return Array.isArray(e.floors) && e.floors.length ? e.floors.join('、') : '';
   };
 
   const usageRows = [];
@@ -1316,6 +1337,28 @@ function keyExtraHtml(info) {
 function fmtCoord(n) {
   const v = Number(n);
   return Number.isFinite(v) ? String(Math.round(v * 10) / 10) : '—';
+}
+
+/**
+ * 楼层显示：key-spawns.json 里存的是 eftarkov 的 floor_key（"1" / "-1" / "2"…），
+ * 网页上叫「1层」「地下1层」。原样吐 "1" 会让人以为是数量，所以统一翻成中文。
+ */
+function floorKeyLabel(f) {
+  const s = String(f == null ? '' : f).trim();
+  if (!s) return '—';
+  if (/^-\d+$/.test(s)) return '地下 ' + s.slice(1) + ' 层';
+  if (/^\d+$/.test(s)) return s + ' 层';
+  return s;
+}
+
+/**
+ * 固定刷点的楼层：优先用数据里的底图层名（破冰船 floor_key 9 = Bridge → 「舰桥」），
+ * 没对照表的图才退回层号（"1" → 「1 层」）。不然船上会显示成「9 层」。
+ */
+function fixedSpawnFloor(s) {
+  if (!s) return '—';
+  if (s.floorLayer) return layerFloorLabel(s.floorLayer);
+  return floorKeyLabel(s.floor);
 }
 
 /* ---------- 7.5 藏身处 ---------- */
@@ -2764,6 +2807,8 @@ async function init() {
   loadCollect();
   loadTraitsState();
   wireChrome();
+  // 缩略图点击放大：事件委托，详情区重画多少次都不用重新绑
+  installShotZoom({ selector: '.key-shots img' });
   render();
   // 钥匙 -> 地图名索引（主进程现算）：到货后如果正停在钥匙页就重画一次，
   // 这样"搜地图名筛钥匙"从第一眼就可用，不用等用户切页签。

@@ -1,0 +1,195 @@
+/* 手机端地图。只做一件事：把 SVG 底图 + 箭头铺满屏幕，手指能缩放拖动。
+   刻意不引入任何框架 —— 这个页面要在手机浏览器里 1 秒内出来，
+   而且断网（连不上电脑）时也得能显示"连不上"，不能白屏。 */
+
+:root {
+  --bg: #0b1220;
+  --panel: rgba(15, 23, 42, 0.86);
+  --line: rgba(148, 163, 184, 0.28);
+  --text: #e2e8f0;
+  --muted: #94a3b8;
+  --accent: #22d3ee;
+  --peer: #f472b6;
+  --ok: #34d399;
+  --bad: #f87171;
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+html, body {
+  margin: 0; padding: 0;
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.5 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  /* 手机上任何滚动/回弹都会让地图跟着抖，全部关掉 */
+  overscroll-behavior: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#stage {
+  position: absolute; inset: 0;
+  overflow: hidden;
+  touch-action: none;
+  cursor: grab;
+}
+#stage.dragging { cursor: grabbing; }
+
+#world {
+  position: absolute;
+  left: 0; top: 0;
+  width: 0; height: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+/* 底图容器：SVG 按 placement 的矩形铺上去 */
+#world .layer {
+  position: absolute;
+  overflow: visible;
+}
+#world .layer > svg {
+  display: block;
+  width: 100%; height: 100%;
+  /* SVG 自带的 <style> 里是 .trees/.cement 这类 class，和本页 class 不撞，
+     但 svg 元素的默认 background 在某些浏览器是白的，压掉 */
+  background: transparent;
+}
+
+#world .overlay {
+  position: absolute;
+  left: 0; top: 0;
+  width: 1px; height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+/* ---------- 顶栏 ---------- */
+#bar {
+  position: absolute;
+  left: 0; right: 0; top: 0;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: calc(8px + env(safe-area-inset-top)) 10px 8px;
+  background: linear-gradient(to bottom, rgba(11, 18, 32, 0.92), rgba(11, 18, 32, 0));
+  pointer-events: none;
+  z-index: 10;
+}
+#bar > * { pointer-events: auto; }
+
+#bar select {
+  appearance: none;
+  -webkit-appearance: none;
+  max-width: 46%;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 13px;
+}
+#bar select.hide { display: none; }
+
+.stat {
+  margin-left: auto;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.stat.on { color: var(--ok); border-color: rgba(52, 211, 153, 0.5); }
+.stat.off { color: var(--bad); border-color: rgba(248, 113, 113, 0.5); }
+
+/* ---------- 底部控件（用户 2026-12-15）：O(====)O
+   左=撤销标点、中=旋转条、右=切换横竖屏；居中◎在右上。
+   横竖屏都保持这一行，文字永远正向（range 不竖排）。 */
+#recenter, #clear-pin, #orient {
+  position: absolute;
+  width: 46px; height: 46px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  font-size: 19px;
+  line-height: 1;
+  z-index: 10;
+}
+#recenter {
+  right: 12px;
+  top: calc(56px + env(safe-area-inset-top));
+  color: var(--accent);
+}
+#recenter:active { background: rgba(34, 211, 238, 0.18); }
+#clear-pin {
+  left: 12px;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  border-color: rgba(248, 113, 113, 0.5);
+  color: var(--bad);
+}
+#clear-pin:active { background: rgba(248, 113, 113, 0.18); }
+#clear-pin.hidden { display: none; }
+#orient {
+  right: 12px;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  color: var(--muted);
+}
+#orient:active { background: rgba(255,255,255,0.08); }
+
+/* 旋转条：底部居中横排，夹在两个圆钮中间；range 永远横着，文字永远正向 */
+#rotbar {
+  position: absolute;
+  left: 66px; right: 66px;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  height: 46px;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  z-index: 10;
+}
+#rotbar input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  writing-mode: horizontal-tb;
+  direction: ltr;
+  accent-color: var(--accent);
+  background: transparent;
+}
+#rotbar span {
+  font-size: 11px;
+  color: var(--muted);
+  min-width: 32px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  writing-mode: horizontal-tb;   /* 角度文字永远正向，不随竖屏变竖排 */
+}
+
+/* ---------- 提示条 ---------- */
+.tip {
+  position: absolute;
+  left: 50%;
+  bottom: calc(22px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  max-width: 82vw;
+  padding: 9px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 12px;
+  text-align: center;
+  z-index: 20;
+  pointer-events: none;
+}
+.tip.hide { display: none; }

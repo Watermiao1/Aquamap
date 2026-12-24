@@ -83,6 +83,10 @@ function loadConfig(over = {}) {
     publicStatus: envStr('PUBLIC_STATUS', '1') !== '0',
     trustProxy: envStr('TRUST_PROXY', '0') === '1',
     logLevel: envStr('LOG_LEVEL', 'info'),
+    // 手机投影用的静态资源根。只有 Electron 内嵌模式会注入
+    // { dir, mapsDir, tilesDir, dumpPath }；独立部署的联机服务器留 null，
+    // /m/ 就还是 404 —— 对外暴露面一个字节都没变（见 serveWeb）。
+    web: null,
   };
   Object.assign(cfg, over); // 测试里注入 { port: 0 } 之类
   return cfg;
@@ -250,6 +254,7 @@ function createRoomServer(opts = {}) {
   function peerPublic(peer) {
     const out = { id: peer.id, nick: peer.nick, map: peer.map || null };
     if (peer.pos) out.pos = peer.pos;
+    if (peer.pin) out.pin = peer.pin;
     // 勾选的任务：随成员信息一起发（新加入的人立刻就能看到，不用等下一次变更）
     if (peer.quests && peer.quests.length) out.quests = peer.quests;
     return out;
@@ -311,6 +316,7 @@ function createRoomServer(opts = {}) {
       map: null,
       pos: null,
       quests: null,   // 他勾选的任务 id 列表（整份覆盖，服务端只转发）
+      pin: null,      // 右键/长按标的点（低频，整份覆盖；手机和电脑共用一种）
       joinedAt: Date.now(),
       lastSeen: Date.now(),
       lastPosAt: 0,
@@ -419,6 +425,17 @@ function createRoomServer(opts = {}) {
   }
 
   /**
+   * 右键/长按标点：整份覆盖，low-frequency。
+   * 不回给本人（他自己已经画了），其他人拿到后按 peer id 上色。
+   */
+  function onPin(peer, m) {
+    const p = P.sanitizePin(m);
+    if (!p) return;
+    peer.pin = p;
+    broadcast(peer.room, { t: 'peer-pin', id: peer.id, ...p }, peer.id);
+  }
+
+  /**
    * 勾选任务：整份覆盖，服务端只做校验 + 广播（不认识任务内容）。
    * 空数组是合法值（= 他全取消了），要广播出去，否则队友那边的图例会一直挂着他的旧勾选。
    */
@@ -459,6 +476,8 @@ function createRoomServer(opts = {}) {
         return onNewRaid(peer);
       case 'anno':
         return onAnno(peer, m);
+      case 'pin':
+        return onPin(peer, m);
       case 'quests':
         return onQuests(peer, m);
       default:
@@ -521,6 +540,146 @@ function createRoomServer(opts = {}) {
     res.end(data);
   }
 
+  // -------------------------------------------------------------- 手机投影（可选）
+  // 只有 cfg.web 存在时才启用。Electron 内嵌模式会传
+  // { dir, mapsDir, tilesDir, dumpPath }，独立部署的联机服务器不传 —— /m/ 仍然 404。
+  //
+  // 手机端为什么也走这个服务端：它本来就是"房间成员"，位置和标注的转发逻辑一行都不用改，
+  // 手机只是换了种渲染方式（浏览器 + SVG，而不是 Electron + Canvas）。
+  const web = cfg.web && cfg.web.dir ? cfg.web : null;
+
+  const MIME = {
+    '.html': 'text/html; charset=utf-8',
+    '.js': 'text/javascript; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.svg': 'image/svg+xml',
+    '.png': 'image/png',
+    '.webmanifest': 'application/manifest+json',
+    '.json': 'application/json; charset=utf-8',
+  };
+
+  /** 把相对路径安全地拼到 root 下；越界（../）返回 null */
+  function safeJoin(root, rel) {
+    const base = path.resolve(root);
+    const full = path.resolve(base, './' + String(rel).replace(/^\/+/, ''));
+    if (full !== base && !full.startsWith(base + path.sep)) return null;
+    return full;
+  }
+
+  function sendFile(res, file, cache) {
+    const type = MIME[path.extname(file).toLowerCase()];
+    if (!type) return json(res, 404, { ok: false, error: 'not found' });
+    fs.readFile(file, (err, buf) => {
+      if (err) return json(res, 404, { ok: false, error: 'not found' });
+      res.writeHead(200, {
+        'content-type': type,
+        'content-length': buf.length,
+        'cache-control': cache || 'no-store',
+      });
+      res.end(buf);
+    });
+  }
+
+  // 地图清单：只挑手机端真正要的字段（transform/bounds/layers）。
+  // 整份 maps-dump 有 2MB，还含 BOSS 点、战利品点、撤离点 —— 塞给手机纯属浪费流量。
+  // 按 mtime 缓存：dump 每天自动更新，为此加 fs.watch 不值。
+  let mapListCache = { mtimeMs: 0, body: null };
+
+  function mapListBody() {
+    try {
+      const st = fs.statSync(web.dumpPath);
+      if (mapListCache.body && mapListCache.mtimeMs === st.mtimeMs) return mapListCache.body;
+      const dump = JSON.parse(fs.readFileSync(web.dumpPath, 'utf-8'));
+      const maps = (Array.isArray(dump.maps) ? dump.maps : []).map((m) => {
+        const d = m.detail || {};
+        const svg = d.svgPath ? String(d.svgPath).split('/').pop() : null;
+        return {
+          id: String(m.id || d.id || ''),
+          name: String(m.name || d.name || ''),
+          svg,
+          hasSvg: !!(svg && web.mapsDir && fs.existsSync(path.join(web.mapsDir, svg))),
+          transform: Array.isArray(d.transform) ? d.transform : null,
+          rot: Number(d.coordinateRotation) || 0,
+          bounds: d.bounds || null,
+          svgBounds: d.svgBounds || null,
+          tile: d.tilePath || null,
+          layers: Array.isArray(d.layers)
+            ? d.layers.map((l) => ({ name: l.name || '', svgLayer: l.svgLayer || null, tilePath: l.tilePath || null }))
+            : [],
+        };
+      }).filter((m) => m.id && (m.hasSvg || m.tile));
+      const body = { ok: true, ver: SERVER_VERSION, maps };
+      mapListCache = { mtimeMs: st.mtimeMs, body };
+      return body;
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e), maps: [] };
+    }
+  }
+
+  // -------------------------------------------------------------- 手机端标记数据
+  // 桌面端算好的任务点 / 右键标点，主进程用 setMarks() 塞进来，手机 GET /m/api/marks 取。
+  //
+  // 为什么不做成 WS 消息：这些是**低频**数据（勾任务、右键标点才变），手机 1.5 秒轮询一次完全够；
+  // 而加一条协议消息要动 protocol.js 的校验、CAPS 协商和那一堆单测 —— 收益不值这个代价。
+  // 位置不一样，位置是高频的（每秒几帧），必须走 WS。
+  let marks = { map: '', items: [], pin: null, at: 0 };
+
+  /**
+   * 更新手机端要显示的标记。只有启用 web 时才有意义（独立部署的服务器没有手机页面）。
+   * 服务端只负责存和发，不解释内容 —— 它不认识"任务"这个概念，跟 anno 一样只做搬运。
+   */
+  function setMarks(next) {
+    if (!web) return false;
+    const src = next && typeof next === 'object' ? next : {};
+    marks = {
+      map: typeof src.map === 'string' ? src.map.slice(0, 64) : '',
+      items: Array.isArray(src.items) ? src.items.slice(0, 200) : [],
+      pin: src.pin && typeof src.pin === 'object' ? src.pin : null,
+      at: Date.now(),
+    };
+    return true;
+  }
+
+  /**
+   * 手机端路由。返回 true = 已处理（不再走 404）。
+   *
+   * 路径规则**写死在这里**，绝不拿 URL 直接拼文件：这个服务端监听 0.0.0.0，
+   * 一个没挡住 ../ 就是"整台电脑的文件随便下"，而且默认还在防火墙后面。
+   */
+  function serveWeb(url, res) {
+    if (!web) return false;
+    const p = url.pathname;
+    const nf = () => json(res, 404, { ok: false, error: 'not found' });
+    if (p === '/m' || p === '/m/') { sendFile(res, path.join(web.dir, 'index.html')); return true; }
+    if (p === '/m/api/maps') { json(res, 200, mapListBody()); return true; }
+    if (p === '/m/api/marks') { json(res, 200, { ok: true, ...marks }); return true; }
+    if (p.startsWith('/m/map/')) {
+      const rel = decodeURIComponent(p.slice('/m/map/'.length));
+      if (!/^[A-Za-z0-9][A-Za-z0-9._-]*\.svg$/.test(rel)) { nf(); return true; }
+      const f = safeJoin(web.mapsDir, rel);
+      if (!f) { nf(); return true; }
+      sendFile(res, f, 'public, max-age=3600');
+      return true;
+    }
+    if (p.startsWith('/m/tile/')) {
+      const rel = decodeURIComponent(p.slice('/m/tile/'.length));
+      if (rel.includes('..') || !/^[A-Za-z0-9][A-Za-z0-9._/-]*\.png$/.test(rel)) { nf(); return true; }
+      const f = safeJoin(web.tilesDir, rel);
+      if (!f) { nf(); return true; }
+      sendFile(res, f, 'public, max-age=86400');
+      return true;
+    }
+    if (p.startsWith('/m/')) {
+      const rel = p.slice('/m/'.length);
+      if (!/^[A-Za-z0-9][A-Za-z0-9._-]*\.(js|css|webmanifest|png|ico)$/.test(rel)) { nf(); return true; }
+      const f = safeJoin(web.dir, rel);
+      if (!f) { nf(); return true; }
+      sendFile(res, f, 'public, max-age=300');
+      return true;
+    }
+    return false;
+  }
+
   function clientIp(req) {
     if (cfg.trustProxy) {
       const xff = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
@@ -538,6 +697,7 @@ function createRoomServer(opts = {}) {
       res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
       return res.end(body);
     }
+    if (serveWeb(url, res)) return;
     return json(res, 404, { ok: false, error: 'not found' });
   });
 
@@ -654,7 +814,7 @@ function createRoomServer(opts = {}) {
     setTimeout(finish, 1500).unref(); // 兜底：绝不让调用方永远等下去
   }
 
-  return { cfg, server, wss, rooms, health, statusText, start, close, flushAll, log };
+  return { cfg, server, wss, rooms, health, statusText, start, close, flushAll, log, setMarks };
 }
 
 // ---------------------------------------------------------------------------

@@ -1,6 +1,16 @@
 {
+  "_note": "楼层高度纠正层。两种写法：① 有 bounds 的地图按「区域矩形名」改（塔科夫街区那样，5714dc69… 是街区的 id，里面 'abandoned factory'/'rusted key door building' 是街区内的区域名）；② 只有 height、没有 bounds 的层按「层名」改整层（工厂主线）。只改 extents[].height，不动区域矩形，maps-dump 重新抓取也不会丢。",
   "5714dc692459777137212e12": {
     "abandoned factory 2nd floor": { "height": [6, 10] },
     "rusted key door building 2nd floor": { "height": [3, 6] }
+  },
+  "5704e5fad2720bc05b8b4567": {
+    "_note": "储备站（用户 2026-12-15）：坐标 (63.13, -193.57)、高度 y=-5.39 处在 bunker hermetic door 外的地面一层，但上游把 'bunker hermetic door bunkers' 的高度写成 [-7.27,-3.2]，把这片地面也圈成了地堡。上界压到 -7.27（和同图 storage bunker 的地下分界一致）：y=-5.39 落回基础层，真正地下（<-7.27）仍判地堡。",
+    "bunker hermetic door bunkers": { "height": [-10000, -7.27] }
+  },
+  "factory": {
+    "_note": "用户 2026-12-10 实测三组真实层高：y=6.05 是二层、y=7.87 是 2.5 层（二楼结构的上层夹道，底图没有独立的 2.5 层，归到二层显示）、y=9.58 是三层。上游写的 2nd Floor=[3,6] / 3rd Floor=[6,10000] 把整片二楼夹层都算成三楼，分界要抬到 8.7（7.87 与 9.58 的中点）。「工厂」和「工厂疫区」共用 key=factory，两条一起生效。",
+    "2nd Floor": { "height": [3, 8.7] },
+    "3rd Floor": { "height": [8.7, 10000] }
   }
 }

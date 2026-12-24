@@ -151,8 +151,8 @@ class QuestLogWatcher {
       // 积压太多（软件关了很久 / 日志疯长）：只追最后 4MB，前面的交给历史扫描
       from = st.size - MAX_READ_BYTES;
       this.carry = '';
-      this.log(`[questlog] 单次积压 ${((st.size - this.offset) / 1048576).toFixed(1)}MB 超过上限，`
-        + `只读最后 ${MAX_READ_BYTES / 1048576}MB`);
+      this.log(`[任务] 新增日志积压 ${((st.size - this.offset) / 1048576).toFixed(1)} MB 超过上限，`
+        + `只读最后 ${MAX_READ_BYTES / 1048576} MB`);
     }
     const want = st.size - from;
     let chunk = '';
@@ -181,7 +181,7 @@ class QuestLogWatcher {
         events.push({ ...ev, mode: normalizeMode(modeAt(timeline, ev.dt)), session: ses.name });
       }
     } catch (e) {
-      this.log(`[questlog] 解析新增日志失败（这段跳过）：${(e && e.message) || e}`);
+      this.log(`[任务] 解析新增日志失败，这段跳过：${(e && e.message) || e}`);
       return;
     }
     if (events.length) {
@@ -192,7 +192,7 @@ class QuestLogWatcher {
       try {
         this.onEvents(events);
       } catch (e) {
-        this.log(`[questlog] 事件处理失败（本轮跳过）：${(e && e.message) || e}`);
+        this.log(`[任务] 事件处理失败，本轮跳过：${(e && e.message) || e}`);
       }
     }
   }

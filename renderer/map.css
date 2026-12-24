@@ -44,17 +44,27 @@ body {
   background: var(--panel);
   position: relative;
 }
-/* 地图 / 楼层放顶栏**正中间**（用户 2026-11-15："移到正中间，右侧有些不顺手"）。
-   绝对定位居中，不占 flex 空间 —— 左边品牌和右边按钮的排布完全不受影响。
-   窄窗口放不下时退回普通流式、独占一行，免得压住按钮。 */
+/* 地图 / 楼层居中于**整个软件窗口**（用户 2026-12-21：「让 地图【选择框】 选择框 居中于整个软件」）。
+   不放进 flex 流：绝对定位铺满顶栏第一行，用三列 grid（1fr auto 1fr）——
+   中间列是「地图」选择框，左右两列等宽自动平分，所以无论左边品牌/右边旋转多宽，
+   #map-select 都在窗口的正中间。容器本身 pointer-events:none，只有控件可点，
+   不会挡住左边品牌和右边旋转按钮。 */
 .topbar-center {
   /* 贴住**第一行**：.topbar 里还有第二行标注工具条，用 top:50% 会掉到两行中间，
      看着就像换行了（用户 2026-11-15 又报了一次）。 */
-  /* 地图框与右侧按钮组紧贴成一体（用户 2026-11-24 方案 A）：
-     回到 flex 流内，relative 供左侧"卫星图/抽象图"切换按钮定位。 */
-  position: relative;
-  display: flex; align-items: center; gap: 10px; height: 26px;
+  position: absolute; left: 0; right: 0; top: 7px; height: 26px; padding: 0 12px;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center; column-gap: 10px;
+  pointer-events: none;
 }
+.topbar-center > * { pointer-events: auto; }
+/* 左组（楼层提示 + 卫星图/抽象图）靠地图框左侧，右组（楼层）靠地图框右侧 */
+.topbar-center-left {
+  display: inline-flex; align-items: center; justify-content: flex-end; gap: 10px;
+  justify-self: end; min-width: 0; overflow: hidden;
+}
+.topbar-center .topbar-map-label { justify-self: center; }
+#floor-picker { justify-self: start; }
 /* 窗口窄的时候也不换行，始终绝对居中、和右边按钮同一行（用户 2026-11-15）——
    宁可让下拉框窄一点，也不要掉到第二行。 */
 .topbar-center label { white-space: nowrap; }
@@ -64,7 +74,13 @@ body {
    （用户 2026-11-26：被遮住就改不回来了） */
 .brand h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .brand-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
-.brand h1 { font-size: 14px; font-weight: 600; }
+/* 顶栏品牌点：平时是蓝点；检测到新版本时（.has-update）变成向上箭头，点它打开更新弹窗（用户 2026-12-20） */
+.brand-dot.has-update {
+  width: auto; height: auto; border-radius: 0; background: transparent; box-shadow: none;
+  color: var(--accent); font-size: 15px; line-height: 1; font-weight: 700;
+  cursor: pointer; user-select: none;
+}
+.brand h1 { font-size: 14px; font-weight: 600; min-width: 0; }
 .tag { font-size: 11px; color: var(--muted); border: 1px solid var(--line); padding: 1px 7px; border-radius: 999px; }
 
 .controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex: 1 1 auto; justify-content: flex-end; min-width: 0; }
@@ -101,12 +117,16 @@ button.toggle.warn { border-color: var(--yellow); color: var(--yellow); }
   .brand .tag { display: none; }
   button { padding: 3px 7px; font-size: 11px; }
   .legend-panel { width: 210px; }
-  /* 标注工具条常驻顶栏：窄屏省掉"标注"标签，保证地图可视面积 */
-  .anno-tag { display: none; }
+  /* 标注工具条常驻顶栏：窄屏省掉「旋转」文字标签，但保留可点击的「标注」开关（用户 2026-12-21） */
+  .anno-rotate .anno-tag { display: none; }
   .anno-bar { padding-top: 5px; margin-top: 5px; }
 }
 @media (max-width: 980px) {
-  .brand { display: none; }
+  /* 窄窗口也留着软件名（用户 2026-12-21）：原来整块 .brand 隐藏，名字就莫名其妙没了。
+     优先缩名字（省略号），缩放下拉框必须一直可见（用户 2026-11-26 的要求）。 */
+  .brand { gap: 5px; }
+  .brand-dot { width: 8px; height: 8px; }
+  .brand h1 { font-size: 12px; max-width: 88px; }
 }
 
 /* ---------- 标记开关 ---------- */
@@ -125,7 +145,9 @@ button.toggle.warn { border-color: var(--yellow); color: var(--yellow); }
 /* ---------- 地图 ---------- */
 /* 顶栏下面那一块（左任务栏 / 地图 / 右图例）。侧栏是这一层里的绝对定位浮窗，
    所以它们的上沿 = 顶栏下沿（顶栏有两行：工具行 + 常驻标注工具条，将来再加行也不会盖住） */
-.workarea { flex: 1; position: relative; display: flex; min-height: 0; }
+/* overflow: hidden —— 收起来的收集窗口（translateY(100%) 滑下去）不能盖到底边的状态栏
+   （用户 2026-12-17）；侧栏滑出屏幕时也一起裁掉，不会漏到窗口外 */
+.workarea { flex: 1; position: relative; display: flex; min-height: 0; overflow: hidden; }
 #map-root { flex: 1; position: relative; overflow: hidden; min-width: 0; }
 .mapstage { position: absolute; inset: 0; cursor: grab; }
 .mapstage.dragging { cursor: grabbing; }
@@ -177,12 +199,21 @@ button.toggle.warn { border-color: var(--yellow); color: var(--yellow); }
      以前是 30，比任务线的 45 还低，点开一条任务线就把详情盖住了。 */
   position: absolute; top: 12px; left: 12px; z-index: 210;
   background: rgba(13, 17, 24, 0.94); border: 1px solid var(--line);
-  border-radius: 8px; padding: 10px 12px; min-width: 220px; max-width: 360px;
+  border-radius: 8px; padding: 10px 12px; min-width: 220px;
   box-shadow: 0 6px 20px rgba(0,0,0,.5);
+  /* 界面缩放 150%（设置 → 界面缩放，setZoomFactor）时窗口的 CSS 视口只剩 2/3，
+     而卡片里的字号/行高还是固定的 px —— 内容一多就顶出窗口，底下直接被裁掉
+     （用户 2026-12-06：「当缩放为150%的时候，信息窗口会截断」）。
+     上限按**父容器**（#map-root，已经扣掉顶栏）算，别用 vh —— vh 会把顶栏那段也算进来，
+     结果还是溢出。父容器是 overflow:hidden，超出去就真看不见了。 */
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+  max-width: min(360px, calc(100% - 24px));
+  overscroll-behavior: contain;
 }
 .info-card.hidden { display: none; }
 /* 任务侧边栏展开时，信息卡片让开（否则会压在侧边栏上） */
-body.quest-open .info-card { left: 332px; }
+body.quest-open .info-card { left: 332px; max-width: min(360px, calc(100% - 344px)); }
 .info-card h4 { font-size: 13px; color: var(--text); margin-bottom: 6px; }
 .info-card .row { font-size: 12px; color: var(--muted); margin: 2px 0; }
 .info-card .row.desc { max-height: 150px; overflow-y: auto; color: #9fb0c2; line-height: 1.45; border-left: 2px solid var(--line); padding-left: 7px; }
@@ -193,17 +224,8 @@ body.quest-open .info-card { left: 332px; }
 }
 .info-card .ref-shot-hint { font-size: 11px; color: var(--muted); margin-top: 4px; }
 
-/* ---------- 钥匙连线（门 -> 本图刷新点，点开钥匙锁卡片时出现） ---------- */
-/* 覆盖层是屏幕坐标系，所以线宽/虚线间距直接按像素写，不随缩放变 */
-.key-link {
-  stroke: rgba(251, 191, 36, 0.72); stroke-width: 1.6;
-  stroke-dasharray: 6 5; stroke-linecap: round;
-}
-.key-link-dot { fill: #0b0e13; stroke: #fbbf24; stroke-width: 2; }
-.key-link-door { fill: #fbbf24; stroke: #0b0e13; stroke-width: 1.5; }
-
 /* 撤离点 ↔ 闸 的连线（用户 2026-11-16："黄色的虚线就行"）。
-   和钥匙连线同一个视觉语言（黄虚线），但闸那一头是「⚡」圈，不会和钥匙的锁混。 */
+   和地图上其它辅助虚线同一个视觉语言（黄虚线），但闸那一头是「⚡」圈，不会和钥匙的锁混。 */
 .switch-link {
   stroke: #facc15; stroke-width: 1.8;
   stroke-dasharray: 7 5; stroke-linecap: round;
@@ -299,9 +321,14 @@ body.quest-open .info-card { left: 332px; }
 .qv-block .qv-na { color: #f59e0b; }
 .qv-block .qv-src { color: #64748b; }
 
-/* ---------- 参考截图查看器（赛季文件刷点实景） ---------- */
+/* ---------- 参考截图查看器（赛季文件刷点实景 / 任务详情里的攻略图） ---------- */
 .shot-viewer {
-  position: fixed; inset: 0; z-index: 60;
+  /* 层级必须高于左右两个面板，否则放大后的图会被它们压住：
+     任务栏 .quest-panel = 200、任务详情卡 .info-card = 210（用户 2026-12-10：
+     「任务栏和详情会把图遮住」）。原来这里是 60，比两个面板都低，纯属没排过序。
+     往上依次是 .app-notice 900（顶部提示）和 #boot-hint 9999（启动兜底）——
+     提示条盖在全屏图上方是可接受的，启动兜底更是必须在最上面，所以取 500 落中间。 */
+  position: fixed; inset: 0; z-index: 500;
   background: rgba(4, 6, 9, 0.92);
   display: flex; align-items: center; justify-content: center;
   cursor: zoom-out; overflow: hidden;
@@ -339,6 +366,228 @@ body.quest-open .info-card { left: 332px; }
 @keyframes exfilPulse { 0% { transform: scale(0.7); opacity: 1; } 100% { transform: scale(1.8); opacity: 0; } }
 
 /* ---------- 图例面板 ---------- */
+/* 大类物品清单弹层 */
+.group-modal {
+  position: absolute; inset: 0; z-index: 300;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(0, 0, 0, 0.6);
+}
+.group-modal.hidden { display: none; }
+.group-modal-card {
+  width: min(620px, 84vw); max-height: 70vh; overflow: auto;
+  padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--panel); box-shadow: 0 8px 32px rgba(0,0,0,.55);
+}
+.gm-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; font-size: 13px; font-weight: 600; color: var(--text); }
+.gm-head button { padding: 2px 8px; }
+/* 大类对应的任务（用户 2026-12-17）：点任务名跳到任务栏那个任务 */
+.gm-tasks { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+.gm-tasks:empty { display: none; }
+.gm-sec-label { font-size: 10.5px; color: var(--muted); margin-bottom: 1px; }
+.gm-task {
+  display: flex; align-items: center; gap: 6px; width: 100%; text-align: left;
+  padding: 4px 7px; font-size: 11.5px; border-radius: 6px; cursor: pointer;
+  background: var(--panel2); color: var(--text); border: 1px solid var(--line);
+}
+.gm-task:hover { border-color: var(--accent); }
+.gm-task:hover .gm-task-name { color: var(--accent); text-decoration: underline; }
+.gm-task-tag {
+  flex: none; padding: 0 5px; font-size: 10px; line-height: 15px; border-radius: 4px;
+  color: #fbbf24; background: rgba(251,191,36,0.14); border: 1px solid rgba(251,191,36,0.35);
+}
+.gm-task-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gm-task-obj { flex: none; font-size: 10.5px; color: var(--muted); }
+.gm-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 10px; }
+.gm-item { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; color: var(--text); }
+.gm-item img { width: 24px; height: 24px; object-fit: contain; flex: none; }
+.gm-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 收集清单（底部横条）：左右避开任务栏 310 / 图例 244，三者互不遮挡 */
+.collect-panel {
+  position: absolute;
+  left: 310px; right: 244px; bottom: 0;
+  height: 46vh;
+  min-height: 140px;
+  z-index: 15; /* 图例 20 / 任务栏 200：收集永远压在它们下面，但也不跟它们重叠 */
+  display: flex; flex-direction: column;
+  background: rgba(13, 17, 24, 0.96);
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  transition: transform 0.18s ease, visibility 0s linear 0s;
+}
+/* 收起后彻底不画（visibility 等滑出动画结束再生效）：以前只是滑到状态栏上面盖着它（用户 2026-12-17） */
+.collect-panel.collapsed {
+  transform: translateY(100%);
+  visibility: hidden;
+  pointer-events: none;
+  transition: transform 0.18s ease, visibility 0s linear 0.18s;
+}
+/* 左右移动（用户 2026-12-17 停靠键；2026-12-21 去掉 ▼、改成左右移动）：和「收集」标题同一排、
+   紧挨着放 ◀ ▶；停在左侧栏时 ◀ 隐去（只剩 ▶）、右侧栏时 ▶ 隐去（只剩 ◀） */
+.collect-dock-bar { display: inline-flex; align-items: center; gap: 3px; flex: none; }
+.collect-dock-btn {
+  width: 20px; height: 18px; padding: 0; line-height: 16px; font-size: 9px;
+  color: var(--muted); background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--line); border-radius: 4px; cursor: pointer;
+}
+.collect-dock-btn:hover { color: var(--text); border-color: var(--accent); }
+/* 停在左侧栏：◀ 隐去（只剩 ▶）；停在右侧栏：▶ 隐去（只剩 ◀） */
+.collect-panel.dock-left #collect-dock-left,
+.collect-panel.dock-right #collect-dock-right { visibility: hidden; }
+/* 底边模式下同侧栏收起就把收集页加宽贴到窗口边界（用户 2026-12-21） */
+body:has(#quest-panel.collapsed) .collect-panel:not(.dock-left):not(.dock-right) { left: 0; }
+body:has(#legend-panel.collapsed) .collect-panel:not(.dock-left):not(.dock-right) { right: 0; }
+/* 停靠到侧边栏（用户 2026-12-17）：贴着任务栏 / 图例栏放，不盖住它们；收起时往那一侧滑出去 */
+.collect-panel.dock-left,
+.collect-panel.dock-right {
+  top: 0; bottom: 0; height: auto; min-height: 0;
+  width: 310px;
+  border: 1px solid var(--line);
+}
+/* 贴着左侧任务栏（310px）右边 */
+.collect-panel.dock-left { left: 310px; right: auto; border-left: 0; }
+/* 贴着右侧图例栏（244px；窄屏 210px）左边 */
+.collect-panel.dock-right { left: auto; right: 244px; width: 300px; border-right: 0; }
+@media (max-width: 1180px) {
+  .collect-panel.dock-right { right: 210px; }
+}
+/* 同侧的栏收起来了，收集页就顶到窗边（继续贴着它 / 不留空隙） */
+body:has(#quest-panel.collapsed) .collect-panel.dock-left { left: 0; }
+body:has(#legend-panel.collapsed) .collect-panel.dock-right { right: 0; }
+.collect-panel.dock-left.collapsed { transform: translateX(-100%); }
+.collect-panel.dock-right.collapsed { transform: translateX(100%); }
+/* 停靠到侧栏后拖拽条贴在「对应的侧边」：停左侧栏 → 面板右沿（朝向地图那侧）、停右侧栏 → 面板左沿 */
+.collect-panel.dock-left .collect-resize,
+.collect-panel.dock-right .collect-resize {
+  position: absolute; top: 0; bottom: 0; height: auto; width: 8px; z-index: 1;
+  cursor: ew-resize;
+}
+.collect-panel.dock-left .collect-resize { right: 0; left: auto; }
+.collect-panel.dock-right .collect-resize { left: 0; right: auto; }
+.collect-panel.dock-left .collect-resize::after,
+.collect-panel.dock-right .collect-resize::after { width: 3px; height: 36px; }
+/* 侧栏列表作为尺寸容器：变窄时优先把「无要求 / 战局内找到」两列标签缩掉
+   （无要求 → 空白、战局内找到 → 带圈的 √），物品名称等标签缩完还放不下才继续省略号缩短（用户 2026-12-17） */
+/* 左侧停靠时拖拽条在右沿：列表让出 8px 空档（margin-right），滚动条落在空档左边、不被缩放条挡住
+   （用户 2026-12-17：滚动条优先级高于缩放条） */
+.collect-panel.dock-left .collect-list { grid-template-columns: minmax(0, 1fr); padding-right: 8px; margin-right: 8px; container-type: inline-size; }
+.collect-panel.dock-right .collect-list { grid-template-columns: minmax(0, 1fr); padding-left: 16px; container-type: inline-size; }
+.collect-num .lbl-mini { display: none; }
+.collect-num .lbl-mini.chk {
+  width: 12px; height: 12px; border: 1px solid currentColor; border-radius: 50%;
+  align-items: center; justify-content: center;
+  font-size: 9px; line-height: 1; font-weight: 700;
+}
+/* 侧栏窄：数量控件收紧一点，给物品名留位置；标签列 / 需要列固定宽度，每行的「+」才能上下对齐 */
+.collect-panel.dock-left .collect-num .lbl,
+.collect-panel.dock-right .collect-num .lbl { width: 56px; min-width: 56px; flex: none; }
+.collect-panel.dock-left .collect-num .val,
+.collect-panel.dock-right .collect-num .val { min-width: 40px; width: 40px; }
+/* /需要 列不能写死宽度（用户 2026-12-17：数字太大需要提行时，让「+」不动、左边拉宽点）：
+   nowrap 禁止折行（以前 26px 里 "12.3万" 会折成两行，行高变了「+」就上下乱跑），
+   min-width 26px 保住小数字时的对齐；内容更长时靠 flex-grow 往左撑开，
+   「+」被钉在行尾不动，挤的是左边的物品名（省略号缩短） */
+.collect-panel.dock-left .collect-num .need,
+.collect-panel.dock-right .collect-num .need { width: auto; min-width: 26px; text-align: right; flex: 1 0 auto; white-space: nowrap; }
+/* 侧栏再窄（默认 300 / 310 宽就在这里）：标签先缩 —— 固定 12px 占位（空白 / 带圈 √），「+」照样对齐 */
+@container (max-width: 300px) {
+  .collect-panel.dock-left .collect-num .lbl-full,
+  .collect-panel.dock-right .collect-num .lbl-full { display: none; }
+  .collect-panel.dock-left .collect-num .lbl-mini,
+  .collect-panel.dock-right .collect-num .lbl-mini { display: inline-flex; }
+  .collect-panel.dock-left .collect-num .lbl,
+  .collect-panel.dock-right .collect-num .lbl { width: 12px; min-width: 12px; justify-content: center; }
+}
+/* 拖拽条（用户 2026-12-15「折叠太蠢，窗口高低应该能调」；2026-12-17 和标题同一排、在正中间）：
+   底部模式是居中的横条把手（在 ◀ ▼ ▶ 正上方），停靠到侧栏后改贴到靠近地图的侧边（拖动改宽度） */
+.collect-resize {
+  width: 30px; height: 8px; flex: none; cursor: ns-resize;
+  display: flex; align-items: center; justify-content: center;
+  touch-action: none;
+}
+.collect-resize::after {
+  content: ''; width: 24px; height: 3px; border-radius: 3px;
+  background: var(--line);
+}
+.collect-resize:hover::after { background: var(--accent); }
+/* 标题行三栏：左（拖拽条 + 标题）/ 中（停靠键，严格居中）/ 右（汇总 + ×）。
+   用 grid 的 1fr auto 1fr 而不是绝对定位居中：◀ ▼ ▶ 在整行正中，又不会和左右文字重叠（用户 2026-12-17） */
+.collect-head {
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 6px;
+  padding: 4px 8px 4px 4px; border-bottom: 1px solid var(--line); flex: none;
+}
+.collect-head-left { display: flex; align-items: center; gap: 6px; min-width: 0; }
+/* 中间一列：上面是调高度的横条把手、下面是停靠键 ◀ ▼ ▶，整体水平居中（用户 2026-12-17） */
+.collect-head-mid { display: flex; flex-direction: column; align-items: center; gap: 1px; }
+.collect-head-right { display: flex; align-items: center; gap: 6px; justify-content: flex-end; min-width: 0; }
+.collect-title { font-size: 13px; font-weight: 600; color: var(--text); flex: none; }
+.collect-head button:not(.collect-dock-btn) { padding: 2px 8px; font-size: 11px; flex: none; }
+/* 收集窗口筛选条（用户 2026-12-17）：只看带钩 + 一转~六转，按钮式开关 */
+.collect-filters {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
+  padding: 4px 10px; border-bottom: 1px solid var(--line); flex: none;
+}
+.collect-filter {
+  padding: 2px 8px; font-size: 11px; line-height: 16px;
+  color: var(--muted); background: rgba(255,255,255,0.04);
+  border: 1px solid var(--line); border-radius: 999px; cursor: pointer;
+}
+.collect-filter:hover { color: var(--text); border-color: var(--accent); }
+.collect-filter.active { color: #0b0e13; background: var(--accent); border-color: var(--accent); font-weight: 600; }
+.collect-list {
+  overflow-y: auto; overflow-x: hidden; padding: 4px 8px 8px;
+  /* 两列；容器窄到放不下两个 320px 时自动落成一列 */
+  display: grid;
+  /* 锁死最多两列；容器太窄时落成一列（用户 2026-12-15：不要出现三列） */
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 12px;
+  align-content: start;
+}
+@media (max-width: 1180px) {
+  .collect-list { grid-template-columns: minmax(0, 1fr); }
+}
+/* 行内布局（用户 2026-12-17）：数字区永远完整显示，物品名称用省略号越缩越短，最窄只剩图标 */
+.collect-row {
+  display: flex; align-items: center; gap: 8px; min-width: 0;
+  padding: 4px 2px; border-bottom: 1px solid rgba(148, 163, 184, 0.1);
+}
+.collect-row.done { opacity: 0.45; }
+/* 图标+名称区的最小宽度 = 图标 22 + 间距 6（min-width: 0 时数字区往左撑会把这里挤到比图标还窄，
+   图标被 overflow:hidden 裁掉 —— 用户 2026-12-17「收集窗口内让图标不能被覆盖，放到最前」） */
+.collect-main { display: flex; align-items: center; gap: 6px; flex: 1 1 0; min-width: 28px; overflow: hidden; cursor: pointer; }
+/* 图标层级压在最前（z-index: 2）：就算数字区真的撑到这一侧，也只会从图标下面过、不会盖住图标 */
+.collect-icon { width: 22px; height: 22px; object-fit: contain; flex: none; position: relative; z-index: 2; }
+.collect-name {
+  flex: 1 1 auto; min-width: 0;
+  font-size: 12px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+/* 侧栏拖到最窄（JS 加 .name-tight）：物品名彻底不显示，只剩图标 —— flex 挤到 0 宽还会因取整露 1px（用户 2026-12-17） */
+.collect-panel.name-tight .collect-name { display: none; }
+/* 名字没了，.collect-main 就只需图标 22px —— 原来 min-width:28（图标+6 间距）会白留 6px 空档，
+   图标和数字区之间看着松（用户 2026-12-17「收集框字是没了，不过还不够紧」） */
+.collect-panel.name-tight .collect-main { min-width: 22px; gap: 0; }
+/* 图标紧贴数字区最左边那个带圈√（.lbl-mini.chk）：最窄态把行内 gap 8px 和左右 padding 2px 全去掉
+   （用户 2026-12-17「再紧些」「贴着√」） */
+.collect-panel.name-tight .collect-row { gap: 0; padding-left: 0; padding-right: 0; }
+.collect-src { font-size: 10px; color: var(--muted); }
+.collect-nums { display: flex; flex-direction: column; gap: 2px; flex: none; }
+.collect-num { display: flex; align-items: center; gap: 4px; font-size: 11px; font-variant-numeric: tabular-nums; }
+.collect-num .lbl { color: var(--muted); width: 58px; min-width: 58px; flex: none; text-align: right; }
+.collect-num.fir .lbl { color: #f87171; }
+.collect-num button { width: 18px; height: 18px; padding: 0; line-height: 1; }
+.collect-num .val {
+  min-width: 48px; width: 48px; text-align: center; color: var(--text);
+  background: var(--panel2); border: 1px solid var(--line); border-radius: 4px;
+  padding: 1px 3px; font: inherit; font-variant-numeric: tabular-nums;
+}
+.collect-num .val:focus { border-color: var(--accent); outline: none; }
+/* 数字框不要原生上下箭头；+- 按钮才是唯一的微调入口 */
+.collect-num .val { -moz-appearance: textfield; appearance: textfield; }
+.collect-num .val::-webkit-inner-spin-button,
+.collect-num .val::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+/* /需要 列同侧栏：不写死宽度、不折行，数字太长就往左撑开，「+」留在行尾不动（用户 2026-12-17） */
+.collect-num .need { color: var(--muted); width: auto; min-width: 34px; flex: 1 0 auto; white-space: nowrap; text-align: right; }
+
 .legend-panel {
   position: absolute; top: 0; right: 0; bottom: 0;
   width: 244px; z-index: 20;
@@ -395,6 +644,13 @@ body.quest-open .info-card { left: 332px; }
 .legend-section.all-off .legend-group { border-left-color: var(--line); color: var(--muted); }
 .legend-section.all-off .legend-group-name { color: var(--muted); }
 .legend-items { padding-left: 14px; }
+/* 组级说明（用户 2026-12-10）：娃娃刷点这类点位是玩家实测汇总，不是官方数据 ——
+   在组里第一排用琥珀色小字提醒一句「未经验证，不保证准确」 */
+.legend-note {
+  font-size: 11px; line-height: 1.45; color: #fbbf24;
+  padding: 1px 6px 3px 22px; opacity: 0.9;
+}
+.legend-note::before { content: '⚠ '; }
 .legend-item {
   display: flex; align-items: center; gap: 7px;
   padding: 3px 4px; border-radius: 5px; cursor: pointer; font-size: 12px;
@@ -426,6 +682,103 @@ body.quest-open .info-card { left: 332px; }
 .legend-name { flex: 1; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .legend-count { color: var(--muted); font-size: 11px; }
 
+/* ---------- 图例「目标物品」（用户 2026-12-09）---------- */
+/* 搜索框 + 结果列表 + 已选物品。栏在 #legend-body 最上面，和图例各组同一套排版。 */
+.legend-wanted { margin-bottom: 12px; }
+/* 嵌进「散落物资」组里（用户 2026-12-09 追加：融进这一类、放最上面）：
+   不占栏，只比组内行高一级；底部虚线跟后面的散落物资行分开。 */
+.legend-wanted-nested { margin: 0 0 4px; padding-bottom: 4px; border-bottom: 1px dashed var(--line); }
+.legend-wanted-nested .wanted-subhead {
+  display: flex; align-items: center; gap: 6px;
+  padding: 2px 4px 3px; font-size: 11px; color: var(--muted);
+}
+.legend-wanted-nested .wanted-subhead-name { color: var(--text); font-size: 12px; }
+.legend-wanted-nested .wanted-subhead-count { font-variant-numeric: tabular-nums; }
+.legend-wanted-nested .wanted-input { font-size: 11.5px; padding: 2px 5px; }
+/* 「散落物资」分类行 + 目标物品检索时的遮罩（用户 2026-12-10）：
+   勾了目标物品，散落物资的分类行就不再代表地图上的东西，整块盖一层半透明方块写明原因。
+   pointer-events:none —— 挡住视线但不挡点击，临时想关某一类仍然点得到。 */
+.legend-loose-rows { position: relative; display: flex; flex-direction: column; }
+.legend-loose-mask {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  text-align: center;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--muted);
+  background: rgba(10, 12, 16, 0.62);
+  border: 1px dashed var(--line);
+  border-radius: 6px;
+  backdrop-filter: blur(1.5px);
+  pointer-events: none;
+}
+.wanted-items { display: flex; flex-direction: column; gap: 4px; }
+.wanted-row { display: flex; align-items: center; gap: 4px; }
+.wanted-input {
+  flex: 1; min-width: 0;
+  background: var(--panel2);
+  border: 1px solid var(--line); border-radius: 5px;
+  color: var(--text); font: inherit; font-size: 12px; padding: 3px 6px;
+}
+.wanted-input:focus { outline: none; border-color: var(--accent); }
+.wanted-clear { flex: none; padding: 0 7px; line-height: 18px; font-size: 13px; }
+.wanted-results {
+  display: flex; flex-direction: column; gap: 1px;
+  max-height: 190px; overflow: auto;
+  border: 1px solid var(--line); border-radius: 5px;
+  background: rgba(11, 14, 19, 0.65);
+}
+.wanted-results.hidden { display: none; }
+.wanted-result {
+  display: flex; align-items: center; gap: 6px;
+  padding: 3px 5px; background: none; border: none; border-radius: 4px;
+  color: var(--text); font: inherit; font-size: 12px; text-align: left; cursor: pointer;
+}
+.wanted-result:hover { background: rgba(34, 211, 238, 0.16); }
+.wanted-result-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wanted-result-meta { flex: none; color: var(--muted); font-size: 10px; font-variant-numeric: tabular-nums; }
+.wanted-thumb { width: 18px; height: 18px; object-fit: contain; flex: none; }
+.wanted-empty, .wanted-hint { color: var(--muted); font-size: 11px; padding: 1px 2px; }
+/* 已添加的物品：一行一件（和普通图例项同一套排版），行下面多一排各图数量 */
+.wanted-list { display: flex; flex-direction: column; gap: 1px; }
+.legend-item--wanted {
+  flex-wrap: wrap; row-gap: 0;
+  border-radius: 5px;
+}
+.legend-item--wanted .legend-name { font-size: 12px; }
+.legend-item-counts {
+  flex: 1 0 100%;              /* 单独占一行：这就是"比平常的图例项多一排" */
+  padding: 0 0 1px 25px;       /* 缩进到跟名字对齐（勾选框 + 图标） */
+  font-size: 10px; line-height: 1.5; color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: normal; word-break: break-word;
+}
+.legend-item-counts .wanted-here { color: var(--accent); font-weight: 600; }
+.legend-remove {
+  flex: none; font-size: 10px; line-height: 1; padding: 2px 4px; border-radius: 4px;
+  background: transparent; color: var(--muted); border: 1px solid var(--line);
+  cursor: pointer; font-variant-numeric: tabular-nums;
+}
+.legend-remove:hover { color: #f87171; border-color: #f87171; }
+.wanted-result.added { opacity: 0.55; }
+/* 地图上的目标标记：虚线光圈呼吸一下，吸引眼睛但不至于闪得难受 */
+/* **必须给 pointer-events: auto**（用户 2026-12-09：「目前标记 axel 鹦鹉雕像后我只能看，点不到」）：
+   父层 `.mapstage-overlay` 是 `pointer-events: none`，普通标记靠 `.map-marker` 单独打开才点得到，
+   高亮层当初漏了这一句 —— 于是圈和图标都成了纯装饰，点它等于点地图。 */
+.wanted-mark { pointer-events: auto; cursor: pointer; }
+.wanted-mark .wanted-halo {
+  animation: wanted-pulse 1.6s ease-in-out infinite;
+  transform-box: fill-box; transform-origin: center;
+}
+@keyframes wanted-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
 /* ---------- 设置对话框 ---------- */
 /* 响应式：宽度跟着视口走，窄屏自动从多列收成一列；高度超了就整体滚动 */
 dialog {
@@ -434,6 +787,15 @@ dialog {
   width: min(980px, 94vw); max-height: 88vh; overflow: auto;
 }
 dialog::backdrop { background: rgba(0,0,0,0.5); }
+/* 发现新版本弹窗（用户 2026-12-20）：说明太长就在框里滚动，不把弹窗撑高 */
+.update-dialog { width: min(560px, 94vw); }
+.update-dialog .update-dialog-notes {
+  margin: 10px 0; padding: 8px 10px; max-height: 220px; overflow: auto;
+  background: var(--panel2); border: 1px solid var(--line); border-radius: 6px;
+  font-size: 12px; line-height: 1.6; white-space: pre-wrap; word-break: break-word;
+  color: var(--muted);
+}
+.update-dialog .dialog-actions button { font-size: 12px; padding: 6px 16px; }
 .settings-form h2 { font-size: 15px; margin-bottom: 8px; }
 /* 「改动即时生效」的说明：没有保存按钮了，这句话必须显眼 */
 .settings-form .settings-live {
@@ -516,6 +878,18 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
    左边版本号、中间状态、右边两个按钮；状态文字 flex:1 撑开，按钮就自然贴到右端，
    状态为空时也不会把按钮拉回左边。
    上面一条细分割线，和上面那堆设置卡片分开（它不在 .settings-grid 里，间距要自己给）。 */
+.settings-gpu {
+  margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line);
+  font-size: 12px;
+}
+.settings-gpu .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.settings-gpu button { font-size: 11px; padding: 4px 10px; margin-left: auto; }
+.settings-gpu .gpu-state { font: 600 12px/1.4 ui-monospace, Consolas, monospace; color: var(--text); }
+.settings-gpu .gpu-state.gpu-hardware { color: #4ade80; }
+.settings-gpu .gpu-state.gpu-degraded { color: #fbbf24; }
+.settings-gpu .gpu-state.gpu-forced { color: var(--muted); }
+.settings-gpu .hint { margin: 4px 0 0; font-size: 11px; }
+.settings-gpu .hint.bad { color: #fbbf24; }
 .settings-update-bar {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
   margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line);
@@ -570,9 +944,57 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 .settings-form .hint.warn { color: #fbbf24; }
 /* 健身宏描述里的「不准确」（用户 2026-12-01）：默认延迟只是猜的，必须让人一眼看见 */
 .settings-form .hint .fit-warn { color: var(--red); font-weight: 600; }
+/* 健身宏的封禁风险提示（用户 2026-12-10）：红字、加粗，别让它混在普通灰色提示里被划过去。
+   不依赖 .settings-form 祖先，设置页挪结构也不掉色。 */
+.hint.fitness-risk {
+  color: #f87171;
+  font-weight: 600;
+  border-left: 2px solid #f87171;
+  padding-left: 8px;
+  margin: 8px 0 4px;
+}
 /* 目录选择：「选择文件夹…」/「打开文件夹」两个小按钮紧跟对应的输入框（设置页里的次要按钮） */
 .settings-form .dir-row { display: flex; gap: 6px; margin: -4px 0 8px; }
 .settings-form .dir-row button { padding: 2px 8px; font-size: 11px; }
+/* 「通过截图识别地址」靠右（用户 2026-12-17） */
+.settings-form .dir-row .dir-row-end { margin-left: auto; }
+/* 「自动获取」日志目录开关（用户 2026-12-23）：开着时用主色标出来 */
+.settings-form #set-logs-auto.active { color: var(--accent); border-color: var(--accent); }
+#shot-path-dialog { width: min(560px, 94vw); }
+/* 两个截图相关弹窗都固定在窗口正中心（用户 2026-12-23） */
+#shot-path-dialog[open], #shot-key-hint-dialog[open] {
+  position: fixed; inset: 0; margin: auto; height: fit-content;
+}
+.sp-wrap h2 { font-size: 15px; margin: 0 0 10px; }
+.sp-lead { margin: 0 0 6px; color: var(--muted); font-size: 12.5px; }
+.sp-steps { margin: 0 0 10px; padding-left: 20px; color: var(--text); font-size: 12.5px; line-height: 1.75; }
+.sp-steps b { color: var(--accent); }
+/* 示例截图（用户 2026-12-23）：游戏右下角路径 + 放大条 */
+.sp-example { margin: 0 0 10px; }
+.sp-example-cap { font-size: 11.5px; color: var(--muted); margin: 0 0 5px; }
+.sp-example-main-wrap { position: relative; width: fit-content; margin: 0 auto; }
+.sp-example-main { display: block; max-width: 100%; max-height: 150px; border: 1px solid var(--line); border-radius: 6px; }
+.sp-example-box {
+  position: absolute; right: 0; bottom: 1.5%; width: 27%; height: 9%;
+  border: 2px solid #f87171; border-radius: 3px; pointer-events: none;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, .45);
+}
+.sp-example-zoom { display: block; width: 100%; margin-top: 6px; border: 1px solid var(--line); border-radius: 6px; }
+.sp-paste {
+  border: 1px dashed var(--line); border-radius: 8px; padding: 22px 12px;
+  text-align: center; color: var(--muted); font-size: 12.5px; cursor: pointer; outline: none;
+}
+.sp-paste:focus, .sp-paste:hover { border-color: var(--accent); color: var(--text); }
+.sp-preview { margin-top: 10px; text-align: center; }
+.sp-preview.hidden { display: none; }
+.sp-preview img { max-width: 100%; max-height: 200px; border: 1px solid var(--line); border-radius: 6px; }
+.sp-status { margin-top: 8px; min-height: 18px; font-size: 12px; color: var(--muted); }
+.sp-status.ok { color: var(--green); }
+.sp-status.err { color: var(--red); }
+/* 「按了 5 次截图键但没收到截图」提示弹窗（用户 2026-12-17） */
+#shot-key-hint-dialog { width: min(460px, 94vw); }
+.skh-msg { margin: 0 0 8px; font-size: 13px; line-height: 1.7; color: var(--text); }
+.skh-msg b { color: var(--yellow); }
 /* 「目录」卡片里的日志识别控件（用户 2026-12-01）：开关 / 重新读取 / 我转生了 */
 .settings-form .ql-ctl { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 6px; }
 .settings-form .ql-ctl button { padding: 3px 9px; font-size: 11px; }
@@ -582,9 +1004,13 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
   background: rgba(34, 211, 238, 0.10);
 }
 .settings-form #set-log-state { margin: 0 0 4px; }
-/* 中间区恢复可伸缩居中（2026-11-24 回退：margin-left:auto 会把按钮组挤重叠） */
-.topbar-center { flex: 0 0 auto; min-width: 0; }
-.topbar .controls { flex: 0 0 auto; }
+/* 「已识别到转生：只识别 X 之后的日志」（用户 2026-12-01）：只在设了切点时出现，
+   用青色区分于上面那行灰字的状态，时间点用琥珀色点出来 */
+.settings-form #set-log-cutoff { margin: 0 0 6px; color: #7dd3fc; line-height: 1.6; }
+.settings-form #set-log-cutoff b { color: #fbbf24; }
+/* 中间区：绝对定位三列 grid（见文件开头 .topbar-center），不参与顶栏 flex 布局 */
+/* 右侧工具（三狗报告等）跟标注工具同一排（用户 2026-12-21 追加）；旋转在第一排右上角 */
+.topbar .controls { flex: 1 1 auto; justify-content: flex-end; }
 
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 .dialog-actions .dialog-left { margin-right: auto; }
@@ -1154,6 +1580,33 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 .story-card.done .story-num b { color: var(--green); }
 .story-empty { padding: 30px 12px; text-align: center; font-size: 12px; line-height: 1.7; color: var(--muted); }
 
+/* 任务栏「剧情」筛选（用户 2026-12-21）：每条主线在「剧情」大组里各自一组（带图标和进度），
+   组内每步一行；不再用橙色粗线分隔 */
+.quest-story-btn { flex: none; }
+.quest-story-head { gap: 6px; }
+.quest-story-head .story-ico { flex: 0 0 20px; width: 20px; height: 20px; border-radius: 4px; font-size: 10px; }
+.quest-story-group { margin-top: 2px; }
+.quest-story-row .quest-row-main { align-items: center; }
+.quest-story-actions { flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 140px; }
+.quest-story-actions .story-jump { margin-left: 0; padding: 2px 6px; font-size: 10.5px; }
+/* 剧情行左侧步骤序号（取代勾选框：勾选状态自动算，完成走右边「完成」按钮） */
+.story-index { flex: none; display: flex; align-items: center; align-self: stretch; padding: 0 6px 0 0; }
+.story-num-circle {
+  width: 18px; height: 18px; display: grid; place-items: center;
+  font-size: 10.5px; border-radius: 50%; color: var(--muted);
+  background: #0b0e13; border: 1px solid var(--line);
+}
+.quest-story-row.checked .story-num-circle { color: var(--accent); border-color: rgba(34, 211, 238, 0.55); }
+.quest-story-row.done .story-num-circle { color: var(--green); border-color: rgba(34, 197, 94, 0.5); }
+.quest-story-actions .quest-row-tick { align-self: center; }
+.quest-story-detail { padding-top: 2px; }
+.quest-story-detail .story-guide img { max-width: 100%; border-radius: 6px; cursor: zoom-in; }
+.quest-story-detail .story-opts { margin-top: 2px; }
+/* 任务栏剧情条目点开的「详情」窗口（复用 #info-card）：内容不再缩进，宽度跟卡片对齐 */
+.info-card .quest-story-detail { margin-top: 4px; padding-left: 0; }
+.info-card .quest-story-detail .story-guide img { max-width: 100%; border-radius: 6px; cursor: zoom-in; }
+.info-card .quest-story-detail .story-items { margin-top: 6px; }
+
 .story-detail { display: flex; flex-direction: column; min-height: 0; }
 .story-detail.hidden { display: none; }
 .story-detail-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
@@ -1167,8 +1620,10 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 }
 .story-step.done { border-color: rgba(34, 197, 94, 0.45); }
 .story-step.choice { border-color: rgba(251, 191, 36, 0.45); }
-.story-check { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; cursor: pointer; }
-.story-check input { margin: 0; cursor: pointer; }
+/* 下一条自动勾选（用户 2026-12-21）：淡蓝高亮 + 「下一个」角标 */
+.story-step.checked { border-color: rgba(34, 211, 238, 0.55); background: rgba(34, 211, 238, 0.07); }
+.story-step.checked .story-check span { color: var(--accent); border-color: rgba(34, 211, 238, 0.55); }
+.story-check { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; cursor: default; }
 .story-check span {
   width: 20px; height: 20px; display: grid; place-items: center;
   font-size: 11px; border-radius: 50%; color: var(--muted);
@@ -1203,14 +1658,33 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 .story-opt b { display: block; margin-bottom: 2px; font-weight: 600; color: #fbbf24; }
 .story-opt.on b { color: var(--accent); }
 .story-opt span { color: var(--muted); }
-/* 跳图后的一行提示（现在带精确落点，提示里会写步骤名 + 楼层） */
-.story-toast {
-  position: fixed; left: 50%; bottom: 58px; transform: translateX(-50%); z-index: 60;
-  padding: 8px 14px; border-radius: 8px; font-size: 12.5px;
-  background: rgba(11, 14, 19, 0.94); color: var(--text);
-  border: 1px solid rgba(34, 211, 238, 0.5);
+/* 全局通知（用户 2026-12-01）：
+   **位置固定 —— 窗口水平居中、贴上方**。原来是 `bottom: 58px` 贴在状态栏上，
+   又小又被底栏压住，用户要求挪到上面来。所有提示都走 renderer/common/notice.js，
+   别再单独加第二种提示条。`pointer-events: none` 是故意的：它飘在地图上，不能挡点击。 */
+.app-notice {
+  position: fixed; left: 50%; top: 56px; transform: translateX(-50%);
+  z-index: 900; max-width: min(760px, calc(100vw - 32px));
+  padding: 9px 16px; border-radius: 10px;
+  font-size: 12.5px; line-height: 1.5; text-align: center;
+  background: rgba(11, 14, 19, 0.96); color: var(--text);
+  border: 1px solid rgba(34, 211, 238, 0.55);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+  animation: app-notice-in 0.18s ease-out;
 }
-.story-toast.hidden { display: none; }
+.app-notice.hidden { display: none; }
+/* 提醒级（原来是顶部那条琥珀色横栏）：位置不变，换个颜色 */
+.app-notice.warn {
+  background: rgba(251, 191, 36, 0.96); color: #1c1917;
+  border-color: #f59e0b;
+}
+/* 大地图模式下顶栏被藏起来了，通知跟着上移，不然上方空一大块 */
+body.bigmap .app-notice { top: 14px; }
+@keyframes app-notice-in {
+  from { opacity: 0; transform: translate(-50%, -6px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
 
 /* ---------- 攻略正文（富文本）+ 截图 ---------- */
 .story-guide.rich { color: var(--text); }
@@ -1314,6 +1788,8 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 .about-form h2 { font-size: 15px; margin-bottom: 10px; }
 .about-title { display: flex; align-items: center; gap: 8px; font-size: 15px; margin-bottom: 9px; }
 .about-ver { font-size: 11px; color: var(--muted); border: 1px solid var(--line); padding: 1px 7px; border-radius: 999px; }
+/* 构建时间（用户 2026-12-01）：和版本号并排，验"自动更新有没有真的换掉文件"用 */
+.about-build { font-size: 11px; color: var(--muted); opacity: 0.75; margin-left: 2px; }
 .about-desc { color: var(--muted); font-size: 12px; line-height: 1.7; margin-bottom: 11px; }
 .about-feats { list-style: none; display: grid; gap: 6px; margin-bottom: 12px; }
 .about-feats li { font-size: 12px; line-height: 1.55; padding-left: 14px; position: relative; }
@@ -1352,6 +1828,9 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 .room-state.connecting { color: #fbbf24; border-color: rgba(251, 191, 36, 0.45); }
 .room-state.error { color: #f87171; border-color: rgba(248, 113, 113, 0.45); }
 .room-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+/* 三个共享开关横着排（用户 2026-12-17）：放不下时再换行 */
+.room-share-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; margin-bottom: 8px; }
+.settings-form .room-share-row label.row { display: flex; align-items: center; gap: 6px; margin-bottom: 0; color: var(--text); white-space: nowrap; flex: none; }
 .room-actions { display: flex; align-items: center; gap: 8px; margin-top: 4px; flex-wrap: wrap; }
 .room-hint { font-size: 11px; color: var(--muted); }
 .room-hint.ok { color: #34d399; }
@@ -1415,34 +1894,96 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
   display: flex; align-items: center; justify-content: center;
   font-size: 13px; line-height: 1; border-radius: 5px;
 }
-.quest-tools { padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.quest-tools { position: relative; padding: 8px 8px; border-bottom: 1px solid var(--line); }
+/* 两排 chips + 竖排「清筛 / 还原」单独一行（用户 2026-12-17）：按钮高度只跟这两排齐平，
+   不再拉到搜索框和下拉行那么高；右边缘仍和搜索框 / 下拉行对齐 */
+.quest-chips-row { display: flex; align-items: stretch; gap: 6px; margin-top: 6px; }
 #quest-q {
   width: 100%; padding: 5px 8px; font-size: 12px;
   background: var(--panel2); color: var(--text);
   border: 1px solid var(--line); border-radius: 6px;
 }
 #quest-q:focus { outline: none; border-color: var(--accent); }
-.quest-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+/* 「清筛 / 还原」（用户 2026-12-17 晚）：竖排，贴在筛选框里的最右侧，高度只占两排 chips */
+#qc-showall {
+  flex: none; width: 24px; padding: 4px 0; margin: 0;
+  display: flex; align-items: center; justify-content: center;
+  writing-mode: vertical-rl; text-orientation: upright;
+  letter-spacing: 2px; line-height: 1; border-radius: 8px;
+  white-space: nowrap; cursor: pointer;
+}
+/* 「队伍 / 个人」模式开关（用户 2026-12-23）：和「清筛」一样竖排在筛选框最右侧 */
+#qc-peer {
+  flex: none; width: 24px; padding: 4px 0; margin: 0;
+  display: flex; align-items: center; justify-content: center;
+  writing-mode: vertical-rl; text-orientation: upright;
+  letter-spacing: 2px; line-height: 1; border-radius: 8px;
+  white-space: nowrap; cursor: pointer;
+}
+#qc-peer.active { background: rgba(34,211,238,0.16); color: var(--accent); border-color: var(--accent); }
+#qc-peer.hidden { display: none; }
+/* 用户 2026-12-17：chips 拆成两排显式排 */
+.quest-chips { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.quest-chip-row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 /* 「已完成 + 不想做/失败」是一对归档筛选（用户 2026-11-15：这两个要在同一排）：
    包成 inline-flex 后要么一起在上一行、要么整对换到下一行，不会被拆开。 */
 .chip-pair { display: inline-flex; gap: 4px; }
 .chip {
-  padding: 2px 8px; font-size: 11px; border-radius: 10px;
+  padding: 2px 7px; font-size: 11px; border-radius: 10px;
   background: var(--panel2); color: var(--muted); border: 1px solid var(--line);
+  white-space: nowrap;
 }
 .chip:hover { color: var(--text); border-color: var(--accent); }
 .chip.active { background: rgba(34,211,238,0.16); color: var(--accent); border-color: var(--accent); }
+/* 收集页识物窗口跳任务时的临时「显示全部」：筛选这一整块盖一层，不让点；
+   点一下 = 恢复原本的位置与筛选（用户 2026-12-17） */
+.quest-tools-cover {
+  position: absolute; inset: 0; z-index: 6;
+  display: flex; align-items: center; justify-content: center;
+  padding: 6px 12px; text-align: center; cursor: pointer;
+  background: rgba(15, 23, 42, 0.84);
+  backdrop-filter: blur(1.5px);
+  color: var(--accent); font-size: 11px; font-weight: 600; line-height: 1.6;
+}
+.quest-tools-cover:hover { background: rgba(15, 23, 42, 0.92); }
+.quest-tools-cover.hidden { display: none; }
+/* 队伍模式强制取消「商人分组」（用户 2026-12-23）：按钮变灰不可点 */
+#qc-group:disabled { opacity: 0.4; cursor: default; }
+#qc-group:disabled:hover { color: var(--muted); border-color: var(--line); }
 .quest-selects { display: flex; gap: 6px; margin-top: 6px; }
 .quest-selects select {
   flex: 1; min-width: 0; padding: 3px 6px; font-size: 11px;
   background: var(--panel2); color: var(--text);
   border: 1px solid var(--line); border-radius: 6px;
 }
-.quest-list { flex: 1; overflow-y: auto; padding: 0 6px 10px; }
-.quest-foot {
-  padding: 6px 10px; border-top: 1px solid var(--line);
-  font-size: 11px; color: var(--muted);
+/* 「商人分组」（用户 2026-12-17，和「藏身处」换了位置）：和旁边两个下拉同高同风格 */
+.quest-selects .chip {
+  flex: none; padding: 3px 8px; border-radius: 6px; font-size: 11px; line-height: 1.25;
 }
+/* 「藏身处」筛选（用户 2026-12-17，和「商人分组」换了位置后是 chips 第二排的一颗 chip） */
+.quest-hideout-btn { flex: none; }
+/* 藏身处升级明细：需求物品图标 + 「需战局内找到」红字 */
+.hideout-req-icon { width: 16px; height: 16px; flex: none; object-fit: contain; margin-top: 1px; }
+.hideout-req-fir { color: #f87171; font-size: 11px; flex: none; }
+/* 藏身处升级行（用户 2026-12-17）：左侧没有勾选框，右侧「完成」按钮做大 */
+.hideout-row .quest-detail { padding-left: 8px; }
+.hideout-actions { align-self: center; flex: none; }
+.hideout-done-btn {
+  padding: 6px 14px; font-size: 13px; font-weight: 600; line-height: 1.25;
+  border-radius: 7px; cursor: pointer; white-space: nowrap;
+  background: rgba(34,211,238,0.12); color: var(--accent);
+  border: 1px solid rgba(34,211,238,0.45);
+}
+.hideout-done-btn:hover { background: rgba(34,211,238,0.22); border-color: var(--accent); }
+.hideout-done-btn.on { background: rgba(34,197,94,0.14); color: var(--green); border-color: rgba(34,197,94,0.5); }
+.hideout-done-btn.on:hover { background: rgba(34,197,94,0.24); }
+/* 已完成的藏身处行（用户 2026-12-17）：只留一排任务名，高度压成单行，右侧「已完成」按钮缩小 */
+.hideout-row.compact { contain-intrinsic-size: auto 28px; }
+.hideout-main-compact { align-items: center; padding: 2px 6px; }
+.hideout-main-compact .quest-row-name { font-size: 11.5px; line-height: 1.3; opacity: 0.85; }
+.hideout-done-btn.compact { padding: 1px 7px; font-size: 10.5px; font-weight: 500; border-radius: 6px; line-height: 1.5; }
+/* 藏身处按设施分成二级组（用户 2026-12-21，取代原来的橙色粗线） */
+.quest-list { flex: 1; overflow-y: auto; padding: 0 6px 10px; }
 
 /* 商人大组 */
 .quest-trader-group { margin-top: 6px; }
@@ -1465,8 +2006,26 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 .quest-trader-en { font-size: 10px; color: var(--muted); }
 .quest-trader-count { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .quest-trader-checked { color: var(--accent); }
+/* 二级分类全部完成（用户 2026-12-21 改）：标题栏不再整条变淡蓝，只把计数换成一个绿勾 */
+.quest-done-check { color: var(--green); font-weight: 700; font-size: 13px; }
 /* 商人分组折叠时，下面的任务行整块收起（以前中间还有一层"阶段"小节，已按用户要求删掉） */
 .quest-trader-group.collapsed .quest-rows { display: none; }
+/* 整桶分组（已完成 / 未完成）：body 里是商人组，折叠时整块收起 */
+.quest-trader-group.collapsed .quest-bucket-body { display: none; }
+.quest-bucket > .quest-bucket-head { border-left-color: #86efac; }
+/* 有二级分类的一级桶头跟着内容滚走，不贴在任务栏顶部（用户 2026-12-21） */
+.quest-trader-head.quest-bucket-head.has-subgroups { position: static; }
+.quest-bucket-body > .quest-trader-group:first-child { margin-top: 2px; }
+/* 桶里的二级组（未完成的商人组 / 藏身处设施 / 剧情主线）：左内缩 + 前导「-」，
+   一眼看出是二级分类（用户 2026-12-21） */
+.quest-bucket-body .quest-trader-group { margin-left: 14px; }
+.quest-bucket-body > .quest-trader-group > .quest-trader-head::before {
+  content: '-';
+  flex: none;
+  margin-right: -2px;
+  color: var(--muted);
+  font-weight: 700;
+}
 
 /* 任务行 */
 /* 屏外的行不排版也不画：任务库 559 条、一屏只看得到十几条，整表重画时
@@ -1573,10 +2132,20 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 /* 任务行右上角：「详情」在上、「完成」在下（用户指定：完成按钮要在详情按钮下方，
    不在详情卡内部）。竖排 + stretch 让两颗按钮同宽，视觉上是一组。
    父级 .quest-row-main 是 align-items: flex-start，所以这一行展开后
-   操作区仍旧钉在右上角，不会跟着内容掉到最右下。 */
+   操作区仍旧钉在右上角，不会跟着内容掉到最右下。
+   已完成的行最左边还有一个绿色 √（用户 2026-12-09 要求），所以这里横向两栏：
+   [√][竖排按钮列]。 */
 .quest-row-actions {
-  flex: none; display: flex; flex-direction: column; align-items: stretch;
-  gap: 3px; padding-top: 1px;
+  flex: none; display: flex; flex-direction: row; align-items: flex-start;
+  gap: 5px; padding-top: 1px;
+}
+.quest-row-action-btns {
+  flex: none; display: flex; flex-direction: column; align-items: stretch; gap: 3px;
+}
+/* 已完成行左侧的绿色 √：纯装饰（状态在 .quest-row-done 的文案里也有），不挡点击 */
+.quest-row-tick {
+  flex: none; color: #22c55e; font-size: 13px; line-height: 16px; font-weight: 700;
+  text-shadow: 0 0 6px rgba(34, 197, 94, 0.45);
 }
 .quest-detail-btn {
   font-size: 10px; padding: 0 6px; line-height: 16px;
@@ -1614,26 +2183,120 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
   padding: 6px 0 0; margin-top: 6px;
   border-top: 1px dashed var(--line);
 }
-.anno-row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.anno-row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; position: relative; }
+/* ---------- 更多工具（用户 2026-12-21）----------
+   主界面「更多工具」旁边的小窗：默认收着 5 个工具按钮；点「编辑」后可拖动按钮
+   在主界面与这里之间切换显示位置，并调整先后顺序。 */
+.toolbar-pinned { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.toolbar-pinned:empty { display: none; }
+.more-tools-pop {
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 240;
+  width: 230px; padding: 8px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .45);
+  display: flex; flex-direction: column; gap: 6px;
+}
+.more-tools-pop.hidden { display: none; }
+.more-tools-title { font-size: 11px; color: var(--muted); padding: 0 2px; }
+.more-tools-list { display: flex; flex-direction: column; gap: 5px; min-height: 14px; }
+.more-tools-list button { width: 100%; text-align: left; }
+.more-empty { font-size: 12px; color: var(--muted); padding: 5px 2px; }
+.more-tools-hint { font-size: 11px; color: var(--muted); line-height: 1.45; }
+.more-tools-hint.hidden { display: none; }
+.more-tools-foot { display: flex; justify-content: flex-end; border-top: 1px dashed var(--line); padding-top: 6px; }
+/* 编辑态：两个区域都画出虚线框当拖放目标；主界面那个空着时给一句提示 */
+body.toolbar-editing #toolbar-pinned {
+  display: inline-flex; min-width: 86px; min-height: 24px; padding: 2px 4px;
+  border: 1px dashed var(--accent); border-radius: 6px;
+}
+body.toolbar-editing #toolbar-pinned:empty::after { content: '拖到主界面'; font-size: 11px; color: var(--muted); padding: 0 3px; }
+body.toolbar-editing .more-tools-list {
+  min-height: 28px; padding: 3px;
+  border: 1px dashed var(--accent); border-radius: 6px;
+}
+.tool-drag { cursor: grab; touch-action: none; }
+.tool-drag.dragging { opacity: .4; }
+/* 竖线：把"读工具"（坐标/尺子/取消）和前面的落笔工具分开 */
+.anno-sep { width: 1px; height: 16px; flex: none; margin: 0 5px; background: var(--line); }
 .anno-tag { font-size: 11px; color: var(--accent); font-weight: 600; margin-right: 2px; }
-.anno-tool, .anno-widths button, #anno-undo, #anno-clear, #anno-cancel {
+/* 「标注」可点：展开 / 收起右边这一串标注工具（用户 2026-12-21） */
+.anno-toggle {
+  display: inline-flex; align-items: center; gap: 3px; padding: 2px 4px;
+  background: transparent; border: 0; cursor: pointer; font-family: inherit;
+}
+.anno-toggle:hover { color: var(--accent); }
+.anno-caret { display: inline-block; font-size: 10px; transition: transform .12s ease; }
+.anno-bar.collapsed .anno-caret { transform: rotate(-90deg); }
+.anno-bar.collapsed .anno-tools { display: none; }
+.anno-tools { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; flex: 0 1 auto; min-width: 0; }
+.anno-tool, .anno-select, #anno-undo, #anno-clear, #anno-cancel {
   padding: 3px 8px; font-size: 11px; border-radius: 6px; cursor: pointer;
   background: var(--panel2); color: var(--text); border: 1px solid var(--line);
 }
-.anno-tool.active, .anno-widths button.active {
+.anno-tool.active {
   background: rgba(34,211,238,0.16); color: var(--accent); border-color: var(--accent);
 }
-.anno-tool:hover, .anno-widths button:hover,
+/* 手动旋转（2026-12-14）：钉在工具条最右侧，不跟着标注工具一起折行到左边 */
+.anno-rotate { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+.anno-rotate input[type="range"] {
+  width: 120px; height: 16px; cursor: pointer; accent-color: var(--accent);
+  background: transparent;
+}
+/* 角度数字：平时看着像文字，点一下变可输入的 number（用户 2026-12-21） */
+#anno-rotate-val {
+  width: 42px; height: 20px; padding: 0 2px; font-size: 11px; color: var(--text);
+  text-align: right; font-variant-numeric: tabular-nums;
+  background: transparent; border: 1px solid transparent; border-radius: 4px;
+  -moz-appearance: textfield; appearance: textfield;
+}
+#anno-rotate-val::-webkit-inner-spin-button,
+#anno-rotate-val::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+#anno-rotate-val:hover { border-color: var(--line); }
+#anno-rotate-val:focus {
+  outline: none; border-color: var(--accent); background: var(--panel2);
+  color: var(--accent);
+}
+#anno-rotate-val:focus { cursor: text; }
+.anno-deg { font-size: 11px; color: var(--text); margin-left: -4px; }
+.anno-tool:hover, .anno-select:hover,
 #anno-undo:hover, #anno-clear:hover, #anno-cancel:hover { border-color: var(--accent); color: var(--accent); }
 /* 「取消」= 退出标注：有工具选着时才可点（没在标注模式时点它没有意义） */
 #anno-cancel { margin-left: 2px; }
 #anno-cancel:not(:disabled) { border-color: var(--accent); color: var(--accent); }
 #anno-cancel:disabled { opacity: 0.45; cursor: default; }
 #anno-cancel:disabled:hover { border-color: var(--line); color: var(--text); }
-.anno-colors { display: flex; gap: 3px; margin: 0 4px; }
-.anno-color { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--line); cursor: pointer; padding: 0; }
-.anno-color.active { border-color: #fff; }
+.anno-select { padding: 2px 4px; height: 22px; max-width: 76px; }
+.anno-select:focus { outline: none; border-color: var(--accent); color: var(--accent); }
 .mapstage.drawing { cursor: crosshair; }
+/* 坐标值工具：跟随鼠标的小浮标（放在 #map-root 里，用 fixed 定位不受地图缩放影响） */
+.coord-readout {
+  position: fixed; z-index: 60; pointer-events: none;
+  display: flex; align-items: center; gap: 7px;
+  padding: 5px 9px; border-radius: 7px;
+  background: rgba(11,14,19,0.92); border: 1px solid var(--accent);
+  box-shadow: 0 4px 16px rgba(0,0,0,0.5);
+  font-size: 11px; color: var(--muted); white-space: nowrap;
+}
+.coord-readout.hidden { display: none; }
+.coord-readout b { color: var(--accent); font-weight: 600; }
+.coord-readout span { color: var(--text); font-variant-numeric: tabular-nums; font-size: 12px; }
+.coord-readout em { font-style: normal; opacity: 0.7; }
+.coord-readout.copied { border-color: #4ade80; }
+.coord-readout.copied em { color: #4ade80; opacity: 1; }
+#map-root.coord-mode { cursor: crosshair; }
+/* 尺子模式：所有地图图标都不吃点击（否则点图标弹信息卡、尺子取不到点） */
+#map-root.measure-mode { cursor: crosshair; }
+#map-root.measure-mode .map-marker,
+#map-root.measure-mode .right-pin,
+#map-root.measure-mode .peer-mark,
+#map-root.measure-mode .quest-mark-layer,
+#map-root.measure-mode .quest-layer,
+/* 子元素自己写了 pointer-events:auto，光给父层设 none 不够 */
+#map-root.measure-mode .map-marker *,
+#map-root.measure-mode .right-pin *,
+#map-root.measure-mode .peer-mark *,
+#map-root.measure-mode .quest-dot,
+#map-root.measure-mode .quest-spot { pointer-events: none !important; }
 /* 任务详情卡里的按钮行 */
 .info-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .info-actions button {
@@ -1678,7 +2341,9 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 }
 
 /* ---------- 弹窗通用样式（现在只有「转生确认」用） ---------- */
-.prestige-dialog { width: min(520px, 94vw); }
+/* 转生弹窗做宽一点（用户 2026-12-01）：正文要放"转生时间 / 转生次数"两行事实，
+   520px 太挤，按钮也会换行成一堆。 */
+.prestige-dialog { width: min(720px, 96vw); }
 .prestige-dialog[open] { position: fixed; inset: 0; margin: auto; height: fit-content; max-height: 86vh; }
 .qls-dialog h2 { font-size: 15px; margin: 0 0 10px; }
 .qls-list { margin: 0 0 10px; padding-left: 18px; }
@@ -1712,8 +2377,70 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 .goon-alert-empty { padding: 8px 9px; font-size: 12px; color: var(--muted); }
 .goon-alert-note { font-size: 11.5px; color: var(--muted); line-height: 1.6; margin: 10px 0 0; }
 
-/* 转生确认弹窗（用户 2026-11-22）：独立于「日志识别任务」的风险提示 */
-.prestige-dialog .prestige-text { font-size: 12.5px; line-height: 1.75; color: #fbbf24; margin: 0 0 10px; }
+/* 手机投影（2026-12-14） */
+.mobile-dialog {
+  width: min(380px, 92vw);
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  height: fit-content;
+}
+.mobile-dialog h3 { font-size: 15px; color: var(--accent); margin: 0 0 8px; }
+.mobile-dialog .mobile-lead { font-size: 12.5px; line-height: 1.7; color: var(--text); margin: 0 0 10px; }
+/* 二维码必须白底：QR 是纯黑模块，放在深色面板上扫不出来（不是审美问题，是能不能扫的问题） */
+.mobile-qr {
+  width: 232px; height: 232px;
+  margin: 0 auto 12px;
+  padding: 8px;
+  background: #fff;
+  border-radius: 10px;
+  display: flex; align-items: center; justify-content: center;
+}
+.mobile-qr svg { width: 100%; height: 100%; display: block; }
+.mobile-qr:empty { display: none; }
+.mobile-url { display: flex; gap: 6px; margin-bottom: 8px; }
+.mobile-url input {
+  flex: 1; min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--line); border-radius: 6px;
+  background: var(--panel2); color: var(--text);
+  font: 11.5px/1.6 ui-monospace, Consolas, monospace;
+}
+.mobile-url button { padding: 4px 10px; flex: none; }
+.mobile-hint { font-size: 11.5px; line-height: 1.65; color: var(--muted); margin: 0 0 10px; }
+.mobile-hint.warn { color: #fbbf24; }
+.mobile-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.mobile-actions button { padding: 5px 14px; }
+.mobile-actions .hide { display: none; }
+/* 关服务端是不可逆的（手机立刻断，本机联机也跟着断），按钮得看得出来不是普通操作 */
+.mobile-actions button.stop { color: var(--red); border-color: rgba(248, 113, 113, 0.45); }
+.mobile-actions button.stop:hover { background: rgba(248, 113, 113, 0.14); }
+.mobile-actions button.stop:disabled { opacity: 0.5; }
+
+/* 转生确认弹窗（用户 2026-11-22）：独立于「日志识别任务」的风险提示 */.prestige-dialog .prestige-text { font-size: 12.5px; line-height: 1.75; color: #fbbf24; margin: 0 0 10px; }
+/* 顶上那两行事实（用户 2026-12-01）：转生时间 / 转生过几次。
+   放在选项列表**上面**，先给结论再让人选，不用从正文里抠。 */
+.prestige-facts {
+  display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px;
+}
+.prestige-facts > div {
+  flex: 1 1 200px; min-width: 0;
+  display: flex; align-items: baseline; gap: 8px;
+  padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px;
+  background: rgba(125, 211, 252, 0.06);
+}
+.prestige-facts dt { font-size: 11px; color: var(--muted); flex: none; }
+.prestige-facts dd {
+  margin: 0; font-size: 13px; font-weight: 600; color: #7dd3fc;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.prestige-facts dd.unknown { color: var(--muted); font-weight: 500; }
+/* 历次转生（转生过多次才出现，用户 2026-12-01）：占满一行，放不下就换行，别用省略号截掉 */
+.prestige-facts > div#prestige-hist-row { flex: 1 0 100%; }
+.prestige-facts #prestige-hist {
+  white-space: normal; overflow: visible; text-overflow: clip;
+  font-size: 12px; font-weight: 500; color: #a9b6c9;
+}
 .prestige-dialog .prestige-list { margin: 0 0 10px; padding-left: 18px; }
 .prestige-dialog .prestige-list li { font-size: 12px; line-height: 1.7; color: var(--text); margin-bottom: 6px; }
 .prestige-dialog .prestige-list li b { color: #7dd3fc; }
@@ -1722,10 +2449,28 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 .prestige-actions button.danger { color: #f87171; border-color: rgba(248,113,113,0.5); }
 .prestige-actions button.danger:hover { background: rgba(248,113,113,0.12); }
 
+/* 弹窗里的元素一旦写了 display:flex，`[hidden]` 就失效了 ——
+   作者样式压过浏览器默认的 `[hidden]{display:none}`。结果就是：明明有自动切点，
+   手动时间框还是摊在那儿，跟上面的「历次转生」重复一遍（2026-12-01 截图发现）。
+   这里统一兜底，让 hidden 属性说了算。 */
+.prestige-dialog [hidden] { display: none !important; }
+
 /* 手动选择转生时间（用户 2026-11-22） */
-.prestige-manual { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; padding: 8px 10px; border: 1px solid #2a3444; border-radius: 8px; }
+.prestige-manual { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; padding: 8px 10px; border: 1px solid #2a3444; border-radius: 8px; }
 .prestige-manual label { font-size: 12px; color: var(--text); display: flex; align-items: center; gap: 6px; }
-.prestige-manual input[type="datetime-local"] { background: #11161f; color: var(--text); border: 1px solid #2a3444; border-radius: 6px; padding: 4px 6px; font-size: 12px; }
+.prestige-manual input[type="datetime-local"] { background: #11161f; color: var(--text); border: 1px solid #2a3444; border-radius: 6px; padding: 4px 6px; font-size: 12px; cursor: pointer; }
+
+/* 转生过多次时列出的历次时刻（用户 2026-12-01）：点一下就填进上面的输入框 */
+.prestige-picks { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.prestige-picks-tip { font-size: 11px; color: var(--muted); }
+.prestige-pick {
+  font: inherit; font-size: 11.5px; line-height: 1.5; cursor: pointer;
+  padding: 3px 8px; border-radius: 999px;
+  background: rgba(125, 211, 252, 0.1); color: #7dd3fc;
+  border: 1px solid rgba(125, 211, 252, 0.32);
+}
+.prestige-pick:hover { background: rgba(125, 211, 252, 0.2); border-color: rgba(125, 211, 252, 0.55); }
+.prestige-pick:active { transform: translateY(1px); }
 
 /* 设置卡片里的小分栏（用户 2026-11-23：雷达与指南针分成上下两栏） */
 .settings-sub { border-top: 1px dashed rgba(148, 163, 184, 0.18); margin-top: 12px; padding-top: 10px; }
@@ -1738,7 +2483,7 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
    这里强制展开 —— 顶栏被藏了，没有开关能再点。 */
 body.bigmap .topbar,
 body.bigmap .statusbar { display: none !important; }
-body.bigmap .workarea { flex: 1; min-height: 0; }
+body.bigmap .workarea { flex: 1; min-height: 0; margin-top: 50px; }
 /* 大地图里不显示「日志识别任务」那一排（用户 2026-11-23） */
 body.bigmap #quest-log-sync { display: none !important; }
 /* 大地图里图例是强制展开的，× 点了也没用 —— 藏掉，免得以为能关（用户 2026-11-23） */
@@ -1748,10 +2493,25 @@ body.bigmap #legend-panel { transform: none !important; }
 body.bigmap { background: #0b0e13; overflow: hidden; }
 
 /* ---------- 大地图头部（用户 2026-11-23）：地图名 + 楼层 ---------- */
+#bigmap-close-bar { display: none; }
+body.bigmap #bigmap-close-bar {
+  display: flex; align-items: center; justify-content: center;
+  position: fixed; top: 0; left: 0; right: 0;
+  width: 100vw; height: 50px;
+  z-index: 90;
+  margin: 0; padding: 0;
+  border: 0; border-bottom: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 0;
+  background: rgba(15, 23, 42, 0.94);
+  color: #e2e8f0; font-size: 17px; font-weight: 700; letter-spacing: 1px;
+  cursor: pointer;
+}
+body.bigmap #bigmap-close-bar:hover { background: rgba(220, 38, 38, 0.85); color: #fff; }
+body.bigmap #bigmap-close-bar:active { background: rgba(185, 28, 28, 0.95); }
 #bigmap-head { display: none; }
 body.bigmap #bigmap-head {
   display: flex; align-items: center; gap: 18px;
-  position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+  position: absolute; top: 60px; left: 50%; transform: translateX(-50%);
   z-index: 60;
   padding: 6px 18px;
   border-radius: 12px;
@@ -1786,9 +2546,7 @@ body.bigmap #bigmap-floors button.active {
 }
 
 /* ---------- 卫星图 / 抽象图切换（用户 2026-11-24） ---------- */
-/* 绝对定位：不参与布局，切不切换都不会让「地图」选择框左右移动（用户 2026-11-24） */
-.topbar-center { position: relative; }
-/* 回到流内、放在地图下拉框右边：切换时只有「楼层」会动，地图框不动，也不压别的按钮 */
+/* .topbar-center 的位置由文件开头的绝对定位 grid 负责（2026-12-21 改为窗口正中对齐） */
 .render-mode { display: inline-flex; gap: 0; white-space: nowrap; margin-right: 8px; }
 .render-mode.hidden { visibility: hidden; }
 .render-mode button {
@@ -1891,18 +2649,39 @@ body.bigmap #bigmap-floors button.active {
 }
 .ui-scale select:hover { border-color: var(--accent); color: var(--accent); }
 
-/* ---------- 顶部横栏提示 ---------- */
-.quest-notice {
-  position: fixed; top: 0; left: 0; right: 0; z-index: 300;
-  padding: 10px 44px 10px 16px;
-  text-align: center; font-size: 13px; line-height: 1.5;
-  background: rgba(251, 191, 36, 0.96); color: #1c1917;
-  border-bottom: 2px solid #f59e0b;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
-  cursor: pointer;
+/* 顶部横栏提示已并入 .app-notice（用户 2026-12-01：通知位置要固定在一处）。
+   原来这里是一整条琥珀色横栏，现在改用 .app-notice.warn，位置同上、只是换颜色。 */
+
+/* Fandom 钥匙刷点截图（用户 2026-12-02）：信息窗里的缩略图网格 */
+.key-shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; margin: 4px 0 8px; }
+.key-shots figure { margin: 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: rgba(255,255,255,.02); }
+.key-shots img { display: block; width: 100%; height: 88px; object-fit: cover; cursor: zoom-in; }
+.key-shots figcaption { padding: 3px 5px; font-size: 10px; line-height: 1.35; color: var(--muted); }
+/* 物品图标格（娃娃刷点 / 散落物资信息窗，用户 2026-12-09：「图片太大了，应该把图片放小，
+   放四列图片」）。原来的 auto-fill/140px 一屏只放得下两列、图标 88px 高，一个散落点动辄
+   20+ 种物品，卡片被拉得比窗口还长。这里固定四列、图标 contain 收到 40px（物品图标是
+   带透明边的方形渲染图，cover 会裁掉边角），名字单行省略，完整名字在 title 里。 */
+.key-shots--icons { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.key-shots--icons img { height: 40px; object-fit: contain; padding: 2px; box-sizing: border-box; }
+.key-shots--icons figcaption {
+  padding: 2px 3px; font-size: 9px; line-height: 1.3; text-align: center;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.quest-notice.hidden { display: none; }
-.quest-notice::after {
-  content: '×'; position: absolute; right: 14px; top: 50%;
-  transform: translateY(-50%); font-size: 18px; opacity: 0.6;
-}
+
+/* 「获取方式」刷点（renderer/common/key-spawns.js）：
+   Boss 行在最前、不写地图；下面按地图分组，每张图一个编号、图内多条不编号。 */
+.key-boss-list { margin: 3px 0 5px; }
+.key-boss { font-size: 12px; color: #c8d4e2; line-height: 1.5; }
+.key-map-list { margin-top: 3px; }
+.key-map { margin-top: 6px; }
+.key-map-name { font-size: 12px; font-weight: 600; color: #dfe8f3; line-height: 1.5; }
+.key-map-no { color: var(--muted); font-weight: 400; }
+.key-map-item { font-size: 12px; color: var(--muted); line-height: 1.45; padding-left: 16px; margin: 1px 0; }
+.key-more { margin-top: 3px; }
+
+/* 「游戏日志目录错误或为空」（用户 2026-12-02）：跟输入框同一行，红色小字 */
+.logs-bad { margin-left: 8px; color: var(--red); font-size: 11px; white-space: nowrap; }
+
+/* 「我没转生」（用户 2026-12-02）：否定操作，用红边区分于旁边那颗普通的「我转生了」 */
+.settings-form .ql-ctl .ql-deny { color: var(--red); border-color: rgba(248, 113, 113, 0.45); }
+.settings-form .ql-ctl .ql-deny:hover { background: rgba(248, 113, 113, 0.10); }

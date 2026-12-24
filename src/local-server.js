@@ -14,6 +14,18 @@
  */
 
 const os = require('os');
+const path = require('path');
+
+// 手机投影的静态资源根。放在仓库根下（不是 src/ 里），因为 data/ 本来就在那儿，
+// 打包进 asar 之后 fs 照样能读（Electron 对 asar 的 fs 是透明的）。
+// 目录不存在也不该让服务端起不来 —— serveWeb 会一路 404，应用照常跑。
+const ROOT = path.join(__dirname, '..');
+const WEB = {
+  dir: path.join(ROOT, 'web', 'm'),
+  mapsDir: path.join(ROOT, 'data', 'maps'),
+  tilesDir: path.join(ROOT, 'data', 'tiles'),
+  dumpPath: path.join(ROOT, 'data', 'maps-dump.json'),
+};
 
 // 服务端本体是"延迟可用"的：万一打包时漏了 server/（或者 asar 里少了 package.json），
 // 也要让应用能正常启动 —— 只是设置页那个按钮报错，而不是整个 app 起不来。
@@ -120,6 +132,9 @@ async function start(opts = {}) {
     port: wantPort,
     maxConnPerIp: opts.maxConnPerIp || DEFAULT_MAX_CONN_PER_IP,
     logLevel: opts.logLevel || 'info',
+    // 手机投影：把 web/m + 地图资源挂到 /m/ 下。不传的话服务端只认 /healthz /ws，
+    // 独立部署的联机服务器就是这么跑的（那边没有这些文件，也不该有）。
+    web: WEB,
     logger: (line) => {
       pushLog(line);
       if (onLog) { try { onLog(line); } catch {} }
@@ -139,7 +154,7 @@ async function start(opts = {}) {
     // 起起来之后的错误（比如被系统回收端口）只记下来，不把应用搞崩
     s.server.on('error', (e) => {
       lastError = errText(e, port);
-      pushLog(`[local] 服务端错误：${lastError}`);
+      pushLog(`[联机] 服务端错误：${lastError}`);
     });
     return { ok: true, state: state() };
   } catch (e) {
@@ -171,11 +186,21 @@ function running() {
   return !!srv;
 }
 
+/**
+ * 手机端标记（任务点 / 右键标点）：主进程塞进来，手机端轮询 /m/api/marks 取。
+ * 服务端没在跑就静默丢弃 —— 这是纯展示数据，丢了下次任务变化会再推一遍。
+ */
+function setMarks(data) {
+  if (!srv) return false;
+  try { return srv.setMarks(data); } catch { return false; }
+}
+
 module.exports = {
   start,
   stop,
   state,
   running,
+  setMarks,
   lanAddresses,
   DEFAULT_PORT,
   DEFAULT_MAX_CONN_PER_IP,

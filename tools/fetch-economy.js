@@ -20,6 +20,7 @@
 const fs = require('fs');
 const path = require('path');
 const { MODES, UPSTREAM_MODE } = require('../src/game-mode');
+const { annotateNearAvg } = require('../src/price-near');
 
 const REPO = path.join(__dirname, '..');
 const BASE = 'https://json.tarkov.dev';
@@ -97,7 +98,9 @@ const GEAR_KEYS = ['class', 'durability', 'material', 'zones', 'armorType', 'spe
 function priceOf(it) {
   if (!it) return null;
   const vendorOf = (s) => (s.vendor && (s.vendor.name || s.vendor.id)) || s.trader || null;
-  return {
+  // nearAvg：商人收购价与 24h 均价差距是否在 5% 以内 —— 资料库更新时算好标注（用户 2026-12-17），
+  // OCR 浮窗直接读这个标注在收购价那一行打红字「价格接近」，不在渲染时重算。
+  return annotateNearAvg({
     base: it.basePrice ?? null,
     last: it.lastLowPrice ?? null,
     avg: it.avg24hPrice ?? null,
@@ -110,7 +113,7 @@ function priceOf(it) {
     scan: it.lastScan ?? null,
     sell: (it.sellFor || it.sellToTrader || []).map((s) => ({ t: vendorOf(s), p: s.priceRUB ?? s.price ?? null })).filter((s) => s.t && s.p),
     buy: (it.buyFor || it.buyFromTrader || []).map((s) => ({ t: vendorOf(s), p: s.priceRUB ?? s.price ?? null })).filter((s) => s.t && s.p),
-  };
+  });
 }
 
 (async () => {

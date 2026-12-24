@@ -37,11 +37,15 @@ class ScreenshotWatcher {
     this.floorMtimeMs = 0;
     this.watcher = null;
     this.rescanTimer = null;
+    this.state = 'idle';
+    // 最近一张截图的文件 mtime（主界面状态栏显示「截图: HH:MM」；0 = 还没截过图）
+    this.latestAt = 0;
   }
 
   start() {
     if (!this.dir && !fs.existsSync(this.dir)) {
-      this.onStatus({ state: 'missing', dir: this.dir });
+      this.state = 'missing';
+      this.onStatus({ state: 'missing', dir: this.dir, lastShotAt: 0 });
       return;
     }
     this.rescan(true);
@@ -52,10 +56,12 @@ class ScreenshotWatcher {
         if (this.rescanTimer) clearTimeout(this.rescanTimer);
         this.rescanTimer = setTimeout(() => this.rescan(false), 80);
       });
-      this.onStatus({ state: 'watching', dir: this.dir });
+      this.state = 'watching';
+      this.onStatus({ state: 'watching', dir: this.dir, lastShotAt: this.latestAt });
     } catch (e) {
       // FS 事件不可用时退化为轮询
-      this.onStatus({ state: 'polling', dir: this.dir, error: e.message });
+      this.state = 'polling';
+      this.onStatus({ state: 'polling', dir: this.dir, error: e.message, lastShotAt: this.latestAt });
       // 第一次 rescan(true) 已经建好基线，轮询必须用 false 才会真的通知新截图
       this.rescanTimer = setInterval(() => this.rescan(false), 1000);
     }
@@ -71,6 +77,8 @@ class ScreenshotWatcher {
     this.dir = dir;
     this.seen.clear();
     this.floorMtimeMs = 0;
+    this.latestAt = 0;
+    this.state = 'idle';
     this.start();
   }
 
@@ -97,6 +105,7 @@ class ScreenshotWatcher {
     } catch {
       return;
     }
+    let latestChanged = false;
     for (const name of names) {
       if (!name.toLowerCase().endsWith('.png')) continue;
       // 见过的文件名不再 stat：游戏截图名带时间戳、不会被原地改写。
@@ -109,6 +118,12 @@ class ScreenshotWatcher {
       const prev = this.seen.get(name);
       const sig = `${st.size}:${st.mtimeMs}`;
       if (prev && prev === sig) continue;
+      // 「最近一次截图时间」：目录里最新的 PNG（启动时先扫历史，之后每次新截图更新）。
+      // 用 mtime 而不是 Date.now()：游戏写盘时间和事件到达时间可能差几百毫秒。
+      if (st.mtimeMs > this.latestAt) {
+        this.latestAt = st.mtimeMs;
+        latestChanged = true;
+      }
       // 历史文件（早于被裁掉的基线）：只补 sig，不通知 —— 否则每次启动都会把
       // 几百张老截图重新当成新截图塞进「截图添任务」。
       const stale = !prev && !initial && st.mtimeMs <= this.floorMtimeMs;
@@ -122,6 +137,10 @@ class ScreenshotWatcher {
       const parsed = parseScreenshotFilename(name);
       if (!parsed) continue;
       if (!initial) this.onPosition({ ...parsed, at: Date.now() });
+    }
+    if (!initial && latestChanged && (this.state === 'watching' || this.state === 'polling')) {
+      // 新截图进来立刻广播一次状态，主界面状态栏的「截图: HH:MM」才会实时变
+      this.onStatus({ state: this.state, dir: this.dir, lastShotAt: this.latestAt });
     }
     this.#trimSeen();
   }

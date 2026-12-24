@@ -24,6 +24,7 @@ const POS_MIN_INTERVAL_MS = 200;   // 位置消息最小间隔（和服务端限
 const PING_INTERVAL_MS = 25000;    // 应用层心跳
 const PONG_TIMEOUT_MS = 10000;     // 心跳没回就判定连接已死
 const HANDSHAKE_TIMEOUT_MS = 8000; // TCP 通了但服务端迟迟不回 welcome：到这个点就掐掉重连
+const QUESTS_RESYNC_MS = 60000;    // 每 60s 把"我勾选的任务"整份重发一次（队友那边漏收能自愈）
 const MAX_BACKOFF_MS = 30000;
 
 /** 指数退避：1s, 2s, 4s, 8s, 16s, 30s, 30s… */
@@ -207,6 +208,7 @@ const EMPTY_STATE = () => ({
   annos: {},          // mapId -> [笔画]（房间里已知的共享标注，可能含**此刻不在线**的人画的：
                       //   画不画由渲染层按"owner 在不在场"过滤，见 renderer/common/room.js）
   quests: {},         // peerId -> [任务 id]（只含别人的勾选；服务端支持才非空）
+  pins: {},           // peerId -> {map,x,z,ts} 或 {clear:true,ts}（右键/长按标的点）
   caps: [],           // 服务端声明的能力（含 'quests' 才会共享勾选的任务）
   roomHint: null,     // 房间标识前 6 位（排查用，不是暗号）
   onlineSince: null,
@@ -265,7 +267,7 @@ class RoomClient {
     const changed = !prev || !sameTarget(prev, next) || !wasEnabled;
     if (changed) {
       this.fatal = null; // 重新开启时清掉上一次的致命错误（房间满/版本不符），给用户一次重试机会
-      this.onLog(`房间配置变化 -> ${next.server.host}:${next.server.port} 昵称=${next.nick}`);
+      this.onLog(`房间配置变化：${next.server.host}:${next.server.port}，昵称 ${next.nick}`);
       this.connect();
     }
     return true;
@@ -313,7 +315,7 @@ class RoomClient {
     this.timers.handshake = setTimeout(() => {
       this.timers.handshake = null;
       if (this.ws !== ws) return; // 已经换了新连接，这条是上一个时代的
-      this.onLog(`握手超时（${this.handshakeTimeoutMs}ms）：没等到 welcome`);
+      this.onLog(`连接超时（${this.handshakeTimeoutMs}ms）：没收到服务器的欢迎消息`);
       try {
         ws.terminate ? ws.terminate() : ws.close();
       } catch {}
@@ -428,6 +430,15 @@ class RoomClient {
   }
 
   /**
+   * 右键/长按标的点（整份覆盖；{clear:true} 表示取消）。
+   * 服务端不解释用途，只按 peer id 转发给其他成员。
+   */
+  sendPin(pin) {
+    if (!this.ws || this.ws.readyState !== 1) return false;
+    return this.send({ t: 'pin', ...(pin || { clear: true }) });
+  }
+
+  /**
    * 共享"我勾选的任务"（整份覆盖：任务 id 列表，最多 QUEST_IDS_MAX 个，几 KB 以内）。
    * 勾选是"整份状态"而不是增量，所以不做 add/del —— 每次变更直接发全量，简单且自愈。
    * 服务端没声明 quests 能力（老服务端）时静默跳过，不影响位置与标注。
@@ -500,7 +511,7 @@ class RoomClient {
   }
 
   onOpen() {
-    this.onLog('连接已建立，发送 hello');
+    this.onLog('连接已建立，正在握手');
     this.myMap = null;
     this.send({
       t: 'hello',
@@ -521,8 +532,13 @@ class RoomClient {
     this.state.attempts = 0;
     this.setState({ status: 'online', error: null, onlineSince: this.now() });
     this.startPing();
-    // 刚进房：把"我勾选的任务"整份发一遍（caps 里没有 quests 的服务端会自动跳过）
+    // 刚进房：把"我勾选的任务"整份发一遍（caps 里没有 quests 的服务端会自动跳过）。
+    // **必须先清掉去重标记**：重连时勾选往往没变，lastQuestsSent 还是上一次的值，
+    // 不清的话 flushQuests 会直接 return false —— 队友只能等 60s 兜底重同步才看到，
+    // 表现就是"连上房间后任务勾选项半天不刷"。清掉之后这里一定发一帧。
+    this.lastQuestsSent = null;
     this.flushQuests();
+    this.startQuestsSync();
     if (this.onOnline) this.onOnline();
   }
 
@@ -534,7 +550,7 @@ class RoomClient {
       this.send({ t: 'ping' });
       if (this.timers.pong) clearTimeout(this.timers.pong);
       this.timers.pong = setTimeout(() => {
-        this.onLog(`心跳 ${PONG_TIMEOUT_MS}ms 没回应，判定连接已断`);
+        this.onLog(`心跳 ${PONG_TIMEOUT_MS}ms 没有回应，判定连接已断开`);
         try {
           this.ws.terminate ? this.ws.terminate() : this.ws.close();
         } catch {}
@@ -542,6 +558,24 @@ class RoomClient {
       if (this.timers.pong.unref) this.timers.pong.unref();
     }, PING_INTERVAL_MS);
     if (this.timers.ping.unref) this.timers.ping.unref();
+  }
+
+  /**
+   * 每 60s 把「我勾选的任务」整份重发一次。
+   *
+   * 协议只有 push（`{t:'quests'}` → 服务端广播 `peer-quests`），没有"拉取队友"的请求，
+   * 所以"每 60s 同步一次队友勾选"只能让**每个人都定期自报**：勾选是整份状态，
+   * 重发即覆盖 —— 谁那边漏收过一条（断线重连、消息丢、服务端重启），最多 60s 就被修正。
+   * 内容没变时 flushQuests 会被指纹挡住，这里先清 `lastQuestsSent` 强制发一次。
+   */
+  startQuestsSync() {
+    if (this.timers.quests) clearInterval(this.timers.quests);
+    this.timers.quests = setInterval(() => {
+      if (!this.ws || this.ws.readyState !== 1) return;
+      this.lastQuestsSent = null;
+      this.flushQuests();
+    }, QUESTS_RESYNC_MS);
+    if (this.timers.quests.unref) this.timers.quests.unref();
   }
 
   onMessage(raw) {
@@ -560,9 +594,13 @@ class RoomClient {
         this.state.self = m.self || null;
         this.state.roomHint = null;
         this.state.caps = Array.isArray(m.caps) ? m.caps.filter((c) => typeof c === 'string').slice(0, 16) : [];
-        this.state.peers = (m.peers || []).map((p) => ({ id: p.id, nick: p.nick, map: p.map || null, pos: p.pos || null, at: this.now(), quests: sanitizeQuestIds(p.quests) || [] }));
+        this.state.peers = (m.peers || []).map((p) => ({ id: p.id, nick: p.nick, map: p.map || null, pos: p.pos || null, pin: p.pin || null, at: this.now(), quests: sanitizeQuestIds(p.quests) || [] }));
         this.state.annos = normalizeAnnos(m.annos);
         this.state.quests = normalizeQuests(m.quests);
+        // 队友已标的点：进房那一刻就要看到，不等他下次再标
+        const pins = {};
+        for (const p of (m.peers || [])) if (p && p.id && p.pin) pins[p.id] = p.pin;
+        this.state.pins = pins;
         this.onHello();
         this.onLog(`已在房间里：${(m.peers || []).length} 个队友，${countAnnos(m.annos)} 笔标注${this.state.caps.includes('quests') ? '，服务端支持共享勾选任务' : ''}`);
         this.emit();
@@ -571,8 +609,9 @@ class RoomClient {
       case 'peer-join': {
         const p = m.peer || {};
         if (!p.id || p.id === (this.state.self && this.state.self.id)) return;
-        this.state.peers = [...this.state.peers.filter((x) => x.id !== p.id), { id: p.id, nick: p.nick, map: p.map || null, pos: p.pos || null, at: this.now(), quests: sanitizeQuestIds(p.quests) || [] }];
+        this.state.peers = [...this.state.peers.filter((x) => x.id !== p.id), { id: p.id, nick: p.nick, map: p.map || null, pos: p.pos || null, pin: p.pin || null, at: this.now(), quests: sanitizeQuestIds(p.quests) || [] }];
         if (p.quests) this.state.quests = { ...this.state.quests, [p.id]: sanitizeQuestIds(p.quests) || [] };
+        if (p.pin) this.state.pins = { ...this.state.pins, [p.id]: p.pin };
         this.onLog(`队友加入：${p.nick}`);
         this.emit();
         return;
@@ -583,6 +622,11 @@ class RoomClient {
         // 勾选任务直接清掉：他下次进房会把自己的勾选整份重发（onHello -> flushQuests），
         // 所以不需要留着他的旧勾选。
         this.state.quests = dropQuestOwner(this.state.quests, m.id);
+        if (this.state.pins[m.id]) {
+          const pins = { ...this.state.pins };
+          delete pins[m.id];
+          this.state.pins = pins;
+        }
         // 标注**故意不删**：服务端本来就留着离场者的标注，渲染层会按"owner 此刻在不在
         // 房间里"过滤（renderer/common/room.js#annosOfOnlinePeers）—— 图上立刻看不到，
         // 而他一回来（同一份数据还在）立刻又能看到，不用他重发、也不受"只补发当前这张图"限制。
@@ -619,9 +663,18 @@ class RoomClient {
         this.emit();
         return;
       }
+      case 'peer-pin': {
+        // 队友右键/长按标的点：按 id 存，渲染层用 peerColor(id) 上色
+        const pins = { ...this.state.pins };
+        if (m.clear === true) delete pins[m.id];
+        else pins[m.id] = { map: m.map, x: m.x, z: m.z, ts: m.ts, from: m.from, path: m.path };
+        this.state.pins = pins;
+        this.emit();
+        return;
+      }
       case 'err': {
         const fatal = ['bad-version', 'bad-room', 'room-full', 'replaced'].includes(m.code);
-        this.onLog(`服务端拒绝：${m.code} ${m.msg || ''}`);
+        this.onLog(`服务端拒绝（${m.code}）：${m.msg || ''}`);
         if (fatal) {
           // 重连也是同样的结果：标记成致命错误并停止重连，把原因显示给用户
           this.fatal = m.code;
@@ -664,8 +717,8 @@ class RoomClient {
     }
     this.state.attempts += 1;
     const delay = backoffDelay(this.state.attempts - 1);
-    this.setState({ status: 'reconnecting', error: null, peers: [], annos: {}, quests: {}, caps: [] });
-    this.onLog(`${why}，${Math.round(delay / 1000)}s 后重连（第 ${this.state.attempts} 次）`);
+    this.setState({ status: 'reconnecting', error: null, peers: [], annos: {}, quests: {}, pins: {}, caps: [] });
+    this.onLog(`${why}，${Math.round(delay / 1000)} 秒后重连（第 ${this.state.attempts} 次）`);
     this.timers.reconnect = setTimeout(() => {
       this.timers.reconnect = null;
       this.connect();

@@ -144,7 +144,7 @@ function sweepStrayLogs(dir, opts = {}) {
       removed.push(ent.name);
     } catch (e) {
       failed.push(ent.name);
-      log(`子进程日志清理失败（${ent.name}）：${(e && e.message) || e}`);
+      log(`[日志] 清理子进程日志失败（${ent.name}）：${(e && e.message) || e}`);
     }
   }
   return { removed, failed };
@@ -171,7 +171,7 @@ function isolateChildCwd(opts = {}) {
   // 先归档才不会把"隔天再开的崩溃现场"删掉（2026-12-01 证据保全）。
   const beforeSweep = typeof opts.beforeSweep === 'function' ? opts.beforeSweep : null;
   if (beforeSweep) {
-    try { beforeSweep(); } catch (e) { log('[chromium] 归档钩子异常（不影响清扫）：' + ((e && e.message) || e)); }
+    try { beforeSweep(); } catch (e) { log('[日志] 归档上次日志时出错（不影响清理）：' + ((e && e.message) || e)); }
   }
 
   // ② 先把软件根目录里已经堆下来的历史残留清掉（这些是纯垃圾，0 字节居多，全删）
@@ -180,7 +180,7 @@ function isolateChildCwd(opts = {}) {
     const r = sweepStrayLogs(appRoot, { keepMs: 0, log });
     legacyRemoved = r.removed;
     if (legacyRemoved.length) {
-      log(`[chromium] 已清理根目录残留的子进程日志 ${legacyRemoved.length} 个（数字文件名 = PID）`);
+      log(`[日志] 已清理根目录残留的子进程日志 ${legacyRemoved.length} 个`);
     }
   }
 
@@ -198,15 +198,15 @@ function isolateChildCwd(opts = {}) {
       removed = r.removed;
       failed = r.failed;
       if (removed.length) {
-        log(`[chromium] 已清理旧的子进程日志 ${removed.length} 个 → ${dir}`);
+        log(`[日志] 已清理旧的子进程日志 ${removed.length} 个（目录 ${dir}）`);
       }
       process.chdir(dir);
       moved = true;
     } catch (e) {
-      log(`[chromium] 子进程日志目录不可用（${dir}）：${(e && e.message) || e}，数字文件仍会落在当前目录`);
+      log(`[日志] 子进程日志目录不可用（${dir}）：${(e && e.message) || e}，日志文件仍会落在当前目录`);
     }
   } else {
-    log('[chromium] 找不到可写的 ASCII 目录，子进程日志仍会落在当前目录');
+    log('[日志] 找不到可用的英文路径目录，子进程日志仍会落在当前目录');
   }
 
   return { dir: moved ? dir : '', chdir: moved, removed, legacyRemoved, failed };

@@ -11,7 +11,8 @@
  *   - 只用 OS 级合成按键（user32 的 keybd_event），**不注入游戏进程、不读写游戏内存**；
  *   - 只有"游戏窗口在最前面"时才按（PowerShell 里用 GetForegroundWindow 判定进程名），
  *     免得把按键打到浏览器/聊天窗口上；
- *   - 默认关；连按 3 次都没拿到新定位就冷却 60 秒再试（键位不对 / 不在局内），不会永久停摆。
+ *   - 默认关；间隔 ≤10 秒时「连续 30 秒没拿到新定位」才冷却 60 秒再试，更长间隔按 3 次算
+ *     （键位不对 / 不在局内），不会永久停摆。
  *
  * 这个模块是纯 Node 的（只用 child_process），不 require electron —— 单测可以直接跑，
  * 也可以注入假的 press / 定时器 / spawn，CI 上永远不会真的往外发按键。
@@ -25,7 +26,22 @@ const DEFAULT_INTERVAL_SEC = 30;
 const MIN_INTERVAL_SEC = 1;   // 用户 2026-11-16："把自动截图秒数限制调到最快1秒"
 const MAX_INTERVAL_SEC = 600;
 const PRESS_TIMEOUT_MS = 3000;   // 助手 3 秒不回就当这次失败（不会卡住后续）
-const NO_EFFECT_LIMIT = 3;       // 连续这么多次"按下去了但没新定位"就先歇一会儿
+/**
+ * 判定「自动截图没生效」的门槛（用户 2026-12-09）。
+ *
+ * 原来只看次数：连按 3 次没拿到就冷却 60 秒。间隔调成 1~2 秒时，加载画面里 3~6 秒就凑够
+ * 3 次，功能刚开就躺 60 秒。用户的原话：
+ *   「判定自动截图停止的条件，不再是 3 次都没拿到，而是若自动截图的时间间隔在 10 秒内，
+ *     持续 30 秒没拿到才会停止」。
+ *
+ * 所以：**间隔 ≤ 10 秒 → 按时间算，连续 30 秒没拿到才停**；间隔更长时 3×间隔本来就 ≥ 30 秒，
+ * 仍按 3 次算（行为不变，不用为长间隔多等一整个窗口）。
+ * 时间窗里另留一个「至少按过 3 次」的兜底：玩家切出去几分钟再回来，第一次没拿到不该立刻判死 ——
+ * 那不是"持续按了 30 秒都没用"，只是中间没在按。
+ */
+const NO_EFFECT_LIMIT = 3;
+const NO_EFFECT_FAST_INTERVAL_SEC = 10;   // 间隔在这以内（含）改用时间窗判定
+const NO_EFFECT_WINDOW_MS = 30 * 1000;    // 时间窗：连续这么久没拿到才停
 /**
  * 「连续没效果」不是永久暂停，只是**冷却**（2026-11-17 用户："3 次没拿到新坐标就自己停了，
  * 你觉得搞笑不"）。
@@ -51,13 +67,26 @@ const KEY_TO_VK = {};
 // 但游戏走 Raw Input/DirectInput，F2 这类键会当成没按（用户报的"按了 6 次但游戏没截图"）。
 const FKEY_SCAN = [0x3b, 0x3c, 0x3d, 0x3e, 0x3f, 0x40, 0x41, 0x42, 0x43, 0x44, 0x57, 0x58];
 for (let i = 1; i <= 12; i++) KEY_TO_VK[`F${i}`] = { vk: 0x6f + i, scan: FKEY_SCAN[i - 1], ext: 0 };
+
+// **字母/数字的 scan code 也必须给对**（用户 2026-12-07：「健身宏 F 键按下有问题」）。
+// 助手发键用的是 `keybd_event(0, scan, KEYEVENTF_SCANCODE)` —— **vk 恒为 0，只认 scan**。
+// 这张表原来给字母/数字填的全是 `scan: 0`，等于每次都发"扫描码 0"这个不存在的键：
+// 助手老老实实回 `ok`，游戏里一点反应都没有，日志上看不出任何异常。
+// 和 F2 那次（2026-11-29「按了 99 次全无效」）是同一个病根，只是当时只修了 F 键。
+const LETTER_SCAN = {
+  Q: 0x10, W: 0x11, E: 0x12, R: 0x13, T: 0x14, Y: 0x15, U: 0x16, I: 0x17, O: 0x18, P: 0x19,
+  A: 0x1e, S: 0x1f, D: 0x20, F: 0x21, G: 0x22, H: 0x23, J: 0x24, K: 0x25, L: 0x26,
+  Z: 0x2c, X: 0x2d, C: 0x2e, V: 0x2f, B: 0x30, N: 0x31, M: 0x32,
+};
+const DIGIT_SCAN = { 0: 0x0b, 1: 0x02, 2: 0x03, 3: 0x04, 4: 0x05, 5: 0x06, 6: 0x07, 7: 0x08, 8: 0x09, 9: 0x0a };
+const NUMPAD_SCAN = [0x52, 0x4f, 0x50, 0x51, 0x4b, 0x4c, 0x4d, 0x47, 0x48, 0x49];
 for (let i = 0; i < 26; i++) {
   const ch = String.fromCharCode(65 + i);
-  KEY_TO_VK[`Key${ch}`] = { vk: 0x41 + i, scan: 0, ext: 0 };                                  // KeyA..KeyZ
+  KEY_TO_VK[`Key${ch}`] = { vk: 0x41 + i, scan: LETTER_SCAN[ch], ext: 0 };                   // KeyA..KeyZ
 }
 for (let i = 0; i <= 9; i++) {
-  KEY_TO_VK[`Digit${i}`] = { vk: 0x30 + i, scan: 0, ext: 0 };                                 // Digit0..9
-  KEY_TO_VK[`Numpad${i}`] = { vk: 0x60 + i, scan: 0, ext: 0 };                                // Numpad0..9
+  KEY_TO_VK[`Digit${i}`] = { vk: 0x30 + i, scan: DIGIT_SCAN[i], ext: 0 };                     // Digit0..9
+  KEY_TO_VK[`Numpad${i}`] = { vk: 0x60 + i, scan: NUMPAD_SCAN[i], ext: 0 };                   // Numpad0..9
 }
 Object.assign(KEY_TO_VK, {
   PrintScreen: { vk: 0x2c, scan: 0x37, ext: 1 },
@@ -113,6 +142,32 @@ const MODIFIER_KEYS = {
   Super: { vk: 0x5b, scan: 0x5b, ext: 1 }, // 左 Win 键
 };
 const MODIFIER_ORDER = ['Control', 'Alt', 'Shift', 'Super'];
+
+/**
+ * 修饰键 VK → Raw Input 扫描码（用户 2026-12-20：大地图反复开关后 Shift 卡死）。
+ *
+ * 游戏走 Raw Input，只认扫描码（见上面 KEY_TO_VK 的注释）。补发"修饰键抬起"也必须
+ * 用 `keybd_event(0, scan, KEYEVENTF_SCANCODE|KEYEVENTF_KEYUP [| EXTENDEDKEY])`：
+ * 之前三处补发发的都是 `keybd_event(vk, 0, KEYEVENTF_KEYUP)`（vk-only、scan=0），
+ * 跟 Windows 普通窗口发出的 up 同形，但塔科夫直接忽略 —— 补了等于没补，
+ * 所以"开图前释放 / 按名单强制补 / 回前台补发"全都不起作用。
+ *
+ * 左/右分开写：VK 不同（A0/A1…），扫描码也不同（左 Ctrl 与右 Ctrl 同码但右 Ctrl 带 E0）。
+ */
+const MODIFIER_VK_SCAN = [
+  { vk: 0xa0, scan: 0x2a, ext: 0 }, // LShift
+  { vk: 0xa1, scan: 0x36, ext: 0 }, // RShift
+  { vk: 0xa2, scan: 0x1d, ext: 0 }, // LCtrl
+  { vk: 0xa3, scan: 0x1d, ext: 1 }, // RCtrl
+  { vk: 0xa4, scan: 0x38, ext: 0 }, // LAlt
+  { vk: 0xa5, scan: 0x38, ext: 1 }, // RAlt
+  { vk: 0x5b, scan: 0x5b, ext: 1 }, // LWin
+  { vk: 0x5c, scan: 0x5c, ext: 1 }, // RWin
+];
+/** 给 PowerShell 用的 "VK:扫描码:是否扩展" 列表，如 "A0:2A:0","A1:36:0",… */
+const MODIFIER_VK_SCAN_PS = MODIFIER_VK_SCAN
+  .map((m) => `"${m.vk.toString(16).toUpperCase()}:${m.scan.toString(16).toUpperCase()}:${m.ext}"`)
+  .join(',');
 
 /** 修饰键的各种手写别名（手输、老配置、别的工具导出的写法都可能不一样） */
 const MODIFIER_ALIASES = {
@@ -271,6 +326,10 @@ function dryRunRequested(argv = process.argv, env = process.env) {
  * 跳过原因（stats().lastSkip）：disabled / paused / busy / not-in-raid / no-dir / interval
  * 按下结果（stats().lastResult）：ok | dry | skip:not-foreground | skip:hold | err
  */
+const SKIP_CN = { disabled: '功能没开', paused: '冷却中', busy: '上一次还没按完', 'not-in-raid': '不在局内', 'no-dir': '截图目录不可用', 'hold-blocking': '正按着交互键', interval: '还没到间隔' };
+const RESULT_CN = { ok: '已按下', dry: '演练模式未真按', 'skip:not-foreground': '游戏不在前台', 'skip:hold': '正按着交互键', err: '按键失败' };
+const INRAID_WHY_CN = { 'no-log-session': '没读到游戏日志会话', 'no-map': '还没认出地图', 'no-countdown': '还没开始倒计时', 'no-raid-seen': '日志里还没出现进局', 'too-early': '刚进局，稍等', 'not-entered': '还没真正进场' };
+
 class AutoShotRunner {
   /**
    * @param {object} opts
@@ -289,7 +348,10 @@ class AutoShotRunner {
     this.clearInterval = opts.clearInterval || clearInterval;
     this.dryRun = !!opts.dryRun;
     this.cfg = { enabled: false, intervalSec: DEFAULT_INTERVAL_SEC, key: DEFAULT_KEY };
-    this.ctx = { inRaid: false, dirOk: true, holdBlocking: false };
+    // inRaidWhy 是给日志看的原因字符串（no-log-session / no-raid-seen / not-entered…）：
+    // 只说 "not-in-raid" 排查不动 —— 用户 2026-12-02 那份日志就是这样，
+    // 真实原因是"日志目录选错一层，一个会话都没读到"。
+    this.ctx = { inRaid: false, dirOk: true, holdBlocking: false, inRaidWhy: '' };
     this.timer = null;
     this.busy = false;
     this.paused = false;
@@ -300,6 +362,8 @@ class AutoShotRunner {
     this.lastSkip = 'disabled';
     this.presses = 0;
     this.noEffect = 0;
+    this.noEffectSince = 0;  // 这一串"没效果"是从什么时候开始的（时间窗判定用）
+    this.keyLogged = null;   // 键码只记一次：每行都打 vk,scan,ext 会让人误以为是坐标
     // 状态回调：状态有变化时把 stats() 推给主进程（主进程再节流广播给窗口）。
     // 忘了接这根线的话，界面上的"上次按下/为什么没按/是否暂停"会一直停在旧值 —— 踩过。
     this.onStatus = opts.onStatus || null;
@@ -320,6 +384,8 @@ class AutoShotRunner {
       this.pauseReason = null;
       this.resumeAt = 0;
       this.noEffect = 0;
+      this.noEffectSince = 0;
+      this.keyLogged = null;   // 换了键/重开，重新打一次键码
       this.lastAt = 0; // 改了设置就立刻试一次，不用再等一个完整间隔
       this.lastSkip = enabled ? 'interval' : 'disabled';
     }
@@ -340,6 +406,8 @@ class AutoShotRunner {
         changed = true;
       }
     }
+    // 原因字符串只用来写日志，不影响按键逻辑，所以不算"状态变化"
+    if (typeof patch.inRaidWhy === 'string') this.ctx.inRaidWhy = patch.inRaidWhy;
     if (changed) this.pushStatus();
     return this.ctx;
   }
@@ -358,6 +426,24 @@ class AutoShotRunner {
     this.busy = false;
   }
 
+  /**
+   * 立即按一次截图键：不等间隔、不受"连续无效果"冷却影响。
+   * 用于「打开大地图前刷新当前位置」（用户 2026-12-06，仅限局内由调用方判定）。
+   * 仍然遵守 busy（别和定时那一下撞车）和游戏前台检查（在 press 助手里）。
+   */
+  pressOnce(reason = 'manual') {
+    if (this.busy) return Promise.resolve('busy');
+    this.busy = true;
+    this.presses += 1;
+    this.log(`立即截图（${reason}）：按 ${keyDisplayName(this.cfg.key)}`);
+    const run = this.dryRun
+      ? Promise.resolve('dry')
+      : Promise.resolve().then(() => this.press({ key: this.cfg.key }));
+    return run
+      .then((r) => this.#after(typeof r === 'string' && r ? r : 'ok'))
+      .catch((e) => this.#after(`err:${(e && e.message) || e}`));
+  }
+
   /** 每秒跑一次：到了间隔就按一下（不阻塞，press 是 Promise） */
   tick() {
     const now = this.now();
@@ -370,8 +456,9 @@ class AutoShotRunner {
         this.pauseReason = null;
         this.resumeAt = 0;
         this.noEffect = 0;
+        this.noEffectSince = 0;
         this.lastAt = 0;   // 立刻试一次，别又等一个完整间隔
-        this.log('自动截图：冷却结束，再试一次');
+        this.log('冷却结束，再试一次');
         this.pushStatus();
       } else {
         return this.#skip(this.pauseReason || 'paused', now);
@@ -403,9 +490,10 @@ class AutoShotRunner {
       this.paused = false;
       this.pauseReason = null;
       this.resumeAt = 0;
-      this.log('自动截图：又拿到定位了，已恢复自动按键');
+      this.log('又拿到定位了，已恢复自动按键');
     }
     if (this.noEffect) this.noEffect = 0;
+    this.noEffectSince = 0;
     if (wasPaused) this.pushStatus();
   }
 
@@ -428,8 +516,9 @@ class AutoShotRunner {
     }
     const hadCount = this.noEffect > 0;
     if (hadCount) this.noEffect = 0;
+    this.noEffectSince = 0;
     if (hadCount || wasPaused) {
-      this.log(`自动截图：截到图了（${fileName || '新文件'}），按键有效${wasPaused ? '，已恢复自动按键' : '，计数清零'}`);
+      this.log(`截到图了（${fileName || '新文件'}），按键有效${wasPaused ? '，已恢复自动按键' : '，计数清零'}`);
       this.pushStatus();
     }
   }
@@ -444,12 +533,13 @@ class AutoShotRunner {
     const wasPaused = this.paused && this.pauseReason === 'no-effect';
     if (this.noEffect || wasPaused) {
       this.noEffect = 0;
+      this.noEffectSince = 0;
       if (wasPaused) {
         this.paused = false;
         this.pauseReason = null;
         this.resumeAt = 0;
       }
-      this.log(`自动截图：${reason || '新一局'}，重新开始计数${wasPaused ? '（已解除冷却）' : ''}`);
+      this.log(`${reason || '新一局'}，重新开始计数${wasPaused ? '（已解除冷却）' : ''}`);
       this.pushStatus();
     }
   }
@@ -463,7 +553,7 @@ class AutoShotRunner {
    */
   forceShoot(reason) {
     this.lastAt = 0;
-    this.log(`自动截图：${reason || '进图'}，5 秒后补一张`);
+    this.log(`${reason || '进图'}，5 秒后补一张`);
   }
 
   stats() {
@@ -481,6 +571,9 @@ class AutoShotRunner {
       running: !!this.timer,
       busy: this.busy,
       noEffect: this.noEffect,
+      // 这一串「没效果」已经持续多久 + 当前门槛（间隔 ≤10 秒时是 30 秒，否则 0 = 按次数）
+      noEffectForMs: this.noEffect && this.noEffectSince ? Math.max(0, this.now() - this.noEffectSince) : 0,
+      noEffectWindowMs: this.#noEffectWindowMs(),
       // 冷却还剩多久（毫秒）：设置页拿它显示「N 秒后重试」，比一个干巴巴的"暂停"有用
       resumeInMs: this.paused && this.pauseReason === 'no-effect' && this.resumeAt
         ? Math.max(0, this.resumeAt - this.now()) : 0,
@@ -496,7 +589,7 @@ class AutoShotRunner {
     try {
       this.onStatus(this.stats());
     } catch (e) {
-      this.log(`自动截图：状态回调出错 ${(e && e.message) || e}`);
+      this.log(`状态回调出错：${(e && e.message) || e}`);
     }
   }
 
@@ -505,32 +598,62 @@ class AutoShotRunner {
       this.lastSkip = reason;
       // 跳过原因要留痕（用户 2026-11-27：有人自动截图完全不按键，日志里什么都没有，
       // 只能猜是 not-in-raid 还是 no-dir）。只在原因**变化**时写，不会刷屏。
-      this.log(`自动截图：跳过（${reason}）inRaid=${this.ctx.inRaid} dirOk=${this.ctx.dirOk}`);
+      // inRaidWhy 把"为什么不算局内"也带上（2026-12-02）：不然 no-log-session
+      // 和 no-raid-seen 在日志里长得一模一样，都得靠猜。
+      const why = this.ctx.inRaidWhy ? `（${INRAID_WHY_CN[this.ctx.inRaidWhy] || this.ctx.inRaidWhy}）` : '';
+      this.log(`跳过本次自动截图：${SKIP_CN[reason] || reason}${why}`);
       this.pushStatus();
     }
     return reason;
+  }
+
+  /**
+   * 判定门槛（毫秒）：间隔 ≤10 秒时看「连续这么久没拿到」，否则返回 0 = 仍按次数。
+   * 见 NO_EFFECT_FAST_INTERVAL_SEC 上面那段说明。
+   */
+  #noEffectWindowMs() {
+    return this.cfg.intervalSec <= NO_EFFECT_FAST_INTERVAL_SEC ? NO_EFFECT_WINDOW_MS : 0;
   }
 
   #after(result) {
     this.busy = false;
     this.lastResult = result;
     if (result === 'ok' || result === 'dry') {
+      const now = this.now();
+      if (!this.noEffect) this.noEffectSince = now;   // 这一串从第一次没效果开始算
       this.noEffect += 1;
-      // 每次按下都记一行：排查"功能开了但没反应"时，看 app.log 就知道到底按没按，
-      // 以及实际发给 Windows 的 vk/scan 是什么（F2=113,60,0；scan=0 游戏收不到）。
-      const cmd = keyToCommand(this.cfg.key) || '无法识别';
-      this.log(`自动截图：按下 ${this.cfg.key}（${cmd}） -> ${result}（第 ${this.presses} 次，连续无效果 ${this.noEffect}/${NO_EFFECT_LIMIT}）`);
-      if (this.noEffect >= NO_EFFECT_LIMIT) {
+      const windowMs = this.#noEffectWindowMs();
+      const streakMs = this.noEffectSince ? Math.max(0, now - this.noEffectSince) : 0;
+      // 时间窗还要一个「至少按过 3 次」的兜底：切出去几分钟再回来，第一次没拿到不该立刻判死 ——
+      // 那不是"持续按了 30 秒都没用"，只是中间压根没在按。
+      const reached = windowMs
+        ? (this.noEffect >= NO_EFFECT_LIMIT && streakMs >= windowMs)
+        : this.noEffect >= NO_EFFECT_LIMIT;
+      // 每次按下都记一行：排查"功能开了但没反应"时，看 app.log 就知道到底按没按。
+      // **键码只在这一轮第一次打出来**：每行都带 `113,60,0` 会被当成"坐标全是同一个数"
+      // （用户 2026-12-09：「日志里面所有的自动截图怎么都显示的同一个坐标？」——
+      //  那串是 vk,scan,ext，不是位置；真正的坐标见主进程的 `[pos]` 行）。
+      const showCode = this.keyLogged !== this.cfg.key;
+      if (showCode) this.keyLogged = this.cfg.key;
+      const code = showCode ? `（键码 ${keyToCommand(this.cfg.key) || '无法识别'}）` : '';
+      const streak = windowMs
+        ? `已连续 ${Math.round(streakMs / 1000)} 秒没拿到（${this.noEffect} 次）`
+        : `连续无效果 ${this.noEffect}/${NO_EFFECT_LIMIT}`;
+      this.log(`按下 ${keyDisplayName(this.cfg.key)}：${RESULT_CN[result] || result}（第 ${this.presses} 次，${streak}）`);
+      if (reached) {
         this.paused = true;
         this.pauseReason = 'no-effect';
-        this.resumeAt = this.now() + NO_EFFECT_COOLDOWN_MS;
-        this.log(`自动截图：连续 ${NO_EFFECT_LIMIT} 次按下都没拿到新定位，先歇 ${NO_EFFECT_COOLDOWN_MS / 1000} 秒再试`
+        this.resumeAt = now + NO_EFFECT_COOLDOWN_MS;
+        const why = windowMs
+          ? `连续 ${Math.round(windowMs / 1000)} 秒（${this.noEffect} 次）都没拿到新定位`
+          : `连续 ${NO_EFFECT_LIMIT} 次按下都没拿到新定位`;
+        this.log(`${why}，先暂停 ${NO_EFFECT_COOLDOWN_MS / 1000} 秒再试`
           + '（加载画面里按是没用的，进图后会自动恢复）。'
           + '若游戏以管理员身份运行，本程序也必须用管理员身份启动 —— 否则按键会被系统静默丢弃（日志里照样是 ok）');
       }
     } else if (!String(result).startsWith('skip:')) {
       // skip:* 是"正常跳过"（游戏不在前台 / 正按住交互键），不是失败，别当异常刷日志
-      this.log(`自动截图：这次没按成（${result}）`);
+      this.log(`这次没按成：${RESULT_CN[result] || result}`);
     }
     this.pushStatus();
     return result;
@@ -581,6 +704,68 @@ const AUTO_SHOT_PS = [
   '}',
   '"@',
   '} catch {}',
+  // 把游戏窗口抢回前台（用户 2026-12-07：快捷键打开的大地图，关掉后焦点要自己回游戏，
+  // 否则玩家还得拿鼠标点一下游戏窗口才能继续操作角色）。
+  //
+  // 单独一个类 + try 包住：万一定义失败，上面的按键/前台检测不受影响。
+  'try { Add-Type -TypeDefinition @"',
+  'using System;',
+  'using System.Runtime.InteropServices;',
+  'public static class TkFocus {',
+  '  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);',
+  '  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);',
+  '  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);',
+  '  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, IntPtr pid);',
+  '  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();',
+  '  [DllImport("user32.dll")] public static extern void SwitchToThisWindow(IntPtr hWnd, bool fAltTab);',
+  '  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }',
+  '  [StructLayout(LayoutKind.Sequential)] public struct CURSORINFO { public int cbSize; public int flags; public IntPtr hCursor; public int x; public int y; }',
+  '  [DllImport("user32.dll")] public static extern bool GetClipCursor(out RECT rect);',
+  '  [DllImport("user32.dll")] public static extern bool ClipCursor(IntPtr rect);',
+  '  [DllImport("user32.dll")] public static extern bool ClipCursor(ref RECT rect);',
+  '  [DllImport("user32.dll")] public static extern int ShowCursor(bool show);',
+  '  [DllImport("user32.dll")] public static extern bool GetCursorInfo(ref CURSORINFO pci);',
+  '  static RECT savedClip; static bool mouseReleased = false; static int shownSteps = 0;',
+  '  static System.Threading.Thread clipKeeper = null;',
+  '  static bool CursorShowing() {',
+  '    var ci = new CURSORINFO(); ci.cbSize = Marshal.SizeOf(typeof(CURSORINFO));',
+  '    if (!GetCursorInfo(ref ci)) return true;',
+  '    return (ci.flags & 1) != 0;',
+  '  }',
+  '  public static string ReleaseMouse() {',
+  '    if (!mouseReleased) {',
+  '      try { GetClipCursor(out savedClip); } catch {}',
+  '      for (int i = 0; i < 8 && !CursorShowing(); i++) { ShowCursor(true); shownSteps++; }',
+  '      mouseReleased = true;',
+  '      try { ClipCursor(IntPtr.Zero); } catch {}',
+  '      // 塔科夫（Unity）在锁定鼠标时每帧都会重新 ClipCursor，只调一次马上会被夹回去，',
+  '      // 表现就是光标不动、地图拖不动。开图期间用后台线程持续解除裁剪（用户 2026-12-23）。',
+  '      if (clipKeeper == null || !clipKeeper.IsAlive) {',
+  '        clipKeeper = new System.Threading.Thread(KeepMouseFree);',
+  '        clipKeeper.IsBackground = true;',
+  '        clipKeeper.Start();',
+  '      }',
+  '    }',
+  '    return "ok";',
+  '  }',
+  '  static void KeepMouseFree() {',
+  '    while (mouseReleased) {',
+  '      try { ClipCursor(IntPtr.Zero); } catch {}',
+  '      try { System.Threading.Thread.Sleep(8); } catch { break; }',
+  '    }',
+  '  }',
+  '  public static string RestoreMouse() {',
+  '    if (!mouseReleased) return "noop";',
+  '    mouseReleased = false;',
+  '    try { if (clipKeeper != null) clipKeeper.Join(200); } catch {}',
+  '    try { ClipCursor(ref savedClip); } catch {}',
+  '    for (int i = 0; i < shownSteps; i++) { ShowCursor(false); }',
+  '    shownSteps = 0;',
+  '    return "ok";',
+  '  }',
+  '}',
+  '"@',
+  '} catch {}',
   `$game = ${JSON.stringify(GAME_PROCESS)}`,
   '$i = [Console]::In',
   '$o = [Console]::Out',
@@ -591,6 +776,40 @@ const AUTO_SHOT_PS = [
   '  $name = ""',
   '  try { $name = (Get-Process -Id $fpid -ErrorAction Stop).ProcessName } catch {}',
   '  return ($name -ieq $game)',
+  '}',
+  'function Game-Running {',
+  '  # 塔科夫进程在不在（用户 2026-12-20：全局输入钩子只在游戏运行期间装，退出就卸；',
+  '  # 软件先开、游戏后开时，启动就挂着的低级键鼠钩子会让游戏进图闪退）。',
+  '  # 刚启动时 MainWindowHandle 可能还是 0，所以只看进程是否存在，不看窗口。',
+  '  try { return [bool](Get-Process -Name $game -ErrorAction SilentlyContinue) } catch { return $false }',
+  '}',
+  'function Focus-Game {',
+  '  # 找不到进程/没有主窗口 = 游戏没开，直接说 no（调用方不用重试）',
+  '  $p = $null',
+  '  try { $p = Get-Process -Name $game -ErrorAction Stop | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1 } catch {}',
+  '  if (-not $p) { return "no" }',
+  '  $h = [System.IntPtr]$p.MainWindowHandle',
+  '  # 最小化过就先还原：全屏游戏最小化后直接 SetForegroundWindow 是不生效的',
+  '  try { [void][TkFocus]::ShowWindow($h, 9) } catch {}   # SW_RESTORE',
+  '  # 前台锁：Windows 只允许"当前前台进程"改前台窗口。这个 PowerShell 不是前台进程，',
+  '  # 所以先 AttachThreadInput 到当前前台线程，借它的输入队列把前台权抢过来。',
+  '  $fg = [TkKey.Native]::GetForegroundWindow()',
+  '  $fgTid = 0',
+  '  try { $fgTid = [TkFocus]::GetWindowThreadProcessId($fg, [IntPtr]::Zero) } catch {}',
+  '  $myTid = [TkFocus]::GetCurrentThreadId()',
+  '  $attached = $false',
+  '  if ($fgTid -ne 0 -and $fgTid -ne $myTid) {',
+  '    try { $attached = [TkFocus]::AttachThreadInput($myTid, $fgTid, $true) } catch {}',
+  '  }',
+  '  try { [void][TkFocus]::SetForegroundWindow($h) } catch {}',
+  '  if ($attached) { try { [void][TkFocus]::AttachThreadInput($myTid, $fgTid, $false) } catch {} }',
+  '  if (Game-Foreground) { return "ok" }',
+  '  # 兜底 1：未文档化但一直可用的 SwitchToThisWindow',
+  '  try { [TkFocus]::SwitchToThisWindow($h, $true) } catch {}',
+  '  if (Game-Foreground) { return "ok" }',
+  '  # 兜底 2：WScript.Shell.AppActivate（走 COM，对前台锁更宽容）',
+  '  try { $ws = New-Object -ComObject WScript.Shell; [void]$ws.AppActivate($p.Id) } catch {}',
+  '  if (Game-Foreground) { return "ok" } else { return "fail" }',
   '}',
   'function Mouse-Locked {',
   '  # 优先看"光标是否可见"：游戏锁鼠标时会把光标藏起来，解锁后重新显示。',
@@ -623,6 +842,65 @@ const AUTO_SHOT_PS = [
   '    } elseif ($line -eq "mouse,locked") {',
   '      # 只读：鼠标是否被锁进某个窗口（游戏锁鼠标）。锁=1，没锁=0，问不到=0（保守）。',
   '      if (Mouse-Locked) { $o.WriteLine("1") } else { $o.WriteLine("0") }',
+  '    } elseif ($line -eq "focus") {',
+  '      # 把游戏抢回前台（关掉大地图后焦点归还）。ok / no（游戏没开）/ fail（抢不动）',
+  '      $o.WriteLine((Focus-Game))',
+  '    } elseif ($line -eq "unlockmouse") {',
+  '      # 大地图打开时：不抢前台（键盘焦点留在游戏），只把游戏锁住的鼠标释放出来。',
+  '      # ClipCursor(NULL) 解除游戏的鼠标裁剪，必要时 ShowCursor(TRUE) 让光标重新可见。',
+  '      $o.WriteLine(([TkFocus]::ReleaseMouse()))',
+  '    } elseif ($line -eq "restoremouse") {',
+  '      # 大地图收起时：把 ClipCursor 矩形和光标显示计数原样还回去。ok / noop',
+  '      $o.WriteLine(([TkFocus]::RestoreMouse()))',
+  '    } elseif ($line -eq "mods") {',
+  '      # 只读：当前物理按着哪些修饰键（Shift/Ctrl/Alt/Win）。绝不注入任何按键。',
+  '      # 开大地图时先问这个：只要还有修饰键按着就先不抢焦点，等玩家松开再抢，',
+  '      # 这样 Shift 的 keyup 永远落在游戏里，从根上不会丢。',
+  '      $hit = @()',
+  '      foreach ($vk in 0xA0,0xA1,0xA2,0xA3,0xA4,0xA5,0x5B,0x5C) {',
+  '        $st = [TkKey.Native]::GetAsyncKeyState($vk)',
+  '        if (($st -band 0x8000) -ne 0) { $hit += ("{0:X2}" -f $vk) }',
+  '      }',
+  '      if ($hit.Count -eq 0) { $o.WriteLine("none") } else { $o.WriteLine("ok:" + ($hit -join ",")) }',
+  '    } elseif ($line -eq "release" -or $line.StartsWith("release,")) {',
+  '      # 同步释放**当前真的按着**的修饰键（2026-12-10：开大地图抢前台之前调用）。',
+  '      # 必须趁游戏还在前台发：keybd_event 只送前台窗口，抢完焦点再发就打在地图上了。',
+  '      # 必须发 SCANCODE 模式的 up（scan + KEYEVENTF_SCANCODE|KEYEVENTF_KEYUP）——',
+  '      # 塔科夫 Raw Input 只认扫描码；以前 vk-only（keybd_event(vk, 0, 2)）游戏直接忽略。',
+  '      #',
+  '      # **只发真按着的**（2026-12-11）：以前无条件给 8 个 VK 各发一次 up ——',
+  '      # 用户只按着 Shift 时 Ctrl/Alt/Win 也各挨一发，是纯多余的注入；',
+  '      # 而且日志只写"成功"，事后分不清到底动了哪个键、是不是我们把它弄丢的。',
+  '      # 现在没按任何修饰键就一个都不发，直接回 none（开图变成零注入）。',
+  '      # 两种用法：`release` 只放**当前真按着**的（开图前用，没按就零注入）；',
+  '      # `release,A0,A4` 按名单**强制补 up**（关图后用）——开图抢焦点那一下，',
+  '      # 玩家松开 Shift 的 up 落在地图窗口上，游戏没收到：此刻物理已松开、游戏内部还按着。',
+  '      # 这时 GetAsyncKeyState 是 0，"只放按着的"一个都不发，卡住的状态永远清不掉。',
+  '      $hit = @()',
+  '      if ($line.StartsWith("release,")) {',
+  '        $hit = @($line.Substring(8).Split(",") | Where-Object { $_ -ne "" })',
+  '      } else {',
+  '        foreach ($vk in 0xA0,0xA1,0xA2,0xA3,0xA4,0xA5,0x5B,0x5C) {',
+  '          $st = [TkKey.Native]::GetAsyncKeyState($vk)',
+  '          if (($st -band 0x8000) -ne 0) { $hit += ("{0:X2}" -f $vk) }',
+  '        }',
+  '      }',
+  '      if ($hit.Count -eq 0) { $o.WriteLine("none") }',
+  '      else {',
+  '        # 修饰键 up 必须走扫描码（用户 2026-12-20）：塔科夫 Raw Input 不认 vk-only 的 keyup，',
+  '        # 以前 keybd_event([byte]$vk, 0, 2) 发出去游戏直接忽略 —— 补了等于没补。',
+  '        $modScan = @{ ' + MODIFIER_VK_SCAN.map((m) => `"${m.vk.toString(16).toUpperCase()}"=0x${m.scan.toString(16).toUpperCase()}`).join('; ') + ' }',
+  '        $modExt = @{ ' + MODIFIER_VK_SCAN.filter((m) => m.ext).map((m) => `"${m.vk.toString(16).toUpperCase()}"=1`).join('; ') + ' }',
+  '        foreach ($h in $hit) {',
+  '          $key = ([string]$h).ToUpper()',
+  '          if ($modScan.ContainsKey($key)) {',
+  '            $flags = 10   # KEYEVENTF_SCANCODE(8) | KEYEVENTF_KEYUP(2)',
+  '            if ($modExt.ContainsKey($key)) { $flags = 11 }   # 再 | KEYEVENTF_EXTENDEDKEY(1)',
+  '            [TkKey.Native]::keybd_event(0, [byte]$modScan[$key], [uint32]$flags, [System.UIntPtr]::Zero)',
+  '          }',
+  '        }',
+  '        $o.WriteLine("ok:" + ($hit -join ","))',
+  '      }',
   '    } elseif ($line.StartsWith("down,")) {',
   '      # 某个键现在是不是按着：GetAsyncKeyState 的最高位就是"按下"。',
   '      # 游戏走 raw input 也照样反映物理键状态 —— 这是替代"全局键盘钩子"的关键一步，',
@@ -630,6 +908,10 @@ const AUTO_SHOT_PS = [
   '      $vk = [int]($line.Substring(5))',
   '      $st = [TkKey.Native]::GetAsyncKeyState($vk)',
   '      if (($st -band 0x8000) -ne 0) { $o.WriteLine("1") } else { $o.WriteLine("0") }',
+  '    } elseif ($line -eq "game,running") {',
+  '      # 只读：塔科夫进程是否在运行（不看前台）。必须放在 -not (Game-Foreground) 分支之前，',
+  '      # 否则游戏在后台/刚启动时会被回 skip。',
+  '      if (Game-Running) { $o.WriteLine("1") } else { $o.WriteLine("0") }',
   '    } elseif (-not (Game-Foreground)) {',
   '      $o.WriteLine("skip")',
   '    } elseif ($line -eq "leftclick") {',
@@ -709,7 +991,7 @@ const AUTO_SHOT_PS = [
  * @param {Function} [opts.spawn] 注入 child_process.spawn（单测用假的）
  * @param {Function} [opts.log]
  * @param {string} [opts.command] powershell 可执行名（默认 powershell）
- * @returns {{press:(key:string)=>Promise<string>, gameForeground:()=>Promise<boolean|null>, mouseLocked:()=>Promise<boolean|null>, alive:()=>boolean, stop:()=>void}}
+ * @returns {{press:(key:string)=>Promise<string>, gameForeground:()=>Promise<boolean|null>, gameRunning:()=>Promise<boolean|null>, mouseLocked:()=>Promise<boolean|null>, alive:()=>boolean, stop:()=>void}}
  */
 function createKeyPressHelper(opts = {}) {
   const spawnFn = opts.spawn || require('child_process').spawn;
@@ -724,12 +1006,14 @@ function createKeyPressHelper(opts = {}) {
   let buf = '';
   let errBuf = '';
   let dead = false;
+  let stopping = false;   // 我们主动 stop() 了：进程退出不再当成故障记日志
   const queue = []; // 每项：{ resolve, timer }
 
   const fail = (why) => {
     if (!proc && dead) return;
     dead = true;
-    log(`自动截图助手不可用（${why}）`);
+    // 主动 stop() 引发的退出不算故障，别往日志里写「不可用」
+    if (!stopping) log(`按键助手不可用（${why}）`);
     while (queue.length) {
       const item = queue.shift();
       clearTimeout(item.timer);
@@ -741,24 +1025,37 @@ function createKeyPressHelper(opts = {}) {
   const onLine = (line) => {
     const item = queue.shift();
     if (!item) return;
+    // 超时的那一条**不能**从队列里抠掉：助手慢半拍时，它那一行迟早会到，
+    // 抠掉就等于让这一行去顶下一个请求 —— 从此每条回复都错位一格。
+    // 表现就是 gameForeground() 永远返回上一次的答案（用户 2026-12-02：第二次打开
+    // 软件后 F3/F4/F7 全按不出来，日志里却一切"已注册"）。占位留着，迟到的回复吃掉。
+    if (item.expired) return;
     clearTimeout(item.timer);
     item.resolve(line || 'err');
   };
 
   const start = () => {
     if (proc || dead) return proc;
+    stopping = false;   // 重新拉起：之后真死掉还是要报
     try {
-      // **-WindowStyle Hidden 必须加**（用户 2026-11-29：自动截图的 cmd 窗口总是自己弹出来又关掉）。
-      // 只设 spawn 的 windowsHide 对 `-Command` 模式经常不生效 —— 实测那扇黑窗还是会闪，
-      // 而助手崩了重建一次就再闪一次，看着就是"总是自己关掉"。
-      proc = spawnFn(command, ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-Command', AUTO_SHOT_PS], {
+      // **不要加 `-WindowStyle Hidden`**（2026-12-06：部分用户的自动截图彻底不可用）。
+      //
+      // 2026-11-29 为了压掉一闪而过的黑窗加过这个参数，但实测在部分机器/运行环境里
+      // （无控制台窗口的宿主进程启动 PowerShell），它会让 powershell.exe **启动即退**，
+      // 退出码 -1（日志里是 4294967295）：
+      //   `自动截图助手不可用（exit 4294967295）`，按键一个都没发出去，
+      // 前台检测助手同参数、同症状。用 WMI 抓过：子进程确实以 -1 退出，去掉参数立刻恢复正常。
+      //
+      // 防黑窗交给 spawn 的 `windowsHide: true`（Node 会带 CREATE_NO_WINDOW 建进程），
+      // 这条在无窗口宿主里也有效，不需要再让 PowerShell 自己去隐藏窗口。
+      proc = spawnFn(command, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', AUTO_SHOT_PS], {
         stdio: ['pipe', 'pipe', 'pipe'],
         windowsHide: true,
       });
     } catch (e) {
       dead = true;
       proc = null;
-      log(`自动截图助手启动失败：${(e && e.message) || e}`);
+      log(`按键助手启动失败：${(e && e.message) || e}`);
       return null;
     }
     proc.stdout.setEncoding('utf8');
@@ -795,9 +1092,12 @@ function createKeyPressHelper(opts = {}) {
       timer: null,
     };
     item.timer = setTimeout(() => {
-      const i = queue.indexOf(item);
-      if (i >= 0) queue.splice(i, 1);
-      resolve('err');
+      // **留在队列里当占位**（见 onLine 的注释）：这一行回复迟到时得有人吃掉它。
+      item.expired = true;
+      item.resolve('err');
+      // 占位堆积说明助手已经彻底不吭声了（进程还在但卡死）：
+      // 与其让后续每个请求都错位，不如判死重建（调用方 alive() 为假会自动重起）。
+      if (queue.length > 16) fail('回复队列积压（助手卡住）');
     }, timeoutMs);
     // 故意不 unref：最多 3 秒，而且只在"一次按键还在飞"的时候存在。
     // unref 掉的话，进程里一旦没有别的活动，这个"等回复"会被直接掐断（调用方永远等不到结果）。
@@ -836,6 +1136,10 @@ function createKeyPressHelper(opts = {}) {
     gameForeground() {
       return ask('?', { 1: true, 0: false }).then((v) => (v === true || v === false ? v : null));
     },
+    /** 塔科夫进程在运行吗（拿不到返回 null）—— 延迟装全局输入钩子用 */
+    gameRunning() {
+      return ask('game,running', { 1: true, 0: false }).then((v) => (v === true || v === false ? v : null));
+    },
     /**
      * 鼠标是否被锁进某个窗口（游戏锁鼠标）——只读查询 Clip 矩形，不改系统状态。
      * 锁=true / 没锁=false / 问不到=null（此时调用方按保守策略处理）。
@@ -843,8 +1147,64 @@ function createKeyPressHelper(opts = {}) {
     mouseLocked() {
       return ask('mouse,locked', { 1: true, 0: false }).then((v) => (v === true || v === false ? v : null));
     },
+    /**
+     * 把游戏窗口抢回前台（用户 2026-12-07：快捷键开的大地图，关掉后焦点要回游戏）。
+     * @returns {Promise<'ok'|'no'|'fail'|'err'>} no = 游戏没开；fail = 抢不动；err = 助手出错
+     */
+    focusGame() {
+      return ask('focus', { ok: 'ok', no: 'no', fail: 'fail' });
+    },
+    /**
+     * 不抢前台、不动键盘焦点，直接释放被游戏裁剪/隐藏的鼠标（ClipCursor(NULL)+ShowCursor）。
+     * 大地图打开时用：键盘继续留给游戏（Shift 的按下/抬起都留在游戏），鼠标能出来点地图。
+     * @returns {Promise<'ok'|'err'>}
+     */
+    unlockMouse() {
+      return ask('unlockmouse', { ok: 'ok' });
+    },
+    /**
+     * 把鼠标裁剪矩形和光标显示计数恢复成 unlockMouse() 之前的样子。
+     * @returns {Promise<'ok'|'noop'|'err'>}
+     */
+    restoreMouse() {
+      return ask('restoremouse', { ok: 'ok', noop: 'noop' });
+    },
+    /**
+     * 立刻释放**当前按着**的修饰键（Shift/Ctrl/Alt/Win）—— 只在"游戏还是前台"时调用才有意义。
+     * 用于开大地图抢焦点之前：等这条回执后再 show()/focus()，keyup 才送得进游戏。
+     * 代价是玩家正按着 Shift 跑动时开图，这一次冲刺会被松开；地图都开了，感知不到。
+     *
+     * **只发真按着的键**（2026-12-11）：以前无条件 8 个 VK 各发一次 up，用户只按 Shift 时
+     * Ctrl/Alt/Win 也挨发。现在没按修饰键就一个都不发 —— 开图是零注入。
+     * @returns {Promise<'none'|'err'|string>} 'none' = 没按任何修饰键（未注入）；
+     *   其余是**被释放的 VK 列表**（如 `'A0,A4'`）；'err' = 助手出错
+     */
+    releaseModifiersSync(vks) {
+      // 不传参数 = 只放真按着的（开图前用，没按就零注入）；
+      // 传 VK 数组 = 按名单强制补 up（关图后用：物理已松开、游戏还以为按着）。
+      const list = Array.isArray(vks) ? vks.map((v) => String(v)).filter((v) => /^[0-9A-Fa-f]{2}$/.test(v)) : [];
+      const line = list.length ? `release,${list.join(',')}` : 'release';
+      // 不能用 okMap：回复带动态的键列表（ok:A0,A4），精确匹配会把它们全判成 err
+      return ask(line).then(parseReleaseReply);
+    },
+    /**
+     * 只读：当前物理按着哪些修饰键（不注入任何按键）。
+     * @returns {Promise<'none'|'err'|string>} 'none' = 都没按；'err' = 问不到；
+     *   其余是「按着的 VK 列表」（如 `'A0'` 表示左 Shift）。
+     */
+    modifiersDown() {
+      return ask('mods').then((raw) => {
+        const s = String(raw || '').trim();
+        if (s === 'none') return 'none';
+        if (/^ok:[0-9A-Fa-f]{2}(,[0-9A-Fa-f]{2})*$/.test(s)) return s.slice(3).toUpperCase();
+        return 'err';
+      });
+    },
     alive: () => !!proc && !dead,
     stop() {
+      // 主动停止不算故障（用户 2026-12-07）：原来 kill 之后 exit 事件拿不到退出码（null），
+      // fail() 会记一条「自动截图助手不可用（exit null）」，看着像出事了，其实是我们自己关的。
+      stopping = true;
       // 还没等到回复的调用方要立刻拿到结果（否则定时器/退出流程会挂着一个 pending promise）
       while (queue.length) {
         const item = queue.shift();
@@ -852,12 +1212,23 @@ function createKeyPressHelper(opts = {}) {
         item.resolve('err');
       }
       if (proc) {
+        const p = proc;
         try {
-          if (proc.stdin && proc.stdin.writable) proc.stdin.end();
+          if (p.stdin && p.stdin.writable) {
+            // 兜底：排一条"按名单强制松开全部修饰键"（助手按顺序处理：先跑完当前命令，
+            // 再执行这条，最后 EOF 退出）。即使组合键中途出错，Shift/Ctrl 也不会留在按下。
+            // 先恢复我们动过的鼠标裁剪；助手没解锁过时它是 noop。
+            try { p.stdin.write('restoremouse\n'); } catch {}
+            p.stdin.write(`release,${MODIFIER_VK_SCAN.map((m) => m.vk.toString(16).toUpperCase()).join(',')}\n`);
+            p.stdin.end();
+          }
         } catch {}
-        try {
-          proc.kill();
-        } catch {}
+        // **不要立刻 kill**（用户 2026-12-20）：助手可能正执行组合键（修饰键按下后要等
+        // 40~60ms 才松开），此时 kill 会跳过脚本的 finally，Shift/Ctrl 就留在按下状态。
+        // 关掉 stdin 后助手会跑完当前命令（finally 里松开按键）再读到 EOF 自己退出；
+        // 给它 1.5 秒宽限，还赖着再强杀。
+        const timer = setTimeout(() => { try { p.kill(); } catch {} }, 1500);
+        if (timer && typeof timer.unref === 'function') timer.unref();
       }
       proc = null;
       dead = false;
@@ -866,9 +1237,72 @@ function createKeyPressHelper(opts = {}) {
   };
 }
 
+/**
+ * 立刻补发一次修饰键释放（不等松开）。
+ */
+const MODIFIER_RELEASE_NOW_PS = [
+  'Add-Type -Namespace TkMod2 -Name Native -MemberDefinition @"',
+  '[DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, System.UIntPtr dwExtraInfo);',
+  '"@',
+  // 同上：up 走 SCANCODE 模式，否则塔科夫 Raw Input 不认。
+  '$mods = ' + MODIFIER_VK_SCAN_PS,
+  'foreach ($m in $mods) {',
+  '  $q = $m.Split(":")',
+  '  $flags = 10   # SCANCODE(8)|KEYUP(2)',
+  '  if ($q[2] -eq "1") { $flags = 11 }   # + EXTENDEDKEY(1)',
+  '  [TkMod2.Native]::keybd_event(0, [byte][Convert]::ToInt32($q[1], 16), [uint32]$flags, [System.UIntPtr]::Zero)',
+  '}',
+].join('\r\n');
+
+function releaseModifiersNow(spawnImpl) {
+  let spawn = spawnImpl;
+  if (!spawn) {
+    try {
+      ({ spawn } = require('child_process'));
+    } catch {
+      return false;
+    }
+  }
+  try {
+    const child = spawn('powershell.exe', [
+      '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', MODIFIER_RELEASE_NOW_PS,
+    ], { windowsHide: true, detached: true, stdio: 'ignore' });
+    if (child && typeof child.unref === 'function') child.unref();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+
+/**
+ * 解析常驻助手 `release` 命令的回复（2026-12-11：助手改成只释放真按着的键）。
+ *
+ * 回复有四种，别用 `ask()` 的 okMap 做精确匹配 —— 键列表是动态的（`ok:A0,A4`），
+ * 精确匹配会把它判成 err，表现为"日志说失败、其实已经释放了"。
+ *   `none`      → 一个修饰键都没按着，**一个 up 都没发**（开图零注入）
+ *   `ok:A0,A4`  → 释放了这些 VK（十六进制）
+ *   `ok`        → 旧版助手的回复（不带键列表），仍然算成功
+ *   其它 / 非字符串 → `err`
+ *
+ * @param {string} raw 助手回复的那一行
+ * @returns {'none'|'err'|string} 释放的 VK 列表（逗号分隔，可能为空串）/ 'none' / 'err'
+ */
+function parseReleaseReply(raw) {
+  if (typeof raw !== 'string') return 'err';
+  if (raw === 'none') return 'none';
+  if (raw === 'ok') return 'ok';
+  if (raw.startsWith('ok:')) return raw.slice(3);
+  return 'err';
+}
+
+
 module.exports = {
   AutoShotRunner,
   createKeyPressHelper,
+  releaseModifiersNow,
+  parseReleaseReply,
+  MODIFIER_RELEASE_NOW_PS,
   normalizeKeyName,
   normalizeKeyCombo,
   comboKeys,
@@ -878,6 +1312,8 @@ module.exports = {
   MOUSE_BUTTONS,
   MODIFIER_KEYS,
   MODIFIER_ORDER,
+  MODIFIER_VK_SCAN,
+  MODIFIER_VK_SCAN_PS,
   MODIFIER_ALIASES,
   clampIntervalSec,
   dryRunRequested,

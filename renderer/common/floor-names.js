@@ -34,6 +34,33 @@ export function floorLabel(name) {
   return FLOOR_ZH[key] || key;
 }
 
+/**
+ * 楼层**序号**：把各种写法压成一个数字，方便跨数据源比对。
+ *
+ * 为什么需要：eftarkov 的 BOSS 刷新范围只给 `floor_key`（'-1' / '1' / '2' / '3'），
+ * 我们的底图层叫 '2nd Floor' / 'First_Floor' / '二层' / '地面层' —— 名字对不上，
+ * 但序号能对上（用户 2026-12-08：「killa 是一个二层一个三层啊」）。
+ *
+ * 口径：地面层 = 1，地下 = -1，'2nd Floor'/'二层' = 2，认不出返回 null
+ * （返回 null 时调用方**不要**据此把东西藏起来 —— 认不出不等于不在这一层）。
+ */
+export function floorNoOf(name) {
+  const key = String(name == null ? '' : name).trim();
+  if (!key) return null;
+  if (/地下|basement|underground|bunker|tunnel/i.test(key)) return -1;
+  if (/地面|ground/i.test(key)) return 1;
+  const zh = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8 };
+  const mZh = /([一二三四五六七八])\s*层/.exec(key);
+  if (mZh) return zh[mZh[1]] || null;
+  // '2nd Floor' / '3rd Floor' / '层2' / 'Floor 2' / 纯数字
+  const mOrd = /(\d+)\s*(?:st|nd|rd|th)?\s*(?:floor|层)?/i.exec(key);
+  if (mOrd) {
+    const n = Number(mOrd[1]);
+    if (Number.isFinite(n) && n > 0) return n;
+  }
+  return null;
+}
+
 /** 点是否落在某个区域矩形里（bounds = [[x1,z1],[x2,z2], 名字]） */
 function inBounds(bounds, x, z) {
   const px = Number(x), pz = Number(z);

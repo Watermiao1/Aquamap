@@ -8,7 +8,7 @@
  *  - 协议：app:// 提供本地数据（renderer 同源 fetch SVG/JSON）
  *  - 纯离线：无任何网络请求
  */
-const { app, BrowserWindow, ipcMain, dialog, protocol, net, Menu, screen, shell, globalShortcut, nativeImage, Tray } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, protocol, net, Menu, screen, shell, globalShortcut, nativeImage, clipboard, Tray } = require('electron');
 const path = require('path');
 
 /* ---------------------------------------------------------------------------
@@ -61,8 +61,13 @@ const os = require('os');
 // 函数虽已提升，后面的 let 队列仍在 TDZ；catch 再抛错会直接中止整个启动模块。
 // 只前移日志状态，不改变 200ms 合并写盘和日志落点。
 const LOG_FLUSH_MS = 200;
-const LOG_MAX_BYTES = 512 * 1024;
-let miniLogQueue = [];
+// app.log 行数上限（用户 2026-12-23 改）：超过 10000 行才砍到最近 5000 行；
+// 5000~10000 之间不动，启动和运行中同一套规则。
+const APP_LOG_TRIGGER_LINES = 10000;
+const APP_LOG_KEEP_LINES = 5000;
+let appLogLineCount = 0;
+// 日志只有一个文件：`userData/app.log`，只追加、不滚动、不分割
+// （用户 2026-12-10：「不要把日志分出来，就全部放在一个文件里面」）。
 let miniLogTimer = null;
 let appLogQueue = [];
 let appLogTimer = null;
@@ -75,18 +80,33 @@ const { TRAY_ICON_PNG_B64 } = require('./src/tray-icon');
 const { readJsonFile } = require('./src/json-file');
 const { LogWatcher, sessionDirTime } = require('./src/log-watcher');
 const { detectPrestige, STARTER_QUESTS } = require('./src/prestige');
+const { groupShortName, matchPrestigeGroup } = require('./src/collect-groups');
+const { buildHideoutUpgrades } = require('./src/hideout-upgrades');
+const { sellNearAvg } = require('./src/price-near');
 const { deleteSessionsBefore } = require('./src/log-cleanup');
 const { fetchGoonReports, pickGoonAlert, GOON_MAP_KEYS } = require('./src/goon-tracker');
 const { ScreenshotWatcher } = require('./src/screenshot-watcher');
-const { AutoShotRunner, createKeyPressHelper, normalizeKeyCombo, keyDisplayName, clampIntervalSec, dryRunRequested } = require('./src/auto-shot');
+const { AutoShotRunner, createKeyPressHelper, normalizeKeyCombo, keyDisplayName, comboKeys, clampIntervalSec, dryRunRequested } = require('./src/auto-shot');
 const { createRaidAlerts, MIN_LEAD_SEC, MAX_LEAD_SEC } = require('./src/raid-alerts');
 const { createWidthProbe, sliceOcrText, sliceIsSpecific, ocrLineCandidates, DEFAULT_W: OCR_DEFAULT_W } = require('./src/ocr-width-scan');
 // 截取区域尺寸按屏幕物理高度等比缩放（1K 收窄、4K 放大）—— 见 src/ocr-metrics.js
 const { ocrMetricsFor, OCR_REF_H } = require('./src/ocr-metrics');
 const { createAutoShow } = require('./src/auto-show');
 const { scanLogRoot, mergeQuestProgress } = require('./src/quest-events');
+// 「赛季（战斗通行证）文件」剔除（用户 2026-12-09「赛季文件没用了，删除」）。
+// 只在 mergedDump 拼装层过滤，不动 data/maps-dump.json（那份每天自动更新，改磁盘等于白改）。
+const seasonDocs = require('./src/season-docs');
+// 任务 id 别名（用户 2026-12-09「(PVP) 结尾的任务不识别」）：PVE / PVP 是两套 id，
+// 任务库只有 PVP 那套，PVE 的事件要靠这张表折回去。见 src/quest-alias.js 顶部注释。
+const { ALIAS_FILE: QUEST_ALIAS_FILE, aliasIndexOf, resolveQuestId } = require('./src/quest-alias');
 const { QuestLogWatcher } = require('./src/quest-log-watcher');
 const roomClientModule = require('./src/room-client');
+// 手机投影：手机上不带明文房间号和口令，只带这个哈希（和桌面端进房用的是同一套推导）。
+const { roomKey: roomKeyOf } = require('./src/room-key');
+// 二维码。纯 JS、无原生依赖；万一打包漏了也不该让主进程起不来 ——
+// 弹窗会退回"只显示网址 + 复制"模式，而不是整个应用挂掉。
+let QRCode = null;
+try { QRCode = require('qrcode'); } catch {}
 // 自动更新（用户 2026-12-01）：检查/下载/校验 + 解压与替换计划。
 // 两者都是纯逻辑（不依赖 Electron），便于单测；真正"换文件"的是 updater/ 里的 C# 程序。
 const updateCheck = require('./src/update-check');
@@ -110,24 +130,43 @@ const {
 // 用错了 found.items 就是 undefined，查价会在 items.length 处直接抛错。
 const { matchItems } = require('./src/item-match');
 const { buildQuestIndex, matchQuestLines, leftHalfBox, questListBox } = require('./src/quest-shot');
+// 「通过截图识别截图目录」（用户 2026-12-17）：从 OCR 文本里抠出 ...\Escape from Tarkov\Screenshots
+const { extractScreenshotDir } = require('./src/shot-path');
 const { detectRows, traderListBox, traderStatusBox, statusFromBadge, statusOfClass, CLASS } = require('./src/quest-shot-rows');
 const { migrateQuestFilters } = require('./src/quest-filters');
 const { clockText } = require('./src/time-text');
-const { normalizeAccelerator, acceleratorAdvice, OCR_HOTKEY_DEFAULT, AUTO_SHOT_HOTKEY_DEFAULT, FITNESS_MACRO_HOTKEY_DEFAULT, MINI_HOTKEY_DEFAULT } = require('./src/hotkey');
+const { normalizeAccelerator, acceleratorAdvice, OCR_HOTKEY_DEFAULT, AUTO_SHOT_HOTKEY_DEFAULT, FITNESS_MACRO_HOTKEY_DEFAULT, MINI_HOTKEY_DEFAULT, isMouseAccelerator, mouseAccelFromButton } = require('./src/hotkey');
 const { FITNESS_MACRO_DELAYS, normalizeFitnessDelays, runFitnessMacro } = require('./src/fitness-macro');
-const { taskNeedsFor, buildHideoutIndex, hideoutNeedsFor, summarizeNeeds, filterHideoutNeeds, filterTaskNeeds } = require('./src/ocr-needs');
+const { taskNeedsFor, buildHideoutIndex, hideoutNeedsFor, summarizeNeeds, filterHideoutNeeds, filterTaskNeeds, filterHiddenObjectiveNeeds } = require('./src/ocr-needs');
+const { buildStorylineIndex, storylineNeedsFor, filterCompletedStoryline, doneKeysOf } = require('./src/storyline-needs');
 const { hideoutName } = require('./src/hideout-names');
 const { buildUsageIndex, usageFor, groupByMap, mapNamesByKey, KEY_ACQUIRE_NOTES, KEY_ACQUIRE_SPOTS } = require('./src/key-usage');
 const { buildKeySpawnResult, spawnsFor, groupSpawnsByMap } = require('./src/key-spawns');
 // Chromium 子进程日志落点（解决根目录里一直冒 4~6 位数字文件名的问题，见模块头注释）
 const { isolateChildCwd } = require('./src/child-log-dir');
+// 日志目录「认路」：光判"路径存在"不够 —— 用户选到游戏根目录 / build 目录时，
+// 会话目录在它下面一层，监听器读不到任何东西（用户 2026-12-02 报「无法自动截图」）。
+const { looksLikeLogsRoot, resolveLogsRoot, officialLogsCandidates } = require('./src/log-dir');
 
 // 全局鼠标滚轮钩子：用于"锁定（点击穿透）后，光标悬停在小地图上时滚轮仍能缩放"。
 // 这是唯一能同时做到"点击穿透到游戏"+"滚轮缩放小地图"的手段 —— Electron 的
 // setIgnoreMouseEvents 是全有或全无，穿透后滚轮也一并穿走，所以只能靠系统级钩子
 // 在穿透状态下单独把滚轮转发给渲染层。加载失败就降级（不影响其它功能）。
 let uiohook = null;
-try { uiohook = require('uiohook-napi'); } catch (e) { miniLog && miniLog('uiohook-napi 加载失败，锁定态滚轮缩放不可用: ' + e.message); }
+try { uiohook = require('uiohook-napi'); } catch (e) { miniLog && miniLog('鼠标滚轮钩子加载失败，锁定状态下无法滚轮缩放小地图：' + e.message); }
+
+/** app.log 超过 10000 行才原地截断到最近 5000 行，不产生第二个文件（用户 2026-12-23） */
+function trimAppLog(file) {
+  try {
+    if (!fs.existsSync(file)) return 0;
+    const lines = fs.readFileSync(file, 'utf8').split('\n');
+    if (lines.length && lines[lines.length - 1] === '') lines.pop();
+    if (lines.length <= APP_LOG_TRIGGER_LINES) return lines.length;
+    const keep = lines.slice(-APP_LOG_KEEP_LINES);
+    fs.writeFileSync(file, keep.join('\n') + '\n');
+    return keep.length;
+  } catch { return null; }   // 读/写失败别当成"已截断"，保持原来的行数估计
+}
 
 // 固定 userData 目录。
 //   1) TAKOV_USER_DATA 最高优先级 —— 给"一台机器同时开两个客户端"做联机测试用（平时不用管）：
@@ -180,9 +219,9 @@ function migrateUserData(from, to) {
       fs.copyFileSync(src, path.join(to, f));
       n++;
     }
-    if (n) appLog(`[userData] 已从 ${from} 迁入 ${n} 个文件到 ${to}`);
+    if (n) appLog(`[数据] 旧版数据已迁移：${n} 个文件从 ${from} 搬到 ${to}`);
   } catch (e) {
-    appLog(`[userData] 迁移失败（不影响使用，只是设置要重新配）：${e.message}`);
+    appLog(`[数据] 迁移失败，设置需要重新配置：${e.message}`);
   }
 }
 
@@ -190,6 +229,16 @@ const USER_DATA_DIR = process.env.TAKOV_USER_DATA || (() => {
   const side = exeSideUserDataDir();
   return side && usableUserDataDir(side) ? side : USER_DATA_FALLBACK;
 })();
+// 每次启动先在 app.log 里写一行破折号（用户 2026-12-21）：一眼就能看出哪些行属于同一次运行。
+// 直接同步写盘，排在所有缓冲日志（appLogQueue）和旧日志合并之前，保证它是本次运行的第一行。
+try {
+  fs.mkdirSync(USER_DATA_DIR, { recursive: true });
+  const startupLogFile = path.join(USER_DATA_DIR, 'app.log');
+  // 先截断旧日志再写分隔线，保证分隔线留着、且它是本次运行的第一行
+  appLogLineCount = trimAppLog(startupLogFile) ?? 0;
+  fs.appendFileSync(startupLogFile, '————————————————————————————————————————\n');
+  appLogLineCount++;
+} catch {}
 // 旧版本升级：数据目录 2026-11-15 从 `tarkov-offline-map-temp` 改名成 `Aquamap_data`。
 // 用户要求（2026-11-15）：**只要同目录还有旧目录，就把它下面的一切搬到新目录** ——
 // 老用户的配置 / 标注 / 任务进度一个都不能丢；全新用户则直接创建 `Aquamap_data`。
@@ -204,7 +253,7 @@ try {
     if (!fs.existsSync(USER_DATA_DIR)) {
       // 新目录还不存在：直接整体改名（最快，也最不容易丢东西）
       fs.renameSync(legacyDir, USER_DATA_DIR);
-      console.log('[userdata] 旧数据目录已整体迁移:', legacyDir, '->', USER_DATA_DIR);
+      console.log('[数据] 旧数据目录已整体迁移:', legacyDir, '->', USER_DATA_DIR);
     } else {
       // 两边都在：settings.json 单独合并（新的可能只是默认值、任务进度是空的），
       // 其余文件"新目录没有才搬"，不覆盖用户在新版本里改过的东西。
@@ -220,13 +269,13 @@ try {
           merged = { ...od, ...nw };   // 新配置的字段优先（版本可能更新）
           if (countChecked(nw.quests) === 0 && countChecked(od.quests) > 0) {
             merged.quests = od.quests;
-            console.log('[userdata] 任务进度从旧目录补回', countChecked(od.quests), '个勾选');
+            console.log('[数据] 任务进度从旧目录补回', countChecked(od.quests), '个勾选');
           }
           if (od.hideoutLevelsByMode && !Object.keys(nw.hideoutLevelsByMode || {}).length) {
             merged.hideoutLevelsByMode = od.hideoutLevelsByMode;
           }
         } catch (e) {
-          console.error('[userdata] 配置合并失败（保留新配置）:', (e && e.message) || e);
+          console.error('[数据] 配置合并失败（保留新配置）:', (e && e.message) || e);
         }
       }
       for (const name of fs.readdirSync(legacyDir)) {
@@ -239,7 +288,7 @@ try {
       if (merged) fs.writeFileSync(newFile, JSON.stringify(merged, null, 2));
       // 旧目录空了就删掉，别留一个误导人的空壳
       try { if (!fs.readdirSync(legacyDir).length) fs.rmdirSync(legacyDir); } catch {}
-      console.log('[userdata] 旧目录内容已并入 Aquamap_data');
+      console.log('[数据] 旧目录内容已并入 Aquamap_data');
     }
   }
 } catch (e) {
@@ -247,7 +296,7 @@ try {
   if (e && e.skip) { /* 隔离目录：本来就不该迁移 */ }
   else {
     // 迁移失败（目录被占用 / 跨盘）不阻塞启动，继续用新目录
-    console.error('[userdata] 旧目录迁移失败，继续用新目录:', (e && e.message) || e);
+    console.error('[数据] 旧目录迁移失败，继续用新目录:', (e && e.message) || e);
   }
 }
 
@@ -257,7 +306,7 @@ app.setPath('userData', USER_DATA_DIR);
 // 主进程兜底：任何未捕获异常 / 未处理的 Promise 都**不许把进程带走**
 //
 // 为什么（2026-11-30 用户报"一开就闪退"）：那份 app.log 停在首帧之前，
-// 之后一行都没有 —— 连 `[renderer] 渲染进程结束` 都没打。这不是渲染进程崩，
+// 之后一行都没有 —— 连 `[界面] 渲染进程结束` 都没打。这不是渲染进程崩，
 // 是主进程被自己的异常结束了：
 //   Node 从 15 起，未处理的 Promise 拒绝默认按 uncaughtException 处理 → 进程退出；
 //   而打包后的程序没有控制台，错误直接蒸发，日志干净得像什么都没发生。
@@ -276,18 +325,26 @@ function crashLog(msg) {
       const chunk = appLogQueue.join('');
       appLogQueue = [];
       fs.appendFileSync(file, chunk);
+      appLogLineCount += chunk.split('\n').length - 1;
     }
   } catch {}
-  try { fs.appendFileSync(file, `${new Date().toISOString()} ${msg}\n`); } catch {}
+  try {
+    fs.appendFileSync(file, `${logStamp()} ${msg}\n`);
+    appLogLineCount++;
+    if (appLogLineCount > APP_LOG_TRIGGER_LINES) {
+      const n = trimAppLog(file);
+      if (n != null) appLogLineCount = n;
+    }
+  } catch {}
 }
 process.on('uncaughtException', (e) => {
-  crashLog(`[fatal] 未捕获异常（已拦住，不退出）：${(e && e.stack) || e}`);
+  crashLog(`[出错] 未捕获异常（已拦住，不退出）：${(e && e.stack) || e}`);
 });
 process.on('unhandledRejection', (e) => {
-  crashLog(`[fatal] 未处理的 Promise 拒绝（已拦住，不退出）：${(e && e.stack) || e}`);
+  crashLog(`[出错] 未处理的 Promise 拒绝（已拦住，不退出）：${(e && e.stack) || e}`);
 });
 process.on('exit', (code) => {
-  crashLog(`[exit] 进程退出 code=${code}`);
+  crashLog(`[退出] 进程退出，退出码 ${code}`);
 });
 
 /**
@@ -302,10 +359,10 @@ app.on('web-contents-created', (_e, wc) => {
       const hex = Number.isFinite(code) ? '0x' + (code >>> 0).toString(16).toUpperCase() : '?';
       let tag = '?';
       try { tag = (wc.getURL() || '').slice(-48) || '(空)'; } catch {}
-      crashLog(`[renderer] 渲染进程结束（${tag}）：${(details && details.reason) || '?'} exitCode=${code} (${hex})`);
+      crashLog(`[界面] 渲染进程结束（${tag}）：${(details && details.reason) || '?'} exitCode=${code} (${hex})`);
     });
     wc.on('did-fail-load', (_ev, code, desc, url) => {
-      crashLog(`[renderer] did-fail-load ${code} ${desc} ${url}`);
+      crashLog(`[界面] did-fail-load ${code} ${desc} ${url}`);
     });
   } catch {}
 });
@@ -621,6 +678,21 @@ if (safeMode) {
   } catch {}
 }
 
+// 强制硬件加速（用户 2026-12-23）：Optimus 双显卡笔记本上 Chromium 自动探测常选不到 GL
+// 后端，静默降级成 (gl=none,angle=none) 的软件合成。显式钉死 Windows 的 ANGLE/D3D11 +
+// 忽略驱动黑名单 + 请求高性能独显 + 放开 GPU 进程沙箱，尽量把硬件加速拉回来。
+// 只在没主动进软件模式（崩溃兜底 / --software-render / 安全模式）时加；真起不来最坏
+// 也是 GPU 进程崩，由下面逐级兜底自动退回软件渲染，不会把人钉死在黑屏。
+if (!gpuSoftwareMode && process.platform === 'win32') {
+  try {
+    app.commandLine.appendSwitch('use-gl', 'angle');
+    app.commandLine.appendSwitch('use-angle', 'd3d11');
+    app.commandLine.appendSwitch('ignore-gpu-blocklist');
+    app.commandLine.appendSwitch('force_high_performance_gpu');
+    app.commandLine.appendSwitch('disable-gpu-sandbox');
+  } catch {}
+}
+
 /**
  * 这一轮要不要"带 --no-sandbox 重启自己"。
  *
@@ -662,23 +734,39 @@ let opaqueWindowsCache = null;
 // 所以只在 getGPUInfo 回来那一刻判一次，之后用这个结果，不再反复问 Chromium。
 let gpuInfoSettled = false;
 let gpuSoftwareRender = false;
+// ---- GPU 运行状态（用户 2026-12-21 三问确认：所有用户的设置页都显示只读状态 + 合成方式变化写日志；
+// 静默降级只提示"重启可尝试恢复硬件加速"，不自动重启）----
+let gpuImpl = '';
+let gpuLastInfo = null;
+let gpuStatusLastCheck = 0;
+let gpuStatusChangedAt = 0;
+let gpuStatusChangeNote = '';
+let gpuStatusTimer = null;
+let gpuMonitorLast = null;
+let gpuMonitorPendingKind = '';
+let gpuMonitorPending = 0;
+const GPU_STATUS_INTERVAL_MS = 5000;
 // 逃生开关：某些机器上透明窗口确实画不出来时，加这个参数启动（不透明 + 圆形窗口裁剪）
 const miniOpaqueForced = process.argv.includes('--mini-opaque');
 
 /**
  * 现在该不该用不透明窗口。
  *
- * **只认两件事**（2026-11-30 改）：
- *   1) 兼容模式（关过沙箱）—— 这是唯一被用户实测过"透明窗口完全不渲染"的场景；
- *   2) 命令行 `--mini-opaque` —— 手动逃生开关。
+ * 认这几件事：
+ *   1) 兼容模式（关过沙箱）—— 用户实测过"透明窗口完全不渲染"；
+ *   2) 命令行 `--mini-opaque` —— 手动逃生开关；
+ *   3) 安全模式；
+ *   4) **主动软件渲染 `gpuSoftwareMode`**（用户 2026-12-23：`--software-render` /
+ *      gpu-crash.flag）—— 之前 `--software-render` 被启动器吞了没真正生效，参数透传修好后
+ *      才暴露出：软件渲染下透明窗口合成不出画面，小地图直接不显示。不透明窗口 + setShape
+ *      裁成圆形（圆外像素不存在）就能正常显示，四角不会露方块。
  *
- * 软件合成**不再**作为条件。实测证据：`--disable-gpu`（gpu_compositing = disabled_software）
- * 下建一个 transparent 窗口，屏幕上照样是干净的红圆盘、四角透出桌面（见 tmp-263 的验证截图）。
- * 把它算进条件只会让"软件渲染"的机器白白变成方块 / 锯齿边 —— 2.6.3 从来就没这么干过。
+ * 只有 Chromium **静默降级**（gpu_compositing=disabled_software 但没主动关 GPU）仍按透明
+ * 处理 —— 实测那家伙透明窗口能正常画（tmp-263 验证截图），不必白白变方块。
  */
 function shouldUseOpaqueWindows(force) {
   if (!force && opaqueWindowsCache !== null) return opaqueWindowsCache;
-  opaqueWindowsCache = sandboxDisabled || miniOpaqueForced || safeMode;
+  opaqueWindowsCache = sandboxDisabled || miniOpaqueForced || safeMode || gpuSoftwareMode;
   return opaqueWindowsCache;
 }
 
@@ -696,14 +784,32 @@ function settleGpuInfo(info) {
   gpuInfoSettled = true;
   const aux = (info && info.auxAttributes) || {};
   const impl = String(aux.glImplementationParts || '');
-  const noGl = impl === '(gl=none,angle=none)'; // basic 信息可能根本不带该字段，缺失只能判未知。
+  // **合成方式只认 Chromium 的 gpu_compositing**（用户 2026-12-23 修正）：
+  // getGPUInfo('basic') 的 glImplementationParts 在 Optimus 双显卡笔记本上**恒为**
+  // (gl=none,angle=none)，连硬件加速已生效、comp=enabled 时都是如此 —— 拿它当
+  // "没有 GL 的硬证据"会把硬件加速误判成"Chromium 静默降级"，而且钉死翻不回来。
+  // 真正的合成状态以 gpu_compositing 为准（启动早期 ~1.5s 会自行从 disabled_software 变 enabled）。
   let statusSoftware = false;
-  try { statusSoftware = app.getGPUFeatureStatus().gpu_compositing === 'disabled_software'; } catch {}
-  // 两个信号任一命中就算软件合成：GL 实现缺失是硬证据，status 只能当旁证（它会抖）
-  gpuSoftwareRender = noGl || statusSoftware;
+  let comp = '';
+  try { comp = String(app.getGPUFeatureStatus().gpu_compositing || ''); } catch {}
+  statusSoftware = /software|disabled/i.test(comp);
+  gpuSoftwareRender = statusSoftware;
+  // basic 的 glImplementationParts 在 Optimus 上恒为 none，只当装饰串用；没有真实 GL 串时
+  // 用合成状态推一个如实标签，别在设置页显示吓人的 (gl=none,angle=none)（用户 2026-12-23）。
+  gpuImpl = impl && impl !== '(gl=none,angle=none)' ? impl : (statusSoftware ? '软件合成' : '硬件加速（D3D11/ANGLE）');
+  gpuLastInfo = info || gpuLastInfo;
+  gpuStatusLastCheck = Date.now();
+  if (!gpuSoftwareMode) {
+    gpuMonitorLast = gpuSoftwareRender ? 'software' : 'hardware';
+    startGpuStatusMonitor();
+  }
   const opaque = shouldUseOpaqueWindows(true);
-  appLog(`[gpu] 浮窗模式：${opaque ? '不透明（兼容模式）' : '透明'}（GL=${impl || '?'}）`
+  appLog(`[显卡] 浮窗模式：${opaque ? '不透明（兼容模式）' : '透明'}，渲染接口 ${gpuImpl || '未知'}`
     + `${opaque ? ' —— 圆形雷达靠窗口裁剪，边缘是硬边' : ''}`);
+  // 首次定论后主动推一次给渲染层（用户 2026-12-23）：否则状态栏会一直卡在启动早期的
+  // "检测中"，而检测中又被当成软件合成 → 拖拽时图标被隐藏。状态没"变化"就不会触发
+  // setGpuMonitorTransition 的推送，所以这里必须显式推一次。
+  if (typeof pushGpuStatus === 'function') pushGpuStatus();
 }
 
 /**
@@ -798,7 +904,7 @@ function dumpSandboxDiagFromLastRun() {
       const latest = fs.readdirSync(diagRoot, { withFileTypes: true })
         .filter((e) => e.isDirectory() && /^\d{8}-\d{6}(-\d+)?$/.test(e.name))
         .map((e) => e.name).sort().pop();
-      if (latest) crashLog(`[diag] 上次运行的证据归档：${path.join(diagRoot, latest)}（summary.txt 里是结论）`);
+      if (latest) crashLog(`[诊断] 上次运行的证据归档：${path.join(diagRoot, latest)}（summary.txt 里是结论）`);
     } catch {}
     // 注意：下面这些"沙箱相关行"只在 --sandbox-diag 下发声（它要求 verbose 日志才有内容），
     // 不能因为这里没内容就提前 return 掉整个函数 —— 上面那行归档指路必须无条件执行。
@@ -881,7 +987,7 @@ function noteGpuDegradedIfNeeded(info) {
     if (!gpuSoftwareRender) return;
     if (gpuSoftwareMode) return;                       // 我们自己关的，正常
     const devices = (info && info.gpuDevice) || [];
-    const real = devices.filter((d) => d && d.vendorId !== 0x1414);
+    const real = uniqueGpuDevices(devices);
     const vendors = [...new Set(real.map((d) => d.vendorId))]
       .map((v) => ({ 0x10de: 'NVIDIA', 0x1002: 'AMD', 0x8086: 'Intel' }[v] || ('0x' + v.toString(16))));
     const sig = real.map((d) => `${d.vendorId.toString(16)}:${d.deviceId.toString(16)}@${d.driverVersion}`).join('|');
@@ -894,9 +1000,119 @@ function noteGpuDegradedIfNeeded(info) {
       // 不然用户永远停在"关沙箱 + 软件渲染 + 透明窗口不画"，日志里却什么都看不出来。
     };
     try { fs.writeFileSync(GPU_DEGRADED_FLAG, JSON.stringify(body)); } catch {}
-    appLog(`[gpu] ⚠ 图形栈静默降级：GPU 合成不可用（${vendors.join('+') || '未知'}），已切软件合成。`
-      + ` 沙箱=${sandboxDisabled ? '关' : '开'}；浮窗=${shouldUseOpaqueWindows() ? '不透明' : '透明'}，日志见 gpu-degraded.flag`);
+    appLog(`[显卡] 显卡合成不可用（${vendors.join('、') || '未知显卡'}），已自动改用软件渲染。`
+      + ` 沙箱：${sandboxDisabled ? '已关闭' : '已开启'}；浮窗：${shouldUseOpaqueWindows() ? '不透明' : '透明'}（详情见 gpu-degraded.flag）`);
   } catch {}
+}
+
+/**
+ * 按 vendor/device/driver 去重显卡列表（用户 2026-12-23）：
+ * Chromium 在 Windows（尤其 Optimus 双显卡）上会把**同一块物理卡**按不同驱动实例
+ * 重复上报多次（实测一块 NVIDIA 独显报了 4 条），直接数数组会得出"5 块显卡"的错觉。
+ * 同一指纹若有一条 active=true，保留那条，这样激活数也准。
+ */
+function uniqueGpuDevices(devs) {
+  const byKey = new Map();
+  for (const d of (Array.isArray(devs) ? devs : [])) {
+    if (!d || d.vendorId === 0x1414) continue; // 排除 Microsoft 基本显示适配器
+    const key = `${d.vendorId}:${d.deviceId}@${d.driverVersion}`;
+    const prev = byKey.get(key);
+    if (!prev || (d.active && !prev.active)) byKey.set(key, d);
+  }
+  return [...byKey.values()];
+}
+
+function gpuCompositingNow() {
+  try { return String(app.getGPUFeatureStatus().gpu_compositing || ''); } catch { return ''; }
+}
+
+function gpuStatusKind() {
+  if (!gpuInfoSettled) return 'checking';
+  if (gpuSoftwareMode) return 'forced';
+  if (gpuSoftwareRender) return 'degraded';
+  return 'hardware';
+}
+
+/** 设置页的只读快照（用户 2026-12-21）。只读：不改设置、不重启、不切渲染方式。 */
+function gpuStatusState() {
+  const kind = gpuStatusKind();
+  return {
+    kind,
+    label: kind === 'checking' ? '检测中'
+      : kind === 'forced' ? '软件渲染（兼容/安全模式）'
+        : kind === 'degraded' ? '软件合成（Chromium 静默降级）'
+          : '硬件加速',
+    gl: gpuImpl,
+    compositing: gpuCompositingNow(),
+    checkedAt: gpuStatusLastCheck,
+    changedAt: gpuStatusChangedAt,
+    changeNote: gpuStatusChangeNote,
+    recoverHint: kind === 'degraded',
+  };
+}
+
+function pushGpuStatus() {
+  const s = gpuStatusState();
+  try {
+    for (const w of BrowserWindow.getAllWindows()) {
+      if (!w || w.isDestroyed()) continue;
+      try { w.webContents.send('gpu:state', s); } catch {}
+    }
+  } catch {}
+  return s;
+}
+
+/** 合成方式变化：写一行日志（用户 2026-12-21，所有用户的默认行为）；降级只提示，不自动重启。 */
+function setGpuMonitorTransition(kind, note) {
+  if (gpuMonitorLast === null) { gpuMonitorLast = kind; return; }
+  if (gpuMonitorLast === kind) return;
+  const prev = gpuMonitorLast;
+  gpuMonitorLast = kind;
+  gpuSoftwareRender = kind === 'software';
+  gpuStatusChangedAt = Date.now();
+  gpuStatusChangeNote = note || '';
+  const cn = (k) => (k === 'software' ? '软件合成' : '硬件加速');
+  appLog(`[显卡] 渲染方式变化：${cn(prev)} → ${cn(kind)}`
+    + `${note ? `（${note}）` : ''}（合成状态 ${gpuCompositingNow() || '未知'}，渲染接口 ${gpuImpl || '未知'}）`);
+  if (kind === 'software') noteGpuDegradedIfNeeded(gpuLastInfo || {});
+  else { try { fs.unlinkSync(GPU_DEGRADED_FLAG); } catch {} }
+  pushGpuStatus();
+}
+
+async function gpuStatusTick() {
+  if (!gpuInfoSettled) return;
+  gpuStatusLastCheck = Date.now();
+  if (gpuSoftwareMode) return;
+  // 定时检测**绝不调 getGPUInfo('complete')**（用户 2026-12-23「开软件一段时间后卡住」）：
+  // complete 要枚举全部显卡/驱动/GL 扩展，实测空机 250ms+，软件渲染 + 忙时更久，
+  // 每 30 秒跑一次就是周期性卡顿，卡完推送状态才显示渲染模式，看着像"检测渲染把软件卡死"。
+  // 硬件/软件判定只认同步的 gpu_compositing（零阻塞）；GL 显示串由启动时 settleGpuInfo
+  // 和手动点「刷新」各取一次 complete 就够了，定时无需重查。
+  const comp = gpuCompositingNow();
+  // 合成方式只认 gpu_compositing，不用 basic 的 gl=none 一票否决（见 settleGpuInfo 说明）
+  let kind = '';
+  if (comp === 'enabled' || comp === 'enabled_force') kind = 'hardware';
+  else if (/software|disabled/i.test(comp)) kind = 'software';
+  if (!kind) return;
+  if (kind === gpuMonitorLast) { gpuMonitorPendingKind = ''; gpuMonitorPending = 0; return; }
+  if (gpuMonitorPendingKind !== kind) { gpuMonitorPendingKind = kind; gpuMonitorPending = 1; return; }
+  gpuMonitorPending += 1;
+  if (gpuMonitorPending >= 2) {
+    gpuMonitorPendingKind = '';
+    gpuMonitorPending = 0;
+    setGpuMonitorTransition(kind, '定时检测');
+  }
+}
+
+function startGpuStatusMonitor() {
+  if (gpuStatusTimer) return;
+  const kick = setTimeout(() => {
+    if (gpuStatusTimer) return;
+    const timer = setInterval(() => { gpuStatusTick().catch(() => {}); }, GPU_STATUS_INTERVAL_MS);
+    if (timer.unref) timer.unref();
+    gpuStatusTimer = timer;
+  }, 10000);
+  if (kick.unref) kick.unref();
 }
 
 // ---------------------------------------------------------------------------
@@ -915,12 +1131,22 @@ function noteGpuDegradedIfNeeded(info) {
 // **必须在建任何窗口之前**（GPU 进程是建窗时才 spawn 的）。
 // 这时 appLog 还在 TDZ（它依赖 4200 行附近的队列变量），所以先缓冲，ready 后再吐进日志。
 const childLogMsgs = [];
+// 归档只做一次（自动重启会走两遍模块初始化，第二次别再复制一份空的）。
+// **必须声明在 CHILD_LOG_SETUP 之前**（不只是函数定义之前）：beforeSweep 钩子就在
+// isolateChildCwd(...) 调用时同步执行，`let` 写在调用之后会落进暂时性死区。
+// 2026-12-15 用户日志仍是 "Cannot access 'diagArchived' before initialization"：
+// 注释写了要挪、代码没挪，归档与旧日志合并一次都没成功过。
+let diagArchived = false;
 const CHILD_LOG_SETUP = isolateChildCwd({
   // 先把上次的 PID 日志归档，再让 isolateChildCwd 按 2 天规则清扫 ——
   // 否则"崩溃 → 隔天再开"的那份 Check failed 就在清扫里没了（2026-12-01 证据保全）。
   // 归档目录在 userData 下，此时 USER_DATA_DIR 已经算好了。
   // 注意：这里用的是"调用时"才执行的回调，函数声明会提升，archiveDiagOnce 定义在下方也没问题。
-  beforeSweep: () => archiveDiagOnce(),
+  beforeSweep: () => {
+    // 两个步骤各自兜底：归档失败不能连累旧日志合并和清扫
+    try { archiveDiagOnce(); } catch (e) { childLogMsgs.push('[Chromium] 归档钩子异常：' + ((e && e.message) || e)); }
+    try { mergeLegacyLogs(); } catch {}
+  },
   appRoot: __dirname,
   log: (m) => { childLogMsgs.push(m); },
 });
@@ -965,11 +1191,52 @@ function archiveDiagOnce() {
     });
   } catch (e) {
     // 证据重要，但开不了软件更糟：归档失败只留痕
-    childLogMsgs.push('[diag] 归档异常（不影响启动）：' + ((e && e.message) || e));
+    childLogMsgs.push('[诊断] 归档异常（不影响启动）：' + ((e && e.message) || e));
     return null;
   }
 }
-let diagArchived = false;
+
+/**
+ * 把历史拆出来的日志并回 `app.log`（用户 2026-12-10：不许分割日志，只留一个文件）。
+ *
+ * 以前有两条额外的日志：`userData/mini.log` 和按天/按大小滚出来的 `userData/logs/app-*.log`、
+ * `logs/mini-*.log`。现在全部并进 `app.log`（按修改时间从旧到新追加），然后把它们删掉，
+ * `logs\` 目录也一并删除 —— 用户看到这个目录就问「谁让你分割日志的」。
+ *
+ * 只碰这三类文件名，别的文件一律不碰；并完再删，失败就留着下次再并。
+ */
+function mergeLegacyLogs() {
+  try {
+    const file = path.join(USER_DATA_DIR, 'app.log');
+    const dir = path.join(USER_DATA_DIR, 'logs');
+    const old = [];
+    try {
+      for (const name of fs.readdirSync(dir)) {
+        if (!/^(app|mini)-.*\.log$/i.test(name)) continue;
+        const p = path.join(dir, name);
+        try { old.push({ p, t: fs.statSync(p).mtimeMs }); } catch {}
+      }
+    } catch {}
+    try {
+      const p = path.join(USER_DATA_DIR, 'mini.log');
+      if (fs.existsSync(p)) old.push({ p, t: fs.statSync(p).mtimeMs });
+    } catch {}
+    old.sort((a, b) => a.t - b.t);
+    if (old.length) {
+      const parts = [];
+      for (const { p } of old) {
+        try {
+          const text = fs.readFileSync(p, 'utf8');
+          if (text.trim()) parts.push(text.endsWith('\n') ? text : text + '\n');
+        } catch {}
+      }
+      if (parts.length) fs.appendFileSync(file, parts.join(''));
+      for (const { p } of old) { try { fs.rmSync(p, { force: true }); } catch {} }
+      childLogMsgs.push('[日志] 已把 ' + old.length + ' 个旧日志文件并入 app.log 并删除');
+    }
+    try { fs.rmdirSync(dir); } catch {}
+  } catch {}
+}
 
 // Chromium 内部日志落盘（用户 2026-11-25 五个人黑屏 0x80000003）：这个错误码是 Chromium
 // 自己的 CHECK() 断言失败，只有它自己的日志能说清是哪个 CHECK。
@@ -992,7 +1259,7 @@ try {
 
 if (!process.env.TAKOV_USER_DATA) migrateUserData(USER_DATA_FALLBACK, USER_DATA_DIR);
 
-const APP_TITLE = '淼图-Aqua Map';
+const APP_TITLE = '淼图-AquaMap';
 const REPO_ROOT = __dirname;
 // 打包后（electron-builder）外部可执行文件放在 resources/ 根目录（通过 extraResources），
 // 运行时用 process.resourcesPath 定位；开发环境用 __dirname。app.isPackaged 判断是否已打包。
@@ -1026,6 +1293,14 @@ let ocrBoxWin = null;          // OCR 检测范围虚线框（跟随鼠标/检�
 // 最近一次查价的锚点（光标 + 所在显示器工作区）：浮窗高度要按内容自适应，
 // 高度一变就得按新尺寸重新夹位置，否则放大后会掉出屏幕下沿。
 let ocrAnchor = null;
+// 浮窗「卡片命中矩形」：透明窗口整块矩形会吃掉鼠标，导致浮窗下方/卡片外的区域点不到
+// （用户 2026-12-17「ocr 窗口会导致它下方一块区域按不了」）。照雷达的成熟套路做：
+// 渲染层每次 render 把卡片 + 计数面板的矩形（CSS px，相对窗口左上）报上来，
+// 主进程 60ms 轮询系统光标，命中矩形才恢复交互、否则整窗穿透。
+// 命中矩形为 null（渲染层还没回报）时按"整块可交互"处理，别让刚弹出的浮窗按钮点不到。
+let ocrHitRect = null;
+let ocrHitTimer = null;
+let ocrIgnoreMouse = false;
 let econByText = null;         // 文本索引：小写文本 -> [物品, ...]（items ∪ keys，OCR 靠它认钥匙）
 let econById = null;           // id -> 物品（钥匙页查获取方式用）
 let econKeyIds = null;         // 钥匙 id 集合（权威判据，"这是不是钥匙"先看它）
@@ -1144,7 +1419,7 @@ function pythonHasPaddle(py) {
       if (!err) return resolve(true);
       // killed/signal = 被超时杀掉，说明不了有没有装，继续尝试启动（spawn 那步有 60 秒等 ready）
       if (err.killed || err.signal) {
-        appLog('PaddleOCR：探测 paddleocr 超时（可能只是慢），继续尝试启动常驻服务');
+        appLog('[查价] OCR 检测超时（可能只是启动慢），继续尝试启动识别服务');
         return resolve(true);
       }
       resolve(false);
@@ -1158,7 +1433,7 @@ function pythonHasPaddle(py) {
  *
  * **必须是异步的**（2026-11-11 改）：以前这里是 `readdirSync` + `statSync`，
  * 一个 880MB 的 `_MEIxxxxx` 里有九千多个文件，两个残留目录就是一万八千次同步 stat。
- * 实测（用户机器 16:08 那次启动）：`[lag] 主进程事件循环卡了 1839ms` 正好压在
+ * 实测（用户机器 16:08 那次启动）：`[卡顿] 主进程事件循环卡了 1839ms` 正好压在
  * "OCR 解包残留：清掉 2 个（1759 MB）"这一行上 —— 删文件本身早就是 `fs.promises.rm` 了，
  * 卡的是**删之前这次统计**。为了在日志里多写一个 MB 数，把整个窗口冻将近两秒，不值。
  * 现在按目录批量读、逐条 await，事件循环随时能回去处理点击。
@@ -1208,7 +1483,7 @@ async function cleanOcrTmpLeftovers() {
         count++; bytes += size;
       } catch { /* 被占用就下次再说，绝不强行删 */ }
     }
-    if (count) appLog(`OCR 解包残留：清掉 ${count} 个（${(bytes / 1048576).toFixed(0)} MB）`);
+    if (count) appLog(`[查价] 已清理 OCR 解包残留：${count} 个（${(bytes / 1048576).toFixed(0)} MB）`);
   } catch {}
 }
 
@@ -1221,8 +1496,8 @@ function stopPaddleOcr() {
     if (paddleProc) { try { paddleProc.kill(); } catch {} paddleProc = null; }
     paddleReady = false;
     paddleInitPromise = null;   // 清掉 promise，允许再次开启时重新启动
-    appLog('[ocr] 识物已关闭：常驻识别服务已停止');
-  } catch (e) { appLog('[ocr] 停止失败：' + ((e && e.message) || e)); }
+    appLog('[查价] 识物已关闭，识别服务已停止');
+  } catch (e) { appLog('[查价] 停止识别服务失败：' + ((e && e.message) || e)); }
 }
 
 /** 启动常驻 PaddleOCR 进程并等待模型加载完 */
@@ -1248,9 +1523,9 @@ function initPaddleOcr() {
         if (py && (await pythonHasPaddle(py))) {
           cmd = py; args = [PADDLE_OCR_SCRIPT]; label = '系统 Python';
         } else if (py) {
-          appLog('OCR 不可用：Python 环境缺 paddleocr（装一个，或用打包版）'); return false;
+          appLog('[查价] OCR 不可用：Python 缺少 paddleocr，请安装或使用打包版'); return false;
         } else {
-          appLog('OCR 不可用：未找到 Python 3.8+（装一个，或用打包版）'); return false;
+          appLog('[查价] OCR 不可用：未找到 Python 3.8 或更高版本，请安装或使用打包版'); return false;
         }
       }
 
@@ -1259,7 +1534,7 @@ function initPaddleOcr() {
       // `json.exception.parse_error.101 ... empty input`。
       const paddleCacheDir = pickPaddleCacheDir();
       if (!paddleCacheDir) {
-        appLog('OCR 不可用：无法创建 ASCII 模型缓存目录（%ProgramData%\\AquaMap\\paddlex）');
+        appLog('[查价] OCR 不可用：无法创建模型缓存目录（%ProgramData%\\AquaMap\\paddlex）');
         return false;
       }
       // 给子进程单独指一个 TMP：PyInstaller onefile 会解到 TMP 下的 _MEIxxxxx，
@@ -1321,16 +1596,16 @@ function initPaddleOcr() {
       });
       if (!wait.ok) {
         const detail = tailText();
-        appLog(`OCR 不可用：PaddleOCR 模型加载超时/失败（${wait.why}${detail ? '｜' + detail.slice(0, 300) : ''}）（2 分钟后自动重试）`);
+        appLog(`[查价] OCR 不可用：模型加载超时或失败（${wait.why}${detail ? '；' + detail.slice(0, 300) : ''}），2 分钟后自动重试`);
         try { proc.kill(); } catch {}
         return false;
       }
       paddleProc = proc;
       paddleReady = true;
-      appLog('PaddleOCR：常驻识别服务就绪（CPU，' + label + '，缓存 ' + paddleCacheDir + '）');
+      appLog('[查价] OCR 识别服务已就绪（CPU，' + label + '，缓存 ' + paddleCacheDir + '）');
       return true;
     } catch (e) {
-      appLog('PaddleOCR：初始化异常 ' + (e && e.message));
+      appLog('[查价] OCR 初始化出错：' + (e && e.message));
       return false;
     } finally {
       paddleInitTried = true;
@@ -1467,6 +1742,45 @@ function scheduleOverlayIdle() {
 }
 
 /** 隐藏 OCR 浮窗（鼠标按下时调用） */
+/**
+ * 浮窗鼠标穿透轮询（用户 2026-12-17「ocr 窗口会导致它下方一块区域按不了」）：
+ * 透明 BrowserWindow 的整块矩形都会接收鼠标，卡片外那一圈透明区（以及窗口比内容高的部分）
+ * 会把点击吞掉，下面的游戏/地图就点不动。这里按系统光标位置切换：
+ *   光标在卡片/计数面板命中矩形内 -> 可交互（按钮/右键关闭都要点得到）；
+ *   否则 -> setIgnoreMouseEvents(true) 整窗穿透，点击落到下面的窗口。
+ * Windows 上 forward:true 不向渲染层转发真实 mousemove（见雷达那段注释），所以必须主进程轮询。
+ */
+function startOcrHitWatch() {
+  if (ocrHitTimer) return;
+  ocrHitTimer = setInterval(() => {
+    if (!ocrPriceWin || ocrPriceWin.isDestroyed() || !ocrPriceWin.isVisible()) { stopOcrHitWatch(); return; }
+    try {
+      const b = ocrPriceWin.getBounds();
+      const c = screen.getCursorScreenPoint();
+      let inside = true; // 没有命中矩形时按整窗可交互，保证刚弹出时按钮点得到
+      if (ocrHitRect) {
+        const z = ocrPopupZoom();
+        const rel = { x: (c.x - b.x) / z, y: (c.y - b.y) / z };
+        inside = rel.x >= ocrHitRect.x && rel.x <= ocrHitRect.x + ocrHitRect.w
+          && rel.y >= ocrHitRect.y && rel.y <= ocrHitRect.y + ocrHitRect.h;
+      }
+      const wantIgnore = !inside;
+      if (wantIgnore !== ocrIgnoreMouse) {
+        ocrPriceWin.setIgnoreMouseEvents(wantIgnore, { forward: true });
+        ocrIgnoreMouse = wantIgnore;
+      }
+    } catch {}
+  }, 60);
+}
+function stopOcrHitWatch() {
+  if (ocrHitTimer) { clearInterval(ocrHitTimer); ocrHitTimer = null; }
+  ocrHitRect = null;
+  if (ocrIgnoreMouse && ocrPriceWin && !ocrPriceWin.isDestroyed()) {
+    try { ocrPriceWin.setIgnoreMouseEvents(false); } catch {}
+  }
+  ocrIgnoreMouse = false;
+}
+
 function hideOcrPriceWin() {
   // 快速返回：钩子现在是**常驻**的，游戏里每按一个键都会走到这里。
   // 没有浮窗也没有识别框时直接退出，别去碰定时器（scheduleOverlayIdle）。
@@ -1478,6 +1792,7 @@ function hideOcrPriceWin() {
   }
   if (priceVisible) {
     try { ocrPriceWin.hide(); } catch {}
+    stopOcrHitWatch();
   }
   // 浮窗没了就不再需要"ocr"这个理由（钩子本身常驻，见全局输入钩子那段注释）
   setInputHook('ocr', false);
@@ -1514,13 +1829,13 @@ function warmEconIndex(force = false) {
       econLoading = false;
       if (!msg || !msg.ok) {
         econRetryAt = Date.now() + 60 * 1000;   // 失败退避 1 分钟，别把 CPU 烧在重试上
-        appLog(`[econ] 后台建索引失败：${(msg && msg.error) || '未知'}`);
+        appLog(`[价格] 后台建立价格索引失败：${(msg && msg.error) || '未知'}`);
         done(() => {});
         return;
       }
       if (msg.hash && msg.hash === econHash && econByText) {
         econLoaded = true;   // 数据没变：沿用现有索引，不做替换
-        appLog('[econ] 价格文件内容没变，沿用现有索引');
+        appLog('[价格] 价格文件内容没变，沿用已有索引');
         done(() => {});
         return;
       }
@@ -1532,17 +1847,17 @@ function warmEconIndex(force = false) {
         econFetchedAt = msg.fetchedAt || null;
         econHash = msg.hash || null;
         econLoaded = true;
-        appLog(`[econ] 索引已就绪：${msg.items} 件，${msg.ms}ms（worker，主进程未阻塞）`);
+        appLog(`[价格] 价格索引已就绪：${msg.items} 件，用时 ${msg.ms}ms`);
       });
     });
     worker.once('error', (e) => {
       econLoading = false;
       econRetryAt = Date.now() + 60 * 1000;
-      appLog(`[econ] worker 出错：${(e && e.message) || e}`);
+      appLog(`[价格] 价格索引线程出错：${(e && e.message) || e}`);
     });
   } catch (e) {
     econLoading = false;
-    appLog(`[econ] 起 worker 失败：${(e && e.message) || e}`);
+    appLog(`[价格] 启动价格索引线程失败：${(e && e.message) || e}`);
   }
 }
 
@@ -1576,8 +1891,15 @@ let reqDump = null;
 let hideoutNeedIndex = null;
 let hideoutModules = null;   // market-dump.hideout.modules 原样留着：设置页要按它列"设施等级"下拉框
 let needsLoaded = false;
+// 剧情需求索引：itemId -> [{storyId, story, step, objId, title, count, fir}]
+// （只收「三种货币」和「剧情要求 FIR」的物品，见 src/storyline-needs.js 文件头）
+let storylineIndex = null;
 // 交换配方（market-dump.barters）按"产出物品"翻过来：拿它查"这把钥匙怎么来的"
 let barterByReward = null;
+// 收集窗口筛选数据（用户 2026-12-17）：转生等级（一转~六转）与带钩（需要战局中找到）
+// items: itemId -> [1..6]；groups: eftarkov 大类卡片 [{ids, levels, fir}]，按物品集合重合度匹配
+let prestigeLevelsByItem = null;
+let prestigeGroups = null;
 
 /**
  * 读 JSON，遇到 Windows 上的短暂占用自动重试。
@@ -1622,7 +1944,7 @@ function ensureNeedsIndex() {
     ok = !!reqDump;
   } catch (e) {
     reqDump = null;
-    appLog(`[needs] requirements-dump.json 读取失败：${(e && e.message) || e}`);
+    appLog(`[需求] 任务需求数据读取失败：${(e && e.message) || e}`);
   }
   try {
     const mktFile = path.join(DATA_DIR, 'market-dump.json');
@@ -1642,13 +1964,41 @@ function ensureNeedsIndex() {
       ok = ok || !!hideoutNeedIndex;
     } else {
       hideoutModules = [];
-      appLog('[needs] market-dump.json 不存在：藏身处设施列表会空着（价格刷新会重新抓一份）');
+      appLog('[需求] 市场数据不存在，藏身处设施列表暂时为空（价格刷新时会重新获取）');
     }
   } catch (e) {
     hideoutNeedIndex = null;
     hideoutModules = null;
     barterByReward = null;
-    appLog(`[needs] market-dump.json 读取失败（30 秒后自动重试）：${(e && e.message) || e}`);
+    appLog(`[需求] 市场数据读取失败，30 秒后自动重试：${(e && e.message) || e}`);
+  }
+  // 剧情需求（用户 2026-12-08）：两份小文件，读不到就当没有剧情需求，不影响任务/藏身处
+  try {
+    const slFile = path.join(DATA_DIR, 'storylines.json');
+    const colFile = path.join(DATA_DIR, 'collection-needs.json');
+    const sl = fs.existsSync(slFile) ? readJsonRetry(slFile) : null;
+    const col = fs.existsSync(colFile) ? readJsonRetry(colFile) : null;
+    storylineIndex = sl ? buildStorylineIndex(sl, col) : null;
+    if (storylineIndex) ok = true;
+  } catch (e) {
+    storylineIndex = null;
+    appLog(`[需求] 剧情需求数据读取失败：${(e && e.message) || e}`);
+  }
+  // 收集窗口的转生筛选数据（用户 2026-12-17）：读不到就当没有转生标记，不影响别的
+  try {
+    const plFile = path.join(DATA_DIR, 'prestige-levels.json');
+    if (fs.existsSync(plFile)) {
+      const pl = readJsonRetry(plFile);
+      prestigeLevelsByItem = new Map(Object.entries((pl && pl.items) || {}));
+      prestigeGroups = Array.isArray(pl && pl.groups) ? pl.groups : [];
+    } else {
+      prestigeLevelsByItem = null;
+      prestigeGroups = null;
+    }
+  } catch (e) {
+    prestigeLevelsByItem = null;
+    prestigeGroups = null;
+    appLog(`[需求] 转生等级数据读取失败：${(e && e.message) || e}`);
   }
   if (ok) { needsLoaded = true; needsRetryAt = 0; }
   else { needsRetryAt = Date.now() + NEEDS_RETRY_MS; }
@@ -1676,6 +2026,24 @@ function hideoutFacilityList() {
     const max = ((m && m.levels) || []).reduce((acc, lv) => Math.max(acc, Number(lv && lv.level) || 0), 0);
     return { key, name: hideoutName(key), maxLevel: max };
   }).filter((m) => m.key && m.maxLevel > 0);
+}
+
+/**
+ * 藏身处升级清单（任务栏「藏身处」筛选用，用户 2026-12-17）：像任务一样列出每个设施每一级的材料。
+ * 纯结构整理在 src/hideout-upgrades.js；这里只负责把 market-dump + 物品名/图标（econById）喂进去。
+ */
+function hideoutUpgradeList() {
+  ensureNeedsIndex();
+  // 和 hideoutFacilityList 一样的兜底：读失败（null）才强制重载一次
+  if (!hideoutModules) {
+    needsLoaded = false;
+    needsRetryAt = 0;
+    ensureNeedsIndex();
+  }
+  // 物品中文名/图标走 econById（worker 懒建）：第一次可能还没好，先拿 id 兜底，下次刷新补上
+  ensureEconIndex();
+  noteEconUsed();
+  return buildHideoutUpgrades(hideoutModules || [], econById);
 }
 
 // ---------------------------------------------------------------------------
@@ -1714,7 +2082,7 @@ function stopEconIdleWatch() {
 function releaseEconIndex() {
   if (!econLoaded && !needsLoaded) return;
   clearEconIndexes();
-  appLog('[memory] 经济/需求索引闲置 10 分钟，已释放');
+  appLog('[内存] 价格和需求索引闲置 10 分钟，已释放内存');
 }
 
 /**
@@ -1733,6 +2101,7 @@ function clearEconIndexes() {
   hideoutNeedIndex = null;
   hideoutModules = null;
   barterByReward = null;
+  storylineIndex = null;
 }
 
 /** 当前生效的模式键（主进程各处读"这个模式的进度/等级"都用它） */
@@ -1740,22 +2109,238 @@ function currentGameMode() {
   return isMode(state.gameMode) ? state.gameMode : 'regular';
 }
 
-/** 某件物品的任务需求 + 藏身处需求（给浮窗用；没数据就返回空） */
+/**
+ * 用户取消勾选的次级目标 -> 需要忽略的 (任务名, 物品 id) 对。
+ * settings.quests.hiddenObjectives 渲染层早就存过来了，但以前只有「本图要带」用它，
+ * OCR 浮窗和收集清单都不看 —— 取消「酒瘾」里的桶装纯净水后，查价还提示要 3 个。
+ */
+function hiddenObjectivePairs() {
+  const ids = new Set((settings.quests && settings.quests.hiddenObjectives) || []);
+  const pairs = new Set();
+  for (const t of ensureQuestTasks()) {
+    if (!t) continue;
+    const name = foldText(String(t.name || ''));
+    for (const o of (t.objectives || [])) {
+      if (!o) continue;
+      const itemIds = (Array.isArray(o.itemIds) ? o.itemIds : []);
+      // 大类目标（「上交任意 LBT 品牌装备」ids:12 这种）：requirements-dump 会把 12 个
+      // itemId 各拆一条需求，于是这一件胸挂就背上了「人靠衣装 - 2 ×50」。
+      // 用户要的是大类只作一类显示、不摊到单件物品上 —— 这些 pair 直接忽略。
+      const isGroup = o.item == null && itemIds.length > 1;
+      const hidden = isGroup || ids.has(o.id);
+      if (!hidden) continue;
+      if (o.item) pairs.add(name + '|' + String(o.item));
+      for (const iid of itemIds) pairs.add(name + '|' + String(iid));
+    }
+  }
+  return pairs;
+}
+
+/** 某件物品的任务需求 + 藏身处需求 + 剧情需求（给浮窗用；没数据就返回空） */
 function needsOfItem(itemId, mode) {
-  const empty = { rows: [], more: { tasks: 0, hideout: 0 } };
+  const empty = { rows: [], more: { tasks: 0, hideout: 0, storyline: 0 } };
   if (!itemId) return empty;
   ensureNeedsIndex();
   noteEconUsed();
   // 任务需求：已完成的任务不再提示（连「需战局内带出」一起消失 —— 那个红字是给还在做的任务看的）
-  const tasks = reqDump ? filterTaskNeeds(taskNeedsFor(reqDump, mode, itemId), doneTaskNames()) : [];
+  const tasks = reqDump
+    ? filterHiddenObjectiveNeeds(filterTaskNeeds(taskNeedsFor(reqDump, mode, itemId), doneTaskNames()), hiddenObjectivePairs())
+    : [];
   // 藏身处需求：只留"还没建到的那几级"。过滤必须用 normalizedName（filterHideoutNeeds 的 key），
   // 所以先过滤再翻中文名 —— 反过来查表就永远匹配不上。
   // 等级按**当前模式**取（PVE 和 PVP 的藏身处进度是两份）。
   const hideoutRaw = hideoutNeedIndex ? hideoutNeedsFor(hideoutNeedIndex, itemId) : [];
   const hideout = filterHideoutNeeds(hideoutRaw, hideoutSlice(settings, currentGameMode()))
-    .map((h) => ({ ...h, module: hideoutName(h.module) }));
-  if (!tasks.length && !hideout.length) return empty;
-  return summarizeNeeds(tasks, hideout, 3);
+    // key 保留 normalizedName（medstation）给浮窗点藏身处行跳转用；name 才是显示的中文名
+    .map((h) => ({ ...h, key: h.module, name: hideoutName(h.module) }));
+  // 剧情需求（用户 2026-12-08）：只收三种货币 + 必须战局内带出（FIR）的剧情物品。
+  // **已勾完成的步骤要消失** —— 用户原话「完成了该剧情的某个部分，也要取消需要」，
+  // 进度和渲染层剧情面板共用 settings.story.byMode[mode].checked。
+  const storyMode = isMode(mode) ? mode : currentGameMode();
+  const storyline = filterCompletedStoryline(
+    storylineNeedsFor(storylineIndex, itemId),
+    doneKeysOf(settings && settings.story, storyMode),
+  );
+  if (!tasks.length && !hideout.length && !storyline.length) return empty;
+  // **一条都不截**（用户 2026-12-06 提出、2026-12-07 再次确认：「还有 x 处藏身处需要，
+  // 不要显示，直接全部显示」）。原来传 3，浮窗只列前 3 条 + 一行「还有 N 处藏身处要它」，
+  // 而实测单件物品最多有 25 处藏身处需求 —— 等于把 22 条藏起来，玩家还得自己数。
+  // 高度由 ocrPriceHeight 估算、再按渲染层量到的真实高度兜底，列多少都不会被裁。
+  // 同一件物品在「收集」窗口里记了多少 —— 两份界面共用一份数据（用户 2026-12-15）
+  const mine = ((settings.collectCounts && settings.collectCounts[mode]) || {})[itemId] || {};
+  const needOf = (list) => list.reduce((s, x) => s + (Number(x && x.count) || 0), 0);
+  return {
+    ...summarizeNeeds(tasks, hideout, Infinity, storyline),
+    collect: {
+      have: Math.max(0, Number(mine.have) || 0),
+      firHave: Math.max(0, Number(mine.firHave) || 0),
+      // 口径和收集窗口一致：need = 无要求（不限战局内带出）的数量，firNeed = 战局内带出的数量，
+      // 两者相加才是总需求（用户 2026-12-17：「无要求」+「战局内带出」= 总）
+      need: needOf(tasks.filter((t) => t && !t.fir)) + needOf(hideout.filter((h) => h && !h.fir)),
+      firNeed: needOf(tasks.filter((t) => t && t.fir)) + needOf(hideout.filter((h) => h && h.fir)),
+      done: mine.done === true,
+    },
+  };
+}
+
+/**
+ * 收集清单：当前模式下所有"还需要的物品"（任务 + 藏身处）。
+ *
+ * 和资料库里那份 collectEntries() 不一样：这里按"已完成任务 / 已建藏身处等级"过滤过，
+ * 口径和 needsOfItem()（OCR 浮窗）完全一致 —— 否则会出现"浮窗说还要、收集窗口说不要"。
+ *
+ * 大类目标（比如「上交任意在战局中找到的医疗物品」）**天然不在 requirements-dump 里**：
+ * 那张表按 itemId 索引，上游只收录能落到具体物品的需求。这里不再二次猜"哪些算大类"，
+ * 避免把「收藏家」这种一件件找的任务也误杀。
+ *
+ * @returns {Array<{id, need, firNeed, have, firHave, done, sources}>}
+ */
+function collectList(mode) {
+  ensureNeedsIndex();
+  noteEconUsed();
+  const recipe = recipeMode(mode);         // 需求表只有 regular/pve，PVPS 走 regular
+  const done = doneTaskNames();
+  const hiddenPairs = hiddenObjectivePairs();
+  const levels = hideoutSlice(settings, mode);
+  const taskTable = reqDump ? ((reqDump.modes && reqDump.modes[recipe]) || {}) : {};
+  const counts = (settings.collectCounts && settings.collectCounts[mode]) || {};
+
+  const map = new Map();
+  const get = (id) => {
+    let e = map.get(id);
+    if (!e) {
+      e = { id, need: 0, firNeed: 0, have: 0, firHave: 0, done: false, sources: [] };
+      map.set(id, e);
+    }
+    return e;
+  };
+
+  for (const [itemId, list] of Object.entries(taskTable)) {
+    // requirements-dump 的条目只有 name/count/foundInRaid，**没有 itemId**；
+    // 而 filterHiddenObjectiveNeeds 是按 (任务名|物品id) 匹配的 —— 不补上 itemId，
+    // 大类目标（人靠衣装 - 2 ×50）和取消勾选的次级目标都过滤不掉（LBT 胸挂 51 的根因）。
+    const withId = (Array.isArray(list) ? list : [])
+      .map((x) => (x && typeof x === 'object' ? { ...x, itemId: String(itemId) } : x));
+    const afterDone = filterTaskNeeds(withId, done);
+    const keep = filterHiddenObjectiveNeeds(afterDone, hiddenPairs);
+    if (!keep.length) continue;
+    const e = get(itemId);
+    for (const t of keep) {
+      const c = Number(t.count) || 0;
+      if (t.foundInRaid === true) e.firNeed += c;
+      else e.need += c;
+      if (t.name) e.sources.push({ kind: 'task', name: String(t.name), count: c, fir: t.foundInRaid === true });
+    }
+  }
+
+  if (hideoutNeedIndex) {
+    for (const [itemId, list] of hideoutNeedIndex) {
+      // 卢布不再跳过（用户 2026-12-17）：任务需求里有卢布（340 万），藏身处升级也要卢布，
+      // 之前这里 continue 掉导致收集窗口只显示任务那份、和 OCR 浮窗口径对不上。
+      const keep = filterHideoutNeeds(list, levels);
+      if (!keep.length) continue;
+      const e = get(itemId);
+      for (const h of keep) {
+        const c = Number(h.count) || 0;
+        if (h.fir === true) e.firNeed += c;
+        else e.need += c;
+        e.sources.push({
+          kind: 'hideout',
+          name: `${hideoutName(h.module)} Lv${h.level}`,
+          count: c,
+          fir: h.fir === true,
+        });
+      }
+    }
+  }
+
+  const out = [];
+  for (const e of map.values()) {
+    const c = counts[e.id] || {};
+    e.have = Math.max(0, Number(c.have) || 0);
+    e.firHave = Math.max(0, Number(c.firHave) || 0);
+    e.done = c.done === true;
+    // 名字/图标给渲染层省得它自己再去拉 8MB 的经济表。
+    // econById 是 worker 懒建的，第一次打开收集窗口可能还没有 —— 那次就先显示 id，
+    // 下次刷新自动补上（不阻塞窗口）。
+    const it = econById && econById.get(e.id);
+    e.name = it && it.name ? String(it.name) : e.id;
+    e.icon = it && it.icon ? String(it.icon) : '';
+    // 转生筛选（一转~六转）：这个物品在哪些转生等级会被需要
+    e.prestigeLevels = prestigeLevelsByItem ? (prestigeLevelsByItem.get(e.id) || []) : [];
+    out.push(e);
+  }
+  // 大类目标（itemIds 多个，比如「上交任意在战局中找到的医疗物品」）：
+  // 不做"把每个物品都算 5 个"的摊派，而是像 eftarkov 收集页那样**自己成一条**：
+  // 短分类名（LBT 品牌装备）+ 数量 + 图标（第一个物品），点它列出这一类的物品。
+  const doneIds = new Set(questSlice(settings, mode).done || []);
+  for (const task of ensureQuestTasks()) {
+    if (!task || doneIds.has(task.id)) continue;
+    for (const o of task.objectives || []) {
+      if (!o || o.item != null || !Array.isArray(o.itemIds) || o.itemIds.length < 2 || !o.id) continue;
+      const gid = 'g:' + String(o.id);
+      const c = counts[gid] || {};
+      const text = String(o.text || task.name);
+      const fir = /战局中找到/.test(text);
+      const cnt = Number(o.count) || 0;
+      const pg = matchPrestigeGroup(o.itemIds, prestigeGroups);
+      const firstIt = econById && econById.get(String(o.itemIds[0]));
+      out.push({
+        id: gid,
+        kind: 'group',
+        groupId: String(o.id),
+        name: groupShortName(text),
+        icon: firstIt && firstIt.icon ? String(firstIt.icon) : '',
+        need: fir ? 0 : cnt,
+        firNeed: fir ? cnt : 0,
+        have: Math.max(0, Number(c.have) || 0),
+        firHave: Math.max(0, Number(c.firHave) || 0),
+        done: c.done === true,
+        prestigeLevels: pg && Array.isArray(pg.levels) ? pg.levels : [],
+        sources: [{ kind: 'task', id: String(task.id), name: String(task.name), text, count: cnt, fir }],
+      });
+    }
+  }
+
+  // 需求多的排前面；同需求按 id 排，保证顺序稳定（不然每次 +/- 整列表都跳）。
+  // 大类现在也有数量，和普通物品一起排（不再沉底成一坨"按类列出来的部分"）。
+  out.sort((a, b) => (b.need + b.firNeed) - (a.need + a.firNeed) || String(a.id).localeCompare(String(b.id)));
+  return out;
+}
+
+/** 某个大类目标包含哪些物品（点收集窗口那一条时展开用） */
+function collectGroupItems(groupId) {
+  if (!groupId) return [];
+  for (const task of ensureQuestTasks()) {
+    for (const o of task.objectives || []) {
+      if (!o || String(o.id) !== String(groupId)) continue;
+      const out = [];
+      for (const id of (Array.isArray(o.itemIds) ? o.itemIds : [])) {
+        const it = econById && econById.get(String(id));
+        out.push({ id: String(id), name: it && it.name ? String(it.name) : String(id), icon: it && it.icon ? String(it.icon) : '' });
+      }
+      return out;
+    }
+  }
+  return [];
+}
+
+/**
+ * 剧情进度变了，把开着的查价浮窗重算一遍（用户 2026-12-08：
+ * 「完成了该剧情的某个部分，也要取消需要」）。
+ *
+ * 只在浮窗还开着、而且当前认到的是**同一件物品**时重发；尺寸一起重算 ——
+ * 少一条需求行，窗口高度就得跟着缩，否则底部会多出一条空白（或者反过来把行裁掉）。
+ */
+function refreshOcrNeeds() {
+  if (!ocrPriceWin || ocrPriceWin.isDestroyed() || !ocrPricePayload) return;
+  const p = ocrPricePayload;
+  if (!p.itemId) return;
+  const next = { ...p, needs: needsOfItem(p.itemId, p.mode) };
+  ocrPricePayload = next;
+  const size = ocrPopupSize(next);
+  try { ocrPriceWin.setSize(size.w, size.h); } catch {}
+  try { ocrPriceWin.webContents.send('ocr:result', next); } catch {}
 }
 
 // 已完成任务的名字（折叠后），给 OCR 浮窗过滤"这个任务还要不要这件东西"用。
@@ -1894,9 +2479,102 @@ function ensureKeyLocations() {
       for (const [id, v] of Object.entries((j && j.keys) || {})) keyLocIndex.set(id, v);
     }
   } catch (e) {
-    appLog('[keys] key-locations.json 读取失败：' + ((e && e.message) || e));
+    appLog('[钥匙] 钥匙位置数据读取失败：' + ((e && e.message) || e));
   }
   return keyLocIndex;
+}
+
+/**
+ * 钥匙「固定刷新点」索引（data/key-spawns.json，eftarkov 地图上的「钥匙刷新点」标记）。
+ *
+ * 和上面 `ensureKeySpawnIndex()` 推出来的"散落点位"是两回事：那份是从 lootLoose 里反查
+ * "哪个随机战利品点可能掉这把钥匙"；这里是一局 **100% 刷新**、带实拍图的人工标注点。
+ * 用户 2026-12-10：「有固定钥匙刷新点的钥匙，要在获取方式中加上，比如 tarcone 主管办公室钥匙，
+ * 我在资料库中搜索，获取方式在就有按钮，可以一键查看图上的位置」。
+ *
+ * 数据里只存地图 key（customs / reserve…），定位按钮要 mapId，所以顺手用 maps-dump 建映射；
+ * 地图没加载时 mapId 为 null，渲染层就只写地名、不给按钮（点了没反应比没有按钮更糟）。
+ */
+let keyFixedSpawnIndex = null;
+function ensureKeyFixedSpawns() {
+  if (keyFixedSpawnIndex) return keyFixedSpawnIndex;
+  keyFixedSpawnIndex = new Map();
+  try {
+    const f = path.join(DATA_DIR, 'key-spawns.json');
+    if (!fs.existsSync(f)) return keyFixedSpawnIndex;
+    const j = readJsonRetry(f);
+    const byKey = new Map();
+    try {
+      const data = mapsData.get();
+      for (const m of ((data && data.maps) || [])) {
+        const d = m && m.detail;
+        if (d && d.key && d.id) byKey.set(d.key, { id: String(d.id), name: m.name || d.name || d.key });
+      }
+    } catch { /* 地图没加载：只剩地名，不定位 */ }
+    for (const [mapKey, rows] of Object.entries((j && j.maps) || {})) {
+      const map = byKey.get(mapKey) || null;
+      for (const r of (rows || [])) {
+        if (!r || !r.keyId) continue;
+        if (!Number.isFinite(Number(r.x)) || !Number.isFinite(Number(r.z))) continue;
+        const arr = keyFixedSpawnIndex.get(r.keyId) || [];
+        arr.push({
+          mapId: map ? map.id : null,
+          map: map ? map.name : mapKey,
+          floor: r.floor == null ? null : String(r.floor),
+          // 底图层名（破冰船这种 floor_key 是竖直层号的图才有，见 tools/fetch-key-spawns.js）
+          floorLayer: r.floorLayer || null,
+          x: Number(r.x),
+          z: Number(r.z),
+          title: r.title || '',
+          desc: r.desc || '',
+        });
+        keyFixedSpawnIndex.set(r.keyId, arr);
+      }
+    }
+  } catch (e) {
+    appLog('[钥匙] 钥匙刷新点数据读取失败：' + ((e && e.message) || e));
+  }
+  return keyFixedSpawnIndex;
+}
+
+/**
+ * 楼层号 → 底图层名。
+ *
+ * 破冰船的 eftarkov 数据只给**竖直层号**（1=医务室、7=军官甲板、9=舰桥），底图那层叫
+ * `Infirmary` / `Officers' Deck` / `Bridge`，直接显示「7层」玩家对不上号。
+ * 映射表复用 `data/boss-area-floors.json`（BOSS 范围已经在用同一份，口径一致）。
+ *
+ * 用户 2026-12-10：「c-1 舱室钥匙卡使用地点在军官甲板」——资料库「使用地点」那一列
+ * 要写层名，不是裸层号。
+ *
+ * @returns {string[]} 认得出来的层名（认不出返回空数组，调用方退回层号）
+ */
+let floorLayerMapCache = null;
+function floorLayerNamesFor(mapId, floors) {
+  if (!Array.isArray(floors) || !floors.length) return [];
+  if (floorLayerMapCache === null) {
+    floorLayerMapCache = {};
+    try {
+      const f = path.join(DATA_DIR, 'boss-area-floors.json');
+      if (fs.existsSync(f)) floorLayerMapCache = readJsonRetry(f) || {};
+    } catch (e) {
+      appLog('[钥匙] Boss 区域楼层数据读取失败：' + ((e && e.message) || e));
+    }
+  }
+  let key = null;
+  try {
+    const d = mapsData.getById(mapId);
+    key = d && d.detail && d.detail.key;
+  } catch { /* 地图没加载：只写层号 */ }
+  const perMap = key && floorLayerMapCache[key];
+  if (!perMap) return [];
+  return floors.map((f) => {
+    // key-locations 里写的是 '7层'，映射表的键是 '7'
+    const k = String(f == null ? '' : f).replace(/\s*层$/, '').trim();
+    const hit = perMap[k];
+    if (!hit) return null;
+    return Array.isArray(hit) ? hit.join(' / ') : String(hit);
+  }).filter(Boolean);
 }
 
 function keyInfo(id, modeArg) {
@@ -1922,9 +2600,16 @@ function keyInfo(id, modeArg) {
     groups: groupByMap(usage),
     // eftarkov 的开锁地点 / 刷点（地图 / 楼层 / 这张图几处）：上游 locks 没有楼层，
     // 也不含保险箱那类锁，渲染层拿它补"楼层"列和"上游没坐标的那几处"。
-    locations: (ensureKeyLocations().get(id) || {}).locations || [],
+    // floorLayers：能对上底图层名的图（破冰船）把层号翻成层名，资料库按它显示。
+    locations: ((ensureKeyLocations().get(id) || {}).locations || []).map((l) => ({
+      ...l,
+      floorLayers: floorLayerNamesFor(l && l.mapId, l && l.floors),
+    })),
     // 钥匙自己的刷新点（在哪儿捡到），同样只有地图/楼层/处数
-    spawnLocations: (ensureKeyLocations().get(id) || {}).spawns || [],
+    spawnLocations: ((ensureKeyLocations().get(id) || {}).spawns || []).map((l) => ({
+      ...l,
+      floorLayers: floorLayerNamesFor(l && l.mapId, l && l.floors),
+    })),
     // 地图内刷新点（散落点位），按图归并：点钥匙图标时信息窗口要能直接给出"去哪儿捡"
     // **优先用 eftarkov 换算出来的精确点位**（2026-11-29：原来注释说它的坐标是 SVG 像素
     // 不能当游戏坐标用，所以只取了地图/楼层/数量。实测可以用本地 transform+bounds 反算 ——
@@ -1946,6 +2631,8 @@ function keyInfo(id, modeArg) {
     lootChance: !!(keySpawnChance && keySpawnChance.has(id)),
     // 泛刷点的地图 / 坐标 / 规模（渲染层据此写"街区 · 5 处高价值战利品点（每处 71~94 件）"）
     chanceSpots: (keySpawnChance && keySpawnChance.get(id)) || [],
+    // 固定刷新点（每局 100%，见 ensureKeyFixedSpawns）：资料库「获取方式」里带定位按钮
+    fixedSpawns: ensureKeyFixedSpawns().get(id) || [],
     acquire: {
       traders: buy.map((b) => ({ name: traderName(b.t), p: b.p })).sort((a, b) => a.p - b.p),
       flea: p ? (p.last != null ? p.last : (p.avg != null ? p.avg : null)) : null,
@@ -1989,6 +2676,9 @@ function priceSummary(item, mode) {
   }
   out.sell.sort((a, b) => b.p - a.p); // 收购价从高到低（玩家最关心谁给的钱多）
   out.buy.sort((a, b) => a.p - b.p);  // 买价从低到高
+  // 商人收购价（最高那条）与 24h 均价差距是否在 5% 以内（用户 2026-12-17）：
+  // 正常读资料库更新时算好标注的 p.nearAvg；老数据没这个字段时用同一套纯函数兜底算一次。
+  out.sellNearAvg = p.nearAvg != null ? p.nearAvg === true : sellNearAvg(out.sell, p.avg);
   return out;
 }
 
@@ -2071,10 +2761,10 @@ function questShotStart(mode) {
   questShotSeq += 1;
   const id = `${Date.now()}-${questShotSeq}`;
   const dir = questShotTempDir(id);
-  try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { appLog(`[quest-shot] 建临时目录失败：${e.message}`); }
+  try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { appLog(`[任务截图] 建临时目录失败：${e.message}`); }
   const m = mode === 'trader' ? 'trader' : 'character';
   questShot = { id, dir, mode: m, files: [] };
-  appLog(`[quest-shot] 开始收集截图（${m}，不限张数）dir=${dir}`);
+  appLog(`[任务截图] 开始收集截图（${m}，不限张数）：${dir}`);
   return questShotSnapshot();
 }
 
@@ -2090,7 +2780,7 @@ function questShotStop() {
       const src = path.join(settings.screenshotsPath, f.name);
       try { fs.unlinkSync(src); n++; } catch {}
     }
-    if (n) appLog(`[quest-shot] 已删除 ${n} 张原图（自动删除截图文件已开启）`);
+    if (n) appLog(`[任务截图] 已删除 ${n} 张原图（自动删除截图文件已开启）`);
   }
   questShotCleanup();
   questShot = null;
@@ -2110,7 +2800,7 @@ function questShotTakeFile(fileName) {
   try {
     fs.copyFileSync(src, dst);
   } catch (e) {
-    appLog(`[quest-shot] 复制截图失败：${fileName} ${e.message}`);
+    appLog(`[任务截图] 复制截图失败：${fileName}，${e.message}`);
     return;
   }
   let w = 0, h = 0, thumb = '';
@@ -2123,11 +2813,11 @@ function questShotTakeFile(fileName) {
       thumb = `data:image/jpeg;base64,${img.resize({ width: 480 }).toJPEG(72).toString('base64')}`;
     }
   } catch (e) {
-    appLog(`[quest-shot] 生成缩略图失败：${e.message}`);
+    appLog(`[任务截图] 生成缩略图失败：${e.message}`);
   }
   const entry = { name: fileName, thumb, w, h, at: Date.now() };
   questShot.files.push({ ...entry, path: dst });
-  appLog(`[quest-shot] 收到第 ${idx} 张：${fileName} (${w}x${h})`);
+  appLog(`[任务截图] 收到第 ${idx} 张：${fileName}（${w}×${h}）`);
   if (mainWin && !mainWin.isDestroyed()) {
     try { mainWin.webContents.send('quest-shot:file', entry); } catch {}
   }
@@ -2136,16 +2826,13 @@ function questShotTakeFile(fileName) {
 /** 懒加载任务表（只读 data/quests-dump.json，和渲染层同一份数据） */
 function ensureQuestTasks() {
   if (questTasks) return questTasks;
-  try {
-    const dump = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'quests-dump.json'), 'utf-8'));
-    // 补录层（eftarkov 网站抓的新版本任务）在这里也合一次 —— 主进程和渲染层必须看到同一份任务库
-    const ov = questsData.applyQuestsOverlay(dump, DATA_DIR);
-    if (ov.applied || ov.patched) appLog(`任务表懒加载：合入补录 ${ov.applied} 条` + (ov.patched ? `，补丁 ${ov.patched} 处` : ''));
-    questTasks = Array.isArray(dump.tasks) ? dump.tasks : [];
-  } catch (e) {
-    appLog(`[quest-shot] 任务数据读取失败：${e.message}`);
-    questTasks = [];
+  // 复用 ensureQuestsLoaded 那一份：再自己 parse 一遍会得到"两份任务库各自带一份补录"，
+  // 按 id 查得到查不到全看哪份先加载，排查起来极其费劲（2026-12-11 统一）。
+  if (ensureQuestsLoaded()) {
+    questTasks = questsData.get().tasks || [];
+    return questTasks;
   }
+  questTasks = [];
   return questTasks;
 }
 
@@ -2187,7 +2874,7 @@ async function recognizeTraderImage(f, onRow) {
       out.push({ line, status: band.cls === CLASS.selected ? badgeStatus : statusOfClass(band.cls) });
     }
   }
-  appLog(`[quest-shot] 商人页 ${f.name}：${W}x${H} 切出 ${bands.length} 行 / 跳过未解锁 ${skippedLocked} 行 / 徽标「${String(badge || '').replace(/\s+/g, '')}」→ ${badgeStatus || '认不出'}`);
+  appLog(`[任务截图] 商人页 ${f.name}：${W}×${H}，切出 ${bands.length} 行，跳过未解锁 ${skippedLocked} 行，徽标「${String(badge || '').replace(/\s+/g, '')}」→ ${badgeStatus || '认不出'}`);
   return out;
 }
 
@@ -2207,7 +2894,7 @@ async function questShotRecognize() {
   // 别让用户干等一分钟最后收获一堆「识别失败」。
   if (!paddleReady && (!paddleInitTried || Date.now() >= paddleRetryAt)) await initPaddleOcr();
   if (!paddleProc || !paddleReady) {
-    appLog('[quest-shot] 识别中止：OCR 引擎未就绪');
+    appLog('[任务截图] 识别中止：OCR 尚未就绪');
     return { ok: false, error: 'OCR 引擎未就绪（PaddleOCR 加载失败），稍后再试' };
   }
   const files = [...questShot.files];
@@ -2218,7 +2905,7 @@ async function questShotRecognize() {
   // 整个识别期间禁掉查价（见 questShotBusy 的注释）：Paddle 是单进程串行服务，
   // 两条请求同时塞进管道会互相读到对方的输出。finally 保证异常时也能恢复。
   questShotBusy = true;
-  appLog(`[quest-shot] 开始识别 ${files.length} 张（${mode}；识别期间查价已暂停）`);
+  appLog(`[任务截图] 开始识别 ${files.length} 张（${mode}，识别期间暂停查价）`);
   try {
     for (let i = 0; i < files.length; i++) {
       const f = files[i];
@@ -2227,12 +2914,12 @@ async function questShotRecognize() {
         const rows = await recognizeTraderImage(f, (row, rows) => {
           broadcastQuestShotProgress({ done: i, total: files.length, row, rows, phase: 'row' });
         });
-        if (!rows.length) { failed++; appLog(`[quest-shot] 第 ${i + 1} 张没切出任务行：${f.name}`); }
+        if (!rows.length) { failed++; appLog(`[任务截图] 第 ${i + 1} 张没切出任务行：${f.name}`); }
         for (const r of rows) lines.push(r);
       } else {
         const box = (f.w && f.h) ? questListBox(f.w, f.h) : null;
         const text = await runOcrFile(f.path, box);
-        if (!text) { failed++; appLog(`[quest-shot] 第 ${i + 1} 张识别失败：${f.name}`); continue; }
+        if (!text) { failed++; appLog(`[任务截图] 第 ${i + 1} 张识别失败：${f.name}`); continue; }
         for (const ln of text.split(/\r?\n/)) if (ln.trim()) lines.push(ln);
       }
     }
@@ -2243,7 +2930,7 @@ async function questShotRecognize() {
   const res = matchQuestLines(lines, index);
   const byStatus = { active: 0, done: 0, failed: 0, unknown: 0 };
   for (const m of res.matched) byStatus[m.status || 'unknown']++;
-  appLog(`[quest-shot] 识别完成：${mode} / ${files.length} 张 / ${lines.length} 行 / 命中 ${res.matched.length}（进行中 ${byStatus.active} 完成 ${byStatus.done} 不想做/失败 ${byStatus.failed} 未定 ${byStatus.unknown}）/ 存疑 ${res.ambiguous.length} / 失败 ${failed}，用时 ${Date.now() - t0}ms`);
+  appLog(`[任务截图] 识别完成：${files.length} 张图、${lines.length} 行，命中 ${res.matched.length} 个任务（进行中 ${byStatus.active}、已完成 ${byStatus.done}、失败/不想做 ${byStatus.failed}、未定 ${byStatus.unknown}），存疑 ${res.ambiguous.length}，失败 ${failed}，用时 ${Date.now() - t0}ms`);
   return {
     ok: true,
     mode,
@@ -2255,6 +2942,66 @@ async function questShotRecognize() {
     ambiguous: res.ambiguous,
     unmatched: res.unmatched,
   };
+}
+
+// ---------------------------------------------------------------------------
+// 通过截图识别截图目录（用户 2026-12-17）：
+//   用户在游戏里按截图键 → 弹出保存地址 → 按 PrintScreen → Ctrl+V 粘进弹窗 →
+//   这里把图片**横着切成 4 等份，只看最下面那一份**，再扫它的**右下角**，
+//   认出形如 `C:\Users\…\Documents\Escape from Tarkov\Screenshots\…` 的地址，
+//   把 `…\Escape from Tarkov\Screenshots` 填回设置的「截图目录」。
+// ---------------------------------------------------------------------------
+const SHOT_PATH_TMP_DIR = path.join(QUEST_SHOT_TMP_ROOT, 'shot-path');
+
+async function recognizeShotPath(dataUrl) {
+  try {
+    if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) {
+      return { ok: false, error: '没有收到图片，请先在窗口里按 Ctrl+V 粘贴截图' };
+    }
+    const b64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
+    const buf = Buffer.from(b64, 'base64');
+    if (!buf.length) return { ok: false, error: '图片是空的，重新粘贴一次试试' };
+    const img = nativeImage.createFromBuffer(buf);
+    const { width: W, height: H } = img.getSize();
+    if (!(W > 0 && H > 0)) return { ok: false, error: '图片解析失败（不是常见的图片格式？）' };
+    if (!paddleReady && (!paddleInitTried || Date.now() >= paddleRetryAt)) await initPaddleOcr();
+    if (!paddleProc || !paddleReady) return { ok: false, error: 'OCR 引擎未就绪（PaddleOCR 加载失败），稍后再试' };
+    if (questShotBusy) return { ok: false, error: '正在识别任务截图，请稍等' };
+    try { fs.mkdirSync(SHOT_PATH_TMP_DIR, { recursive: true }); } catch {}
+    const file = path.join(SHOT_PATH_TMP_DIR, `shot-${Date.now()}.png`);
+    fs.writeFileSync(file, img.toPNG());
+    // 横着切成 4 等份，只看最下面那一份（y 从 3/4 高度到底）
+    const qy = Math.floor((H * 3) / 4);
+    const qh = H - qy;
+    // 先看最下面那一份的右下角（右 70% × 下 60%）；没认出来再放宽到整条最下面那一份
+    const corner = {
+      x: Math.round(W * 0.3), y: qy + Math.round(qh * 0.4),
+      w: Math.round(W * 0.7), h: qh - Math.round(qh * 0.4),
+    };
+    const boxes = [corner, { x: 0, y: qy, w: W, h: qh }];
+    let dir = null;
+    let raw = '';
+    try {
+      for (const box of boxes) {
+        if (!(box.w > 0 && box.h > 0)) continue;
+        const text = await runPaddleOcrFile(file, box);
+        if (text) raw += (raw ? '\n' : '') + text;
+        const hit = extractScreenshotDir(text || '');
+        if (hit) { dir = hit; break; }
+      }
+    } finally {
+      try { fs.unlinkSync(file); } catch {}
+    }
+    if (!dir) {
+      appLog(`[截图目录] 没认出截图目录（图片 ${W}×${H}，最下方一行识别结果：${raw.slice(0, 120).replace(/\s+/g, ' ')}）`);
+      return { ok: false, error: '没在图片最下方找到截图地址（形如 …\\Escape from Tarkov\\Screenshots）', raw: raw.slice(0, 300) };
+    }
+    const exists = fs.existsSync(dir);
+    appLog(`[截图目录] 识别到截图目录：${dir}（${exists ? '目录存在' : '目录不存在'}）`);
+    return { ok: true, dir, exists };
+  } catch (e) {
+    return { ok: false, error: '识别失败：' + ((e && e.message) || e) };
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -2280,11 +3027,19 @@ const PRICE_FILES = [
 // devOnly：打包里没带这个脚本（fetch-all 还要 socket.io + 下载切片），只在源码运行时更新。
 const DAILY_FILES = [
   { name: 'quests-dump.json', script: 'fetch-quests.js', age: AUTO_UPDATE_AGE },
+  // 任务 id 别名表（PVE id -> regular id）：必须排在 quests-dump 之后跑，
+  // 它要拿新的任务库校验"折过去的那条在不在库里"（见 tools/fetch-quest-alias.js）。
+  { name: 'quest-id-alias.json', script: 'fetch-quest-alias.js', age: AUTO_UPDATE_AGE },
   // Boss 名单/概率/刷点名（资料库 BOSS 页签用）
   { name: 'bosses-dump.json', script: 'fetch-bosses.js', age: AUTO_UPDATE_AGE },
   // Boss 刷新点（地图标记用）：只写覆盖层 bosses-live.json，不整套重抓 maps-dump
   { name: 'bosses-live.json', script: 'update-bosses.js', age: AUTO_UPDATE_AGE, args: ['--only=maps', '--out=data/bosses-live.json'], timeout: 300000 },
   { name: 'maps-dump.json',   script: 'fetch-all.js',    age: AUTO_UPDATE_AGE, args: ['--auto'], timeout: 300000, devOnly: true },
+  // 撤离点"谁能走"以 eftarkov 网站为准（用户 2026-12-10「scav撤离点数量听它的」）。
+  // 必须排在 maps-dump 之后：它按我们库里的撤离点名字去配网站的分类。
+  { name: 'extract-site-sides.json', script: 'fetch-extract-sides.js', age: AUTO_UPDATE_AGE, timeout: 300000 },
+  // 玩偶刷新点：2026-12-10 起听 eftarkov 网站的实标点，旧的 lootLoose 推算已废弃
+  { name: 'doll-spawns.json', script: 'fetch-doll-spawns.js', age: AUTO_UPDATE_AGE, timeout: 300000 },
 ];
 let autoUpdateRunning = false;
 let priceUpdateTimer = null;
@@ -2323,7 +3078,7 @@ function resolveNodeBin() {
   // ③ 兜底：Electron 自己当 node 用
   cands.push({ node: process.execPath, useElectron: true, label: 'Electron 内置 node' });
   nodeBinProbe = cands;
-  appLog(`自动更新：解释器候选 ${cands.map((c) => c.label).join(' -> ')}`);
+  appLog(`[更新] 可用解释器：${cands.map((c) => c.label).join('、')}`);
   return cands;
 }
 
@@ -2373,7 +3128,7 @@ async function runFetchScript(script, extraArgs = [], timeoutMs = 180000) {
     // 打包后 tools/** 在 app.asar 里，纯 node 子进程读不到归档 —— 换成 .unpacked 下的真实路径
     const scriptPath = unpackedPath(path.join(REPO_ROOT, 'tools', script), app.isPackaged);
     if (!fs.existsSync(scriptPath)) {
-      appLog(`自动更新：缺少抓取脚本 ${script}（打包配置里 tools/** 要进 files + asarUnpack）`);
+      appLog(`[更新] 缺少抓取脚本 ${script}（打包配置里 tools/** 需要加入 files 和 asarUnpack）`);
       return false;
     }
     const cands = resolveNodeBin();
@@ -2382,21 +3137,21 @@ async function runFetchScript(script, extraArgs = [], timeoutMs = 180000) {
       const c = cands[i];
       const r = await runFetchOnce(c.node, c.useElectron, scriptPath, script, extraArgs, timeoutMs);
       if (r.ok) return true;
-      if (r.timedOut) { appLog(`自动更新：${script} 用 ${c.label} 超时（${Math.round(timeoutMs / 1000)}s）`); return false; }
+      if (r.timedOut) { appLog(`[更新] ${script} 用 ${c.label} 运行超时（${Math.round(timeoutMs / 1000)} 秒）`); return false; }
       const reason = fetchExitReason(r.code, r.err);
       const tail = r.err ? r.err.split(/\r?\n/).filter(Boolean).slice(-2).join(' | ') : '';
       lastReason = reason;
-      if (r.err && !/0xC0000005|访问冲突/.test(reason)) appLog(`自动更新：${script} 用 ${c.label} ${reason}${tail ? `：${tail}` : ''}`);
-      else appLog(`自动更新：${script} 用 ${c.label} ${reason}`);
+      if (r.err && !/0xC0000005|访问冲突/.test(reason)) appLog(`[更新] ${script} 用 ${c.label} 运行失败：${reason}${tail ? `；${tail}` : ''}`);
+      else appLog(`[更新] ${script} 用 ${c.label} 运行失败：${reason}`);
       // 崩溃/失败且还有候选：换解释器重试一次
       if (i < cands.length - 1) {
-        appLog(`自动更新：${script} 换下一个解释器重试（${cands[i + 1].label}）`);
+        appLog(`[更新] ${script} 换用 ${cands[i + 1].label} 重试`);
         continue;
       }
     }
-    appLog(`自动更新：${script} 全部解释器都失败（最后一次：${lastReason}）`);
+    appLog(`[更新] ${script} 所有解释器都失败（最后一次：${lastReason}）`);
     return false;
-  } catch (e) { appLog(`自动更新：${script} 异常：${(e && e.message) || e}`); return false; }
+  } catch (e) { appLog(`[更新] ${script} 出错：${(e && e.message) || e}`); return false; }
 }
 
 /** 价格 dump 换成了新文件：把所有按旧价建好的内存索引作废，下次用到时按新价重建 */
@@ -2411,7 +3166,7 @@ function resetPriceCaches() {
   reqDump = null;
   hideoutNeedIndex = null;
   warmEconIndex(true);
-  appLog('价格已刷新：索引在后台重建（内容没变则沿用）');
+  appLog('[价格] 价格已刷新，正在后台重建索引（内容没变则沿用）');
 }
 
 /** 通知各窗口"价格变了"：资料库原地重读 economy/market，主窗口作废任务物资总价 */
@@ -2425,12 +3180,29 @@ function sendPricesUpdated() {
 
 /** 检查并触发后台更新（幂等，一次只跑一轮）
  *  opts.priceOnly: 只刷价格（economy + market），定时器走这条，不碰任务/地图。
+ *  opts.manual:    用户点了「刷新」按钮（不是定时器）。
+ *  opts.startup:   启动后那一轮（AUTO_UPDATE_DELAY 之后跑）。
+ *  局内允许刷价格的两条路：**手动点刷新**、**启动那一轮**
+ *  （用户 2026-12-09：「手动刷新允许，自动刷新关了就行」→「启动软件的时候可以刷」）。
+ *  只有 10 分钟定时器那条在局内停。
  *  返回 { busy, okFiles, pricesUpdated, structural, at } —— 手动刷新按钮要靠它给用户回话。 */
 async function maybeAutoUpdate(opts = {}) {
   const priceOnly = !!(opts && opts.priceOnly);
+  const manual = !!(opts && opts.manual);
+  const startup = !!(opts && opts.startup);
+  /** 局内也允许刷价格（手动 / 启动）。定时器是 false，所以局内冻结只冻它。 */
+  const allowInRaid = manual || startup;
   // 已经在跑一轮了：**不要**排队再来一轮（两个脚本同时写同一个 dump，原子 rename 会互相盖掉），
   // 直接把"正在跑"告诉调用方，让按钮显示成"后台正在刷新"。
   if (autoUpdateRunning) return { busy: true, okFiles: [], pricesUpdated: false, at: lastPriceUpdateAt };
+  // 局内（从进场倒计时到回菜单）**自动**不刷 economy/market（用户 2026-12-09）：
+  // 8.5MB 的 dump 被 fetch 脚本原子替换时，主进程/渲染层可能正好在读 → EBUSY 或半新半旧；
+  // 而且 10 分钟一次的重建索引也会抢主线程。任务/地图等结构数据不受影响。
+  // 手动点刷新、启动那一轮都不拦（见 allowInRaid）—— 用户知道在局里，也是他要刷的。
+  if (priceOnly && !allowInRaid && inRaidNow()) {
+    appLog('[更新] 局内跳过价格刷新（本局结束前不刷价格和市场数据）');
+    return { busy: false, okFiles: [], pricesUpdated: false, structural: false, at: lastPriceUpdateAt };
+  }
   autoUpdateRunning = true;
   try {
     // 更新频率：economy/market 每次启动都更新（价格变化快），
@@ -2439,7 +3211,10 @@ async function maybeAutoUpdate(opts = {}) {
       .filter((f) => !(f.devOnly && app.isPackaged))
       // 识物关掉（用户 2026-11-26 功能开关）→ 价格数据（纯资料库用）不再后台刷新；
       // 地图/任务数据照常更新，那是主功能要用的，不能跟着停。
-      .filter((f) => settings.ocrEnabled !== false || !PRICE_FILES.includes(f));
+      .filter((f) => settings.ocrEnabled !== false || !PRICE_FILES.includes(f))
+      // 启动那轮不是 priceOnly：如果启动时已经在局内，同样把价格两件套剔掉。
+      // 手动刷新 / 启动轮（allowInRaid）不受这条限制 —— 用户点了、或者刚开软件，就是要现在刷。
+      .filter((f) => allowInRaid || !inRaidNow() || !PRICE_FILES.includes(f));
     const now = Date.now();
     const stale = [];
     for (const f of files) {
@@ -2454,15 +3229,21 @@ async function maybeAutoUpdate(opts = {}) {
       } catch { stale.push(f); }
     }
     if (!stale.length) {
-      appLog('自动更新：数据均未过期，跳过');
+      appLog('[更新] 数据都没过期，跳过');
       return { busy: false, okFiles: [], pricesUpdated: false, structural: false, at: lastPriceUpdateAt };
     }
-    appLog(`自动更新：${stale.map((f) => f.name).join('、')} 已过期，后台刷新中…`);
+    appLog(`[更新] ${stale.map((f) => f.name).join('、')} 已过期，正在后台刷新…`);
     const okFiles = new Set();
     for (const f of stale) {
+      // 局中途开始的那一轮：跑到价格这两项时再判一次，别把文件写进正在进行的局。
+      // 手动刷新 / 启动轮不看这条：用户自己在局里点的、或者软件刚开（2026-12-09）。
+      if (!allowInRaid && PRICE_FILES.includes(f) && inRaidNow()) {
+        appLog(`[更新] 局内跳过 ${f.name}（本局结束前不刷价格）`);
+        continue;
+      }
       const ok = await runFetchScript(f.script, f.args || [], f.timeout || 180000);
       // chihaya：具体失败原因已经在 runFetchScript 里记了真实退出码/崩溃类型，这里不再笼统甩锅"离线/超时"
-      appLog(`自动更新：${f.name} ${ok ? '刷新成功' : '刷新失败（保留旧数据，原因见上一条）'}`);
+      appLog(`[更新] ${f.name} ${ok ? '刷新成功' : '刷新失败，保留旧数据（原因见上一条）'}`);
       if (ok) okFiles.add(f.name);
     }
     const pricesUpdated = okFiles.has('economy-dump.json') || okFiles.has('market-dump.json');
@@ -2487,8 +3268,8 @@ async function maybeAutoUpdate(opts = {}) {
           const reloaded = mapsData.load(path.join(DATA_DIR, 'maps-dump.json'), { dataRoot: DATA_DIR });
           state.mapsVersion = (reloaded && reloaded.fetchedAt) || null;
         }
-        appLog(`自动更新：地图数据已重载${bossLiveUpdated ? '（含 Boss 刷新点）' : ''}，正在刷新窗口…`);
-      } catch (e) { appLog('自动更新：地图数据重载失败 ' + (e && e.message)); }
+        appLog(`[更新] 地图数据已重新加载${bossLiveUpdated ? '（含 Boss 刷新点）' : ''}，正在刷新窗口…`);
+      } catch (e) { appLog('[更新] 地图数据重新加载失败：' + (e && e.message)); }
       if (mainWin && !mainWin.isDestroyed()) { try { mainWin.webContents.reload(); } catch {} }
       if (miniWin && !miniWin.isDestroyed()) { try { miniWin.webContents.reload(); } catch {} }
     }
@@ -2498,13 +3279,13 @@ async function maybeAutoUpdate(opts = {}) {
     if (structural && libraryWin && !libraryWin.isDestroyed() && libraryWin.isVisible()) {
       try { libraryWin.webContents.reload(); } catch {}
     }
-    appLog('自动更新：完成');
+    appLog('[更新] 全部完成');
     return {
       busy: false, okFiles: [...okFiles], pricesUpdated,
       structural: !!structural, at: lastPriceUpdateAt,
     };
   } catch (e) {
-    appLog('自动更新：异常 ' + (e && e.message));
+    appLog('[更新] 出错：' + (e && e.message));
     return { busy: false, okFiles: [], pricesUpdated: false, structural: false, at: lastPriceUpdateAt, error: String(e && e.message) };
   } finally {
     autoUpdateRunning = false;
@@ -2512,11 +3293,14 @@ async function maybeAutoUpdate(opts = {}) {
 }
 
 function startAutoUpdate() {
-  setTimeout(() => { maybeAutoUpdate(); }, AUTO_UPDATE_DELAY);
+  // 启动那一轮：局内也照刷（用户 2026-12-09「启动软件的时候可以刷」）——
+  // 常见场景就是"已经在局里了才想起来开软件"，这时候价格最需要是最新的。
+  setTimeout(() => { maybeAutoUpdate({ startup: true }); }, AUTO_UPDATE_DELAY);
   // 跳蚤价格每 10 分钟刷一次：只刷 economy/market（age=0，每次都会判定过期并重抓）
+  // 这条**不带** startup/manual，所以局内会被冻结（见 maybeAutoUpdate 的 allowInRaid）。
   if (priceUpdateTimer) return;
   priceUpdateTimer = setInterval(() => {
-    try { maybeAutoUpdate({ priceOnly: true }); } catch (e) { appLog('定时刷新跳蚤价格异常 ' + (e && e.message)); }
+    try { maybeAutoUpdate({ priceOnly: true }); } catch (e) { appLog('[价格] 定时刷新跳蚤市场价格出错：' + (e && e.message)); }
   }, PRICE_UPDATE_INTERVAL);
 }
 
@@ -2535,7 +3319,10 @@ const DEFAULT_SCREENSHOTS_DIR = path.join(
  * 所以这里是真的"全删"—— 用户自己的手动截图也会一起清掉，已明确同意。
  */
 function clearScreenshotsDir(why = '') {
-  const dir = (settings && settings.screenshotsDir) || DEFAULT_SCREENSHOTS_DIR;
+  // 字段名是 screenshotsPath（配置里的名字），不是 screenshotsDir ——
+  // 原来写错成 screenshotsDir，永远取到 undefined，于是**永远清默认目录**：
+  // 用户把截图目录改到别处后，它会去删 Documents 下那个旧目录，新目录一张不动。
+  const dir = (settings && settings.screenshotsPath) || DEFAULT_SCREENSHOTS_DIR;
   let n = 0, failed = 0;
   try {
     for (const f of fs.readdirSync(dir)) {
@@ -2546,9 +3333,9 @@ function clearScreenshotsDir(why = '') {
         n++;
       } catch { failed++; }
     }
-    appLog(`[shots] ${why}：清空截图目录 ${n} 个文件${failed ? `（${failed} 个删不掉）` : ''} · ${dir}`);
+    appLog(`[截图] ${why}：清空截图目录，共删除 ${n} 个文件${failed ? `（${failed} 个删不掉）` : ''} · ${dir}`);
   } catch (e) {
-    appLog(`[shots] ${why}：清空截图目录失败 ${e.message}`);
+    appLog(`[截图] ${why}：清空截图目录失败，${e.message}`);
   }
 }
 
@@ -2569,10 +3356,76 @@ function steamLogsCandidates() {
 }
 
 /** 自动探测游戏安装目录（用户指定盘符轮询 + 注册表 + 常见路径），返回现有的日志/截图目录 */
+/**
+ * 把一次探测结果应用到设置上（用户 2026-12-23「自动获取」）：
+ *   - 探测到有效日志根：保持/打开 autoLogsPath，写入路径；
+ *   - 探测不到：**自动关闭 autoLogsPath**（之后不再自动纠正，交给用户手动选）。
+ * @returns {{ok:boolean, path:string, changed:boolean}}
+ */
+function applyAutoLogsDetect(det, reason) {
+  const exists = (p) => { try { return !!p && fs.existsSync(p); } catch { return false; } };
+  const hit = det && det.logsPath && exists(det.logsPath) ? det.logsPath : null;
+  if (hit) {
+    const next = fixLogsPath(hit, reason || '自动获取') || hit;
+    const changed = settings.logsPath !== next || settings.autoLogsPath === false;
+    settings.autoLogsPath = true;
+    settings.logsPath = next;
+    appLog(`[日志] 自动获取游戏日志目录成功（${reason || '自动获取'}）：${next}`);
+    return { ok: true, path: next, changed };
+  }
+  const changed = settings.autoLogsPath !== false;
+  settings.autoLogsPath = false;
+  appLog(`[日志] 自动获取游戏日志目录失败（${reason || '自动获取'}）→ 已自动关闭「自动获取」，请手动选择目录`);
+  return { ok: false, path: settings.logsPath || '', changed };
+}
+
+/**
+ * 首帧后补探测游戏目录（loadSettings 里因路径无效登记了 pendingGameDirDetect）。
+ * 只填空着的路径，已配置的不动；探测到了就落盘，用户下次打开设置页能看到。
+ */
+function runDeferredGameDirDetect() {
+  if (!pendingGameDirDetect) return;
+  pendingGameDirDetect = false;
+  const __t = Date.now();
+  try {
+    const det = detectGameDirs();
+    const exists = (p) => { try { return !!p && fs.existsSync(p); } catch { return false; } };
+    let changed = false;
+    let note = '';
+    // 自动获取开着：当前路径不是有效日志根时才探测；探测失败就自动关掉开关
+    if (settings.autoLogsPath !== false && !resolveLogsRoot(settings.logsPath, dirIo)) {
+      const r = applyAutoLogsDetect(det, '启动探测');
+      if (r.changed) changed = true;
+      note = r.ok ? `自动获取成功 ${r.path}` : '自动获取失败，已关闭自动获取';
+    }
+    if (!settings.screenshotsPath && exists(det.screenshotsPath)) { settings.screenshotsPath = det.screenshotsPath; changed = true; }
+    appLog(`[启动] 自动探测游戏目录（耗时 ${Date.now() - __t}ms）${changed ? '：已写入设置' : '：未探测到'}`
+      + `${note ? '（' + note + '）' : ''}${changed ? ' ' + settings.logsPath + ' | ' + settings.screenshotsPath : ''}`);
+    if (changed) { saveSettings(); broadcast({}); }
+  } catch (e) {
+    appLog('[启动] 自动探测游戏目录出错：' + ((e && e.message) || e));
+  }
+}
+
 function detectGameDirs() {
   // 1) 用户给的 16 个盘符路径优先：绝大多数 Steam 版塔科夫都在这里
   const logsCandidates = steamLogsCandidates();
+  // 1.5) 官方（Battlestate 启动器）的日志位置。**以前整条漏掉了** ——
+  //      正版客户端的日志在 %LOCALAPPDATA%\Temp\Battlestate Games\...\Logs，
+  //      不在 Steam 库里，探测不到就只能让用户手选，手选又容易选到游戏根目录。
+  logsCandidates.push(...officialLogsCandidates(process.env));
   const shotCandidates = [DEFAULT_SCREENSHOTS_DIR];
+
+  // 只认"真的有会话目录"的那一层：光判存在会把游戏安装根目录当成日志根，
+  // 路径检查全过、界面一句提示没有，监听器却永远读不到会话（用户 2026-12-02）。
+  const firstLogsRoot = (list) => {
+    for (const p of list) {
+      if (!p) continue;
+      const hit = resolveLogsRoot(p, dirIo);
+      if (hit) return hit.dir;
+    }
+    return null;
+  };
 
   // 1) 注册表卸载信息 -> 游戏根目录
   const regKeys = [
@@ -2614,10 +3467,16 @@ function detectGameDirs() {
   return {
     // 全都没找到就返回 null —— 不要再塞一个不存在的默认路径假装设好了，
     // 设置页会显示「需要手动设置」（用户 2026-11-14 明确要求）。
-    logsPath: firstExisting(logsCandidates),
+    logsPath: firstLogsRoot(logsCandidates),
     screenshotsPath: firstExisting(shotCandidates) || DEFAULT_SCREENSHOTS_DIR,
   };
 }
+
+/** resolveLogsRoot 的注入接口：真实磁盘。单测里换成假目录树。 */
+const dirIo = {
+  isDir: (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } },
+  list: (p) => fs.readdirSync(p),
+};
 
 // ---------------------------------------------------------------------------
 // 全局快捷键（OCR 查价 / 自动截图开关）
@@ -2638,6 +3497,40 @@ const HOTKEY_SLOTS = {
   fitnessMacroHotkey: { label: '自动健身宏', now: null, extra: [], prevWant: null, err: null },
 };
 
+/** F1~F12（归一化后的主键）：按不按 Shift 都算同一个键（用户 2026-12-23） */
+function isFunctionHotkeyKey(key) {
+  return /^F([1-9]|1[0-2])$/.test(String(key || '').toUpperCase());
+}
+
+/** 把 F1~F12 加速键里的 Shift 剥掉（'Shift+F4' → 'F4'），其余原样返回 */
+function stripShiftFromFunctionKey(accel) {
+  const parts = String(accel || '').split('+').map((s) => s.trim()).filter(Boolean);
+  if (!parts.length) return accel;
+  if (!isFunctionHotkeyKey(parts[parts.length - 1])) return accel;
+  return parts.filter((p) => !/^shift$/i.test(p)).join('+');
+}
+
+/**
+ * 字母/数字/F1~F12（可带 Shift）加速键解析，给 uiohook 键盘监听用。
+ * 只认「无修饰键」或「仅 Shift」：带 Ctrl/Alt/Super 的组合仍走 globalShortcut。
+ * F1~F12 无视 Shift；字母/数字按配置决定是否必须按着 Shift（用户 2026-12-23）。
+ * @returns {{accel:string, mapKey:string, key:string, needShift:boolean}|null}
+ */
+function letterAccelParts(accel) {
+  const parts = String(accel || '').split('+').map((s) => s.trim()).filter(Boolean);
+  if (!parts.length) return null;
+  const key = parts[parts.length - 1].toUpperCase();
+  if (!/^([A-Z0-9]|F([1-9]|1[0-2]))$/.test(key)) return null;
+  let needShift = false;
+  for (const p of parts.slice(0, -1)) {
+    if (/^shift$/i.test(p)) { needShift = true; continue; }
+    return null;
+  }
+  if (isFunctionHotkeyKey(key)) needShift = false;
+  const mapKey = needShift ? `Shift+${key}` : key;
+  return { accel: mapKey, mapKey, key, needShift };
+}
+
 /**
  * 注册（或换注册）一个全局快捷键。
  * @param {string} name 配置字段名（同时是 HOTKEY_SLOTS 的键、广播的字段名）
@@ -2648,42 +3541,70 @@ const HOTKEY_SLOTS = {
  */
 function applyHotkey(name, input, defaultAccel, action) {
   const slot = HOTKEY_SLOTS[name];
-  const want = normalizeAccelerator(input) || defaultAccel;
-  // 先把这个槽位占过的所有组合都放开（主键 + Shift 变体）
+  let want = normalizeAccelerator(input) || defaultAccel;
+  // F1~F12 按不按 Shift 都算同一个键（用户 2026-12-23）：去归一化时剥掉 Shift。
+  want = stripShiftFromFunctionKey(want);
+  // 先把这个槽位占过的所有组合都放开
   for (const acc of [slot.now, ...(slot.extra || [])]) {
     if (acc) { try { globalShortcut.unregister(acc); } catch {} }
   }
   slot.now = null;
   slot.extra = [];
   clearLetterHotkey(name);   // 这个槽位以前若是字母监听，一并清掉
+  clearMouseHotkey(name);    // 以前若是鼠标侧键监听，也一并清掉
+  // 换键后同步状态必须作废：systemHotkeyLive 记的是"旧键现在占着没"，
+  // 不清就会让新键一直走不到"注册"那一支（用户 2026-12-07 换键后按不出来）。
+  try { systemHotkeyLive.delete(name); } catch {}
+  try { systemHotkeyFailLogged.delete(name); } catch {}
 
-  // 单个字母/数字：**不能**用 globalShortcut —— 它会把键全局吞掉，用户在浏览器、
-  // 聊天框里按 M 就打不出字（用户 2026-11-25）。改走 uiohook：只观察、不拦截，
-  // 且只在游戏锁住鼠标时响应，解锁状态让键正常输入。
+  // 鼠标键（中键 / 两个侧键，用户 2026-12-07）：走 uiohook 的 mousedown 监听。
+  // globalShortcut 不支持鼠标键，而且它要"吞键"；这里只观察不拦截，
+  // 门控和键盘热键同一套（识物=没锁才响应，自动截图开关=游戏/本软件在前台）。
+  if (isMouseAccelerator(want)) {
+    registerMouseHotkey(name, want, action);
+    slot.now = want;
+    slot.err = null;
+    slot.prevWant = want;
+    if (settings && settings[name] !== want) {
+      settings = { ...settings, [name]: want };
+      saveSettings();
+    }
+    return { accel: want, ok: true, error: null, active: want, warn: acceleratorAdvice(want) };
+  }
+
+  // 单个字母/数字（可带 Shift）：**不能**用 globalShortcut —— 它会把键全局吞掉，
+  // 用户在浏览器、聊天框里按 M 就打不出字（用户 2026-11-25）。改走 uiohook：
+  // 只观察、不拦截，且只在游戏锁住鼠标时响应，解锁状态让键正常输入。
   // uiohook 没加载成功时退回 globalShortcut（会吞键，但至少热键能用）。
   // 单键（字母/数字/F1~F12）一律走 uiohook：globalShortcut 会全局吞键，
   // 把游戏自己的 F2 截图键也吃了（用户 2026-11-26 实测确认）。
+  // 普通键 + Shift 走这里：按键时必须按着 Shift 才匹配（F1~F12 上面的归一化已经无视 Shift）。
   //
   // **大地图例外**（用户 2026-11-26）：塔科夫用 Raw Input，uiohook 这种低级键盘钩子
   // 在游戏里**收不到按键**（实测：只有本软件窗口是焦点时才响应）。
   // 大地图必须在游戏里能用 → 它走 globalShortcut（系统级热键，Raw Input 拦不住）。
   // 代价是 M/F8 这类键被全局接管 —— 它们不是打字键，影响比 F2 小得多。
-  const needSystemHotkey = SYSTEM_HOTKEY_NAMES.includes(name);
-  if (uiohook && /^([A-Za-z0-9]|F([1-9]|1[0-2]))$/.test(want) && !needSystemHotkey) {
+  // 2026-12-23 定稿（用户）：系统热键（大地图 M / 自动截图 F4 / 小地图 F6）也完全走 uiohook，
+  // 不再同时用 globalShortcut 注册 —— globalShortcut 在系统层吞键（RegisterHotKey），
+  // 会吃掉游戏需要的按键事件。uiohook 只观察、不拦截，不会吞任何键。
+  if (uiohook && letterAccelParts(want)) {
     registerLetterHotkey(name, want, action);
     slot.now = want;
     slot.err = null;
-    return;
+    slot.prevWant = want;
+    // **必须落盘**（用户 2026-12-07：「已经改回 F3，但显示的还是 mouse4」）：
+    // 这个分支原来直接 return，settings 里还是旧键 —— 下一次任何广播都会把旧值
+    // 推回设置页（看着像"改了没生效"），重启后更是彻底丢掉。
+    if (settings && settings[name] !== want) {
+      settings = { ...settings, [name]: want };
+      saveSettings();
+    }
+    return { accel: want, ok: true, error: null, active: want, warn: acceleratorAdvice(want) };
   }
 
-  /**
-   * **按住 Shift 也要能触发**（用户 2026-11-23）：
-   * 跑步时手一直压着 Shift，按 F2/F6 实际发出的是 Shift+F2 —— 而 Windows 的
-   * RegisterHotKey 是"修饰键完全匹配"才算命中，只注册裸 F2 的话这一下直接漏掉。
-   * 所以主键之外再注册一个 Shift+键 的变体（用户自己配的键已经带 Shift 就不重复注册）。
-   */
+  // 其余组合键（带 Ctrl/Alt 等 uiohook 单键监听覆盖不了的，或 uiohook 没加载成功时的兜底）
+  // 才走 globalShortcut。
   const combos = [want];
-  if (!/shift\+/i.test(want)) combos.push('Shift+' + want);
 
   let ok = false;
   let error = null;
@@ -2701,10 +3622,10 @@ function applyHotkey(name, input, defaultAccel, action) {
   }
   if (ok) {
     slot.err = null;
-    appLog(`${slot.label}快捷键已注册：${[slot.now, ...slot.extra].join(' / ')}`);
+    appLog(`[热键] ${slot.label}快捷键已注册：${[slot.now, ...slot.extra].join('、')}`);
   } else {
     slot.err = error || '注册失败（可能被其它程序占用）';
-    appLog(`${slot.label}快捷键注册失败：${want} —— ${slot.err}`);
+    appLog(`[热键] ${slot.label}快捷键注册失败：${want}（${slot.err}）`);
     const prev = slot.prevWant;
     if (prev && prev !== want) {
       try {
@@ -2747,7 +3668,7 @@ function toggleAutoShot() {
     broadcast({ raidAlert: { kind: on ? 'autoshot-on' : 'autoshot-off', at: Date.now(), remain: 0 } });
   } catch {}
   state.raidAlert = null;
-  appLog(`[autoshot] 快捷键切换：${on ? '开启' : '关闭'}`);
+  appLog(`[自动截图] 自动截图已${on ? '开启' : '关闭'}`);
   return on;
 }
 
@@ -2759,7 +3680,7 @@ function applyAutoShotHotkey(input) {
   try {
     const shotKey = String((settings.autoShot && settings.autoShot.key) || '').toUpperCase();
     if (shotKey && String(want).toUpperCase() === shotKey) {
-      appLog(`[hotkey] 警告：自动截图开关热键和游戏截图键都是 ${want}，两者会互相触发，建议换一个（如 F4）`);
+      appLog(`[热键] 自动截图开关热键和游戏截图键都是 ${want}，两者会互相触发，建议换一个（如 F4）`);
     }
   } catch {}
   try { broadcast({ autoShotHotkey: info }); } catch {}
@@ -2783,7 +3704,24 @@ let fitnessHoldActive = false;
 // 按住多久才触发。用户 2026-11-17："双击 F9 不灵敏，改成按住 F9 半秒"。
 const FITNESS_HOLD_MS = 500;
 // 宏运行中鼠标移动超过这个距离（DIP）就取消，避免后面几次左键点到别处
-const FITNESS_MOVE_CANCEL_PX = 20;
+// 防误触阈值（用户 2026-12-07）：原来 20px —— 第一段延迟就有 2450ms，
+// 手搭在鼠标上、高 DPI、游戏里轻微抖动都能挪过 20px，于是宏在第一次点击前就自己中止了。
+// 日志里全是「中止：鼠标移动超过 20px」，用户看到的就是"按了完全没反应"。
+// 放到 300px：真去操作鼠标的人一定超过它，手放在鼠标上不动则不会被误判。
+const FITNESS_MOVE_CANCEL_PX = 300;
+// Esc 取消（用户 2026-12-07：「如果按下了 esc，健身宏应该取消」）。
+// 用虚拟键码而不是 uiohook：游戏走 Raw Input，低级钩子在游戏里**收不到按键**，
+// 所以只能让助手用 GetAsyncKeyState 读物理键状态（只读、不改系统状态）。
+const FITNESS_ESC_VK = 0x1b;
+// 轮询间隔：太勤会把助手进程刷满（一次往返几毫秒），太慢取消不及时。
+const FITNESS_ESC_POLL_MS = 150;
+// 前台瞬时抖动重试（用户 2026-12-21 日志）：游戏窗口失焦/复焦只隔几十毫秒，
+// 但助手会在那一刻回 skip:not-foreground，原来一次就中止整段宏。
+// 等最多 3 秒，期间游戏回到前台就补上这一步；一直没回来仍按原样中止，不往桌面点。
+const FITNESS_FG_RETRY_MS = 3000;
+const FITNESS_FG_POLL_MS = 100;
+/** 宏运行期间检测到 Esc（轮询或钩子任一来源置位，tick 里统一处理） */
+let fitnessEscHit = false;
 
 /**
  * Electron accelerator -> uiohook 键码。健身宏只支持单键（F9 / F10 / A / 1 …），
@@ -2816,10 +3754,32 @@ function clearFitnessHold() {
   fitnessHoldActive = false;
 }
 
+/**
+ * 中止健身宏（用户 2026-12-07：「如果按下了 esc，健身宏应该取消」）。
+ *
+ * 两个来源：
+ *   ① uiohook 的 keydown —— 本软件是焦点、或游戏跑在窗口模式下能收到；
+ *   ② 宏运行时的 GetAsyncKeyState 轮询（见 triggerFitnessMacro 的 pollEsc）——
+ *      游戏走 Raw Input，低级钩子在里面收不到按键，只能这样读物理键状态。
+ *
+ * 顺带把"按住 500ms 待触发"的定时器也掐掉：按住 F9 期间按 Esc，不该再启动。
+ */
+function cancelFitnessMacro(reason) {
+  const wasHolding = !!fitnessHoldTimer;
+  if (fitnessHoldTimer) { clearTimeout(fitnessHoldTimer); fitnessHoldTimer = null; }
+  fitnessHoldActive = false;
+  if (!fitnessMacroRunning) {
+    if (wasHolding) appLog(`[健身宏] ${reason || 'Esc'}：取消还没开始的按键`);
+    return false;
+  }
+  fitnessEscHit = true;   // 真正的日志由 tick 统一写（那里才知道为什么中止）
+  return true;
+}
+
 function ensureFitnessMacroHelper() {
   if (!fitnessMacroHelper) {
     fitnessMacroHelper = createKeyPressHelper({
-      log: (msg) => appLog(`[fitness] ${msg}`),
+      log: (msg) => appLog(`[健身宏] ${msg}`),
     });
   }
   return fitnessMacroHelper;
@@ -2841,22 +3801,43 @@ function stopFitnessMacro() {
 async function triggerFitnessMacro() {
   if (!settings || !settings.fitnessMacroEnabled || fitnessMacroRunning) return;
   fitnessMacroRunning = true;
+  fitnessEscHit = false;
   const helper = ensureFitnessMacroHelper();
   let cancelReason = '';
   try {
     const fg = await helper.gameForeground();
     if (fg !== true) {
-      appLog('[fitness] 游戏不在前台，忽略本次触发');
+      appLog('[健身宏] 游戏不在前台，忽略这次触发');
       return;
     }
     const startPt = screen.getCursorScreenPoint();
-    // 等待期间每 50ms 看一眼光标：移动超过 20px 就 reject，宏立刻中止。
+    // 等待期间每 50ms 看一眼光标：移动超过阈值就 reject，宏立刻中止。
     // 不能只在两次左键之间检查 —— 单个延迟有 2.4 秒，等完再查已经点下去了。
+    //
+    // 同一拍顺带轮询 Esc（用户 2026-12-07）：按 Esc 立刻取消，不用等下一次点击。
+    let escBusy = false;
+    let escCheckedAt = 0;
+    const pollEsc = () => {
+      const now = Date.now();
+      if (escBusy || now - escCheckedAt < FITNESS_ESC_POLL_MS) return;
+      escCheckedAt = now;
+      escBusy = true;
+      Promise.resolve(helper.keyDown(FITNESS_ESC_VK)).then((down) => {
+        escBusy = false;
+        // 只在宏还在跑的时候认：收尾阶段迟到的回复不该污染下一次
+        if (down === true && fitnessMacroRunning) fitnessEscHit = true;
+      }).catch(() => { escBusy = false; });
+    };
     const waitWithMoveCancel = (ms) => new Promise((resolve, reject) => {
       const t0 = Date.now();
       const tick = () => {
         if (!fitnessMacroRunning) {
           cancelReason = '已停止';
+          reject(new Error('fitness-cancelled'));
+          return;
+        }
+        if (fitnessEscHit) {
+          cancelReason = '按下了 Esc';
           reject(new Error('fitness-cancelled'));
           return;
         }
@@ -2867,22 +3848,71 @@ async function triggerFitnessMacro() {
           reject(new Error('fitness-cancelled'));
           return;
         }
+        pollEsc();
         if (Date.now() - t0 >= ms) { resolve(); return; }
         setTimeout(tick, 50);
       };
       tick();
     });
-    appLog('[fitness] 开始：按 F + 15 次左键');
+    // 游戏临时失焦时等它回来：每 100ms 问一次前台，最久 FITNESS_FG_RETRY_MS。
+    // 等待期间照样查 Esc / 鼠标移动 / 宏是否被停，取消条件与正常延迟一致。
+    const waitForegroundRetry = () => new Promise((resolve, reject) => {
+      const deadline = Date.now() + FITNESS_FG_RETRY_MS;
+      const tick = async () => {
+        if (!fitnessMacroRunning) {
+          cancelReason = '已停止';
+          reject(new Error('fitness-cancelled'));
+          return;
+        }
+        if (fitnessEscHit) {
+          cancelReason = '按下了 Esc';
+          reject(new Error('fitness-cancelled'));
+          return;
+        }
+        let p;
+        try { p = screen.getCursorScreenPoint(); } catch { p = startPt; }
+        if (Math.hypot(p.x - startPt.x, p.y - startPt.y) > FITNESS_MOVE_CANCEL_PX) {
+          cancelReason = `鼠标移动超过 ${FITNESS_MOVE_CANCEL_PX}px`;
+          reject(new Error('fitness-cancelled'));
+          return;
+        }
+        pollEsc();
+        let fg = false;
+        try { fg = await helper.gameForeground(); } catch { fg = false; }
+        if (fg === true) { resolve(true); return; }
+        if (Date.now() >= deadline) { resolve(false); return; }
+        setTimeout(tick, FITNESS_FG_POLL_MS);
+      };
+      setTimeout(tick, FITNESS_FG_POLL_MS);
+    });
+    const withForegroundRetry = async (call) => {
+      const first = await call();
+      if (first !== 'skip:not-foreground') return first;
+      appLog(`[健身宏] 游戏暂时不在前台，${FITNESS_FG_RETRY_MS}ms 内等它回来`);
+      const back = await waitForegroundRetry();
+      return back ? await call() : first;
+    };
+    appLog('[健身宏] 开始：按 F 再点 15 次左键');
     const ok = await runFitnessMacro({
-      pressF: () => helper.press('KeyF'),
-      leftClick: () => helper.leftClick(),
+      // 每一步都记日志（用户 2026-12-07：「其实没开始」）。
+      // 原来只在失败时记，导致"F 到底按出去没有"完全查不到 —— 只能靠猜。
+      pressF: async () => {
+        const r = await withForegroundRetry(() => helper.press('KeyF'));
+        appLog(`[健身宏] 按 F：${r}`);
+        return r;
+      },
+      leftClick: async () => {
+        const r = await withForegroundRetry(() => helper.leftClick());
+        if (r !== 'ok') appLog(`[健身宏] 点左键：${r}`);
+        return r;
+      },
       delays: settings.fitnessMacroDelays,
       wait: waitWithMoveCancel,
-      log: (msg) => appLog(`[fitness] ${msg}`),
+      log: (msg) => appLog(`[健身宏] ${msg}`),
     });
-    appLog(`[fitness] ${ok ? '完成' : '中止'}`);
+    appLog(`[健身宏] ${ok ? '已完成' : '已中止'}`);
   } catch (e) {
-    appLog(`[fitness] 中止：${cancelReason || (e && e.message) || e}`);
+    appLog(`[健身宏] 中止原因：${cancelReason || (e && e.message) || e}`);
   } finally {
     fitnessMacroRunning = false;
   }
@@ -2890,6 +3920,11 @@ async function triggerFitnessMacro() {
 
 /** 按住热键：keydown 起 500ms 定时器，keyup 前没满 500ms 就取消 */
 function onFitnessKeyDown(keycode) {
+  // Esc 取消（用户 2026-12-07）：正在跑、或正等着按住触发，都要停。
+  // 放在最前面 —— 后面那些门控（没启用/已触发）都不该挡住"取消"这个动作。
+  if (uiohook && uiohook.UiohookKey && keycode === uiohook.UiohookKey.Escape) {
+    if (fitnessHoldTimer || fitnessMacroRunning) { cancelFitnessMacro('Esc'); return; }
+  }
   if (!settings || !settings.fitnessMacroEnabled || fitnessHoldTimer || fitnessHoldActive) return;
   const want = fitnessHoldKeycode(settings.fitnessMacroHotkey);
   if (want == null || keycode !== want) return;
@@ -2951,11 +3986,15 @@ function isGroupScale(n) {
   return n === 0.5 || (Number.isInteger(n) && n >= 1 && n <= 4);
 }
 
+let pendingGameDirDetect = false;
 function loadSettings() {
   const defaults = {
     // 全新安装时日志目录留空：先按 detectGameDirs() 轮询，全都没有就保持空，
     // 设置页显示「需要手动设置」。截图目录按用户要求固定给 Documents 下那个。
     logsPath: '',
+    // 「自动获取」游戏日志目录（用户 2026-12-23）：默认开。开着时启动/目录失效会自动探测；
+    // 探测失败自动关闭，用户手动换目录也会自动关闭（之后不再自动纠正用户选的路径）。
+    autoLogsPath: true,
     screenshotsPath: DEFAULT_SCREENSHOTS_DIR,
     // OCR 查价快捷键（Electron accelerator 写法，设置页可改）
     ocrHotkey: OCR_HOTKEY_DEFAULT,
@@ -2987,7 +4026,12 @@ function loadSettings() {
     autoShotHotkey: AUTO_SHOT_HOTKEY_DEFAULT,
     // 小地图雷达开关的全局快捷键（默认 F6）
     miniHotkey: MINI_HOTKEY_DEFAULT,
-    bigMapHotkey: 'F7',             // 大地图（用户 2026-11-23）：按一下几乎全屏打开，再按一下关
+    // 大地图（用户 2026-12-07）：改回 M，走「普通按键 + 只在操作角色时占用」——
+    // 鼠标锁着（正在操作人物）时才 globalShortcut 抢下 M，解锁立刻还回去，
+    // 这样在浏览器/聊天框里按 M 还是正常打字。
+    bigMapHotkey: 'F7',
+    // 大地图总开关（用户 2026-12-21，默认开）：关掉后 F7 和顶栏按钮都不开图
+    bigmapEnabled: true,
     // 2026-12-01 移除 bigmapOnlyWhenLocked（用户：「这个设置去掉，不生效」）：
     // 曾经的「仅在操作人物时打开大地图」在无边框/窗口模式下鼠标一直是锁的，
     // 判定不可靠，留着只会让人以为按了没反应。现在 F7 任何时候都能开。
@@ -3011,7 +4055,6 @@ function loadSettings() {
     mapOpacity: 1.0,
     rotateWithHeading: false,
     followPlayer: true,
-    autoZoom: false,            // 定位自动缩放
     showAllMarkers: false,      // 表层显示全部标记
     // 上次看的那张图（用户 2026-11-21：「每次打开地图默认是上一次开启的地图，
     // 如果是第一次打开那么就放中心区」）。空串 = 没打开过，启动时落到中心区。
@@ -3030,12 +4073,18 @@ function loadSettings() {
     // 是否接收预发布版本（版本号带 -beta / 测试版 这类后缀）。
     // 默认关：普通用户只该收到正式版；作者自己调试时可在设置里打开。
     autoUpdatePrerelease: false,
-    // 上次检查的时间（避免每次开机都请求，默认 6 小时内不重复）
+    // 上次检查的时间（只用于日志/诊断；不再阻止下次开机检查，避免一重启就漏过新版本）
     lastUpdateCheckAt: '',
+    // 用户点了「忽略，不再提示」的那个版本号（用户 2026-12-20）。
+    // 只忽略这一个版本：下一版发布后仍会弹窗提醒；旧存档没有这个字段 -> 空串。
+    ignoredUpdateVersion: '',
     // 功能开关（用户 2026-11-26）：识物默认开、低性能默认关。
     // ocrEnabled 关掉后：不初始化 PaddleOCR 常驻服务、F3 查价不工作、资料库后台刷新也停
     // （省约 300MB 内存）。
     ocrEnabled: true,
+    // 只在塔科夫运行时才安装全局键鼠钩子（用户 2026-12-20）：默认关 = 跟原来一样，启动就装、
+    // 退出才卸。勾上后不先开游戏就不装钩子（修复「软件先开、游戏后开，进对局闪退」）。
+    hookOnlyWhenGameRunning: false,
     // 软件缩放倍率（用户 2026-11-26）：1 = 100%。只缩放主窗口，小地图不受影响
     uiScale: 1,
     // 开始匹配自动打开地图、一局结束自动最小化（默认关：会动窗口，交给用户自己决定）
@@ -3057,6 +4106,12 @@ function loadSettings() {
     markerScale: 0.5,           // 标记大小乘数
     // 图例里单独调的倍率（用户 2026-11-15）：marker group key -> 1~4。没调过的类不出现。
     markerGroupScales: {},
+    // 图例「目标物品」（用户 2026-12-09）：{id, name}，null = 没选。选了就把所有能刷它的
+    // 点位用特殊图标标出来（见 renderer/common/map-view.js 的 setWantedItem）。
+    wantedItems: [],
+    // 图例项折叠状态（用户 2026-12-09：「记住图例项是展开还是收起」）：被折叠的大类 id 列表。
+    // 图例是每次重画都重建 DOM，所以折叠状态必须落在配置里，否则一刷新全展开。
+    legendCollapsed: [],
     markerMinSize: 4,           // 图标最小像素（缩小时图标不低于此，避免看不见）
     markerMaxSize: 13,          // 图标最大像素（放大时图标不超过此，避免挡完地图）
     labelScale: 0.8,            // 地名文字大小乘数
@@ -3073,7 +4128,6 @@ function loadSettings() {
       extract_scav: true, label: false,
       'loot:medbag-smu06': false, 'loot:medcase': false, 'loot:wooden-ammo-box': false,
       switch: false, hazard: false, weapon: false,
-      'season:technical': false, 'season:test': false,
       'loot:pc-block': false, 'loot:drawer': false, 'loot:technical-supply-crate': false,
       'loot:pmc-body': false, 'loot:dead-scav': false, 'loot:duffle-bag': false,
       'loot:weapon-box': false, 'loot:wooden-crate': false, 'loot:toolbox': false,
@@ -3081,20 +4135,20 @@ function loadSettings() {
       'loot:civilian-body': false, 'loot:jacket': false, 'loot:ration-supply-crate': false,
       'loot:ground-cache': false, 'loot:medical-supply-crate': false,
       'loot:safe': true, 'loot:shturmans-stash': false,
-      loose: false, extract_pmc: true,
+      // 散落物资 2026-12-09 改成"图例里一类物品一行"（loose:<类型名>，键是按图动态的），
+      // 整组的默认开关仍然是 `loose`：具体类型没有自己的键时都跟着它（见 map-view 的 #off）。
+      loose: false, 'eftarkov:label': false, extract_pmc: true,
       lock: true, btrStop: true,
       'quest:zone': true, 'quest:spot': true,
       player: true, trail: true, anno: true,
-      'season:finances': false, 'season:project': false,
       'loot:cash-register': false, 'loot:plastic-suitcase': false,
-      'season:blueprints': false, 'loot:scav-body': false,
-      'loot:lab-technician-body': false, 'season:medical': false,
-      'season:employee': false, 'season:pmc': false,
+      'loot:scav-body': false,
+      'loot:lab-technician-body': false,
       'loot:medbag': false, 'loot:bank-cash-register': false,
     },
     // 图例大类的"文字"开关：默认只给撤离点写字（地图上的字越少越好认）
     labelToggles: {
-      'g-loot': false, 'g-season': false, 'g-hazard': false,
+      'g-loot': false, 'g-hazard': false,
       'g-access': false, 'g-threat': false, 'g-extract': true,
     },
     // 任务侧边栏：勾选的任务 id + 面板状态（由渲染层管理，这里只给默认值）
@@ -3134,11 +4188,12 @@ function loadSettings() {
       // 任务线（questline）：done = 已完成的环节 id（手动勾的 + 从截图勾选推断的），
       // doneSkip = 手动取消过的（挡住自动推断）。done 同时用于 OCR 浮窗过滤已做完的任务需求。
       // **这三个和 checked 一样按模式分开存**（见上面 byMode），这里是共享的视图状态。
-      showIgnored: false,       // 只看「不想做/失败」的任务（默认关 = 这类不进列表；开了列表里就只剩这一类）
+      showIgnored: false,       // 勾上 = 把「不想做/失败」的任务也放出来并单独置顶（默认关 = 这类不进列表；和 showDone 同一套逻辑）
       lineExpanded: [],         // 展开的任务线 id
       lineAutoHide: true,       // 自动隐藏已完成（整条线做完就整条收起）
       lineSingle: false,        // 是否显示只有一步的孤立任务线
       lineView: 'list',         // 任务线弹窗的视图：'list' 列表（默认，逐条打勾）/ 'graph' 连线图
+      collapsedGroups: [],      // 上次折叠起来的任务分组（商人 / 未完成 / 已完成 / 忽略）；剧情与藏身处按用户要求每次默认收起，不记
     },
     // 剧情面板（storyline）：勾选过的步骤 `${storyId}:${objId}`，跨会话保留 —— 出厂为空
     // choices：路线选择 `${storyId}:${objId}` -> 选项 value（和原站按钮一样可切换）
@@ -3153,6 +4208,9 @@ function loadSettings() {
     // OCR 查价浮窗只提示"还没建到的那一级"要什么材料，已建好的不再刷屏。
     // **按模式分开**（用户 2026-11-12）：PVE 的藏身处是另起炉灶的，和 PVP 进度没关系。
     hideoutLevelsByMode: { regular: {}, pve: {}, pvps: {} },
+    // 收集清单里玩家手动记的"已有数量"（地图收集窗口 + OCR 查价浮窗共用一份）。
+    // 按模式分开，和任务/藏身处进度同口径；{ itemId: { have, firHave, done } }
+    collectCounts: { regular: {}, pve: {}, pvps: {} },
     // 本机房间服务端（设置页「启动服务端」）：打包后没有 node/npm，
     // 由主进程内嵌跑 server/server.js，让用户点一下就能自己开房
     serverAutoStart: false,     // 开机自动起服务端（默认关：绝大多数人只是客户端）
@@ -3192,7 +4250,7 @@ function loadSettings() {
     // 单键和组合键（Ctrl+Shift+P）都走 normalizeKeyCombo：认不出来才回默认
     const key = normalizeKeyCombo(merged.autoShot.key);
     if (!key) {
-      appLog(`autoShot.key 不合法（${merged.autoShot.key}），已回默认 ${defaults.autoShot.key}`);
+      appLog(`[设置] 自动截图按键不合法（${merged.autoShot.key}），已改回默认 ${defaults.autoShot.key}`);
       merged.autoShot.key = defaults.autoShot.key;
     } else {
       merged.autoShot.key = key;
@@ -3213,24 +4271,24 @@ function loadSettings() {
     const accel = normalizeAccelerator(merged[field]);
     if (!accel) {
       if (merged[field] != null && merged[field] !== '') {
-        appLog(`${field} 不合法（${merged[field]}），已回默认 ${def}`);
+        appLog(`[设置] ${field} 的值不合法（${merged[field]}），已改回默认 ${def}`);
       }
       merged[field] = def;
     } else {
       merged[field] = accel;
     }
   }
-  // 大地图快捷键：上一版默认是 M（用户 2026-11-23 当天要求改成 F7）。
-  // 只要存档里还是 M，就当成"从没改过"迁移成 F7。
-  // **只迁移一次**（用户 2026-11-26：他主动把大地图设成 M，结果每次重启都被这段改回 F7）：
-  // 老存档没有 bigMapHotkeyMigrated 标记 → 迁移并把标记落盘；之后用户再设 M 就不会被动。
-  if (!merged.bigMapHotkeyMigrated) {
-    merged.bigMapHotkeyMigrated = true;
-    if (String(merged.bigMapHotkey || '').toUpperCase() === 'M') {
-      merged.bigMapHotkey = defaults.bigMapHotkey;
-      appLog('大地图快捷键从旧的默认 M 迁移到 ' + defaults.bigMapHotkey);
-    }
-  }
+  // 「忽略这个版本的更新提示」：只认字符串版本号并去空白；手改坏/老存档 -> 空串
+  merged.ignoredUpdateVersion = typeof merged.ignoredUpdateVersion === 'string'
+    ? merged.ignoredUpdateVersion.trim()
+    : '';
+  // 大地图快捷键（2026-12-13 用户要求）：默认从 M 改回 F7。
+  //
+  // 当年 12-07 从 F7 改到 M 时留了一条"老存档 F7 → M"的一次性迁移，现在方向反了，
+  // 那条迁移必须**删掉**：留着的话，凡是还存着 F7 的存档（= 从没自己改过的人）
+  // 每次启动都会被强行改回 M，新默认等于白设。
+  // 用户自己改过的键（M、F8、鼠标侧键……）存在 settings 里，不受影响。
+  // 旧的 bigMapHotkeyMigratedToM 标记留在存档里不动 —— 删了没有意义，也不会再被读。
   // 健身宏开关：老存档没有这个字段 -> 默认关；手改字符串也按布尔处理
   merged.fitnessMacroEnabled = merged.fitnessMacroEnabled === true;
   merged.fitnessMacroDelays = normalizeFitnessDelays(merged.fitnessMacroDelays);
@@ -3254,6 +4312,33 @@ function loadSettings() {
       }
     }
     merged.markerGroupScales = clean;
+  }
+  // 目标物品（图例里搜"我正在找的东西"）：数组 [{id,name,on}]，脏值一律过滤掉。
+  // 老配置是单件 wantedItem —— 读的时候直接迁移成一条，别让用户之前选的物品消失。
+  {
+    const src = merged.wantedItems;
+    const list = [];
+    const seen = new Set();
+    if (Array.isArray(src)) {
+      for (const x of src) {
+        if (!x || typeof x !== 'object' || typeof x.id !== 'string' || !x.id || seen.has(x.id)) continue;
+        seen.add(x.id);
+        list.push({ id: x.id, name: String(x.name || x.id), on: x.on !== false });
+      }
+    }
+    const w = merged.wantedItem;
+    if (!list.length && w && typeof w === 'object' && typeof w.id === 'string' && w.id) {
+      list.push({ id: w.id, name: String(w.name || w.id), on: true });
+    }
+    merged.wantedItems = list;
+    merged.wantedItem = null;
+  }
+  // 图例折叠状态：只收字符串、去重、限长（手改坏配置不至于让图例整块不弹）
+  {
+    const src = merged.legendCollapsed;
+    merged.legendCollapsed = Array.isArray(src)
+      ? [...new Set(src.filter((k) => typeof k === 'string' && k).slice(0, 200))]
+      : [];
   }
   // 本机服务端端口：手改坏/超范围一律夹回 1~65535（0 是"随便挑一个"，只有测试会用到）
   {
@@ -3311,16 +4396,47 @@ function loadSettings() {
     }
     merged.hideoutLevelsByMode = out;
   }
+  // 存下来的日志目录可能"存在但不是日志根"（选成了游戏根目录 / build 目录），
+  // 也可能盘符变了。**先纠正再判存在** —— 否则路径存在就永远不会触发下面的兜底探测，
+  // 用户只会看到"路径填着呢，但什么数据都没有"（用户 2026-12-02 的实际症状）。
+  // 「自动获取」关掉后不再自动纠正用户手动选的路径（用户 2026-12-23）。
+  merged.autoLogsPath = merged.autoLogsPath !== false;
+  if (merged.autoLogsPath !== false) merged.logsPath = fixLogsPath(merged.logsPath, '启动');
   // 配置中的目录无效时，自动探测游戏目录兜底
   const exists = (p) => { try { return !!p && fs.existsSync(p); } catch { return false; } };
   if (!exists(merged.logsPath) || !exists(merged.screenshotsPath)) {
-    const det = detectGameDirs();
-    // 日志目录：探测不到就清空（老存档里那个不存在的假默认路径也一起清掉），
-    // 让设置页统一提示「需要手动设置」，而不是摆一条永远读不到日志的路径。
-    if (!exists(merged.logsPath)) merged.logsPath = exists(det.logsPath) ? det.logsPath : '';
-    if (!exists(merged.screenshotsPath) && exists(det.screenshotsPath)) merged.screenshotsPath = det.screenshotsPath;
+    // detectGameDirs() 会同步探测 16 条盘符路径 + 两次 execSync 查注册表（各 4 秒超时），
+    // 慢盘/断网盘/杀软机器上能把启动卡死几十秒（2026-12-15 白屏排查）。
+    // 这里只登记待探测，主窗口建好后再跑；探测不到就保持空，设置页统一提示手动设置。
+    pendingGameDirDetect = true;
+    if (!exists(merged.logsPath)) merged.logsPath = '';
+  }
+  // 路径存在但不是日志根（选了游戏根 / build）：自动获取开着就再探一次
+  if (merged.autoLogsPath !== false && merged.logsPath && !resolveLogsRoot(merged.logsPath, dirIo)) {
+    pendingGameDirDetect = true;
   }
   return merged;
+}
+
+/**
+ * 把已经存下来的 logsPath 纠正到真正的日志根（用户 2026-12-02）。
+ *
+ * 老存档里可能是游戏安装根目录、build 目录，甚至盘符已经变了（游戏搬过家）。
+ * 启动、换目录、探测三条路都要过一遍，否则用户得自己发现"路径存在但没数据"。
+ *
+ * @param {string} cur 存下来的路径
+ * @param {string} why 纠正原因（只用于日志）
+ * @param {object} [io] 注入的磁盘接口（单测用），默认真实磁盘
+ * @returns {string} 纠正后的路径；认不出来就原样返回，交给界面去提示
+ */
+function fixLogsPath(cur, why, io = dirIo) {
+  cur = String(cur == null ? '' : cur).trim();
+  if (!cur) return '';
+  const hit = resolveLogsRoot(cur, io);
+  if (!hit) return cur;                     // 认不出来：保持原样，别乱改
+  if (hit.dir === cur) return cur;          // 已经是日志根（原样返回，免得来回跳）
+  appLog(`[日志] 游戏日志目录已自动纠正（${why}）：${cur} → ${hit.dir}`);
+  return hit.dir;
 }
 
 // ---- 配置落盘：合并 + 异步（**不要在 IPC 处理里同步写盘**）----
@@ -3389,7 +4505,7 @@ function startLagWatchdog() {
     const now = Date.now();
     const late = now - last - LAG_TICK_MS;
     last = now;
-    if (late > LAG_REPORT_MS) appLog(`[lag] 主进程事件循环卡了 ${late}ms`);
+    if (late > LAG_REPORT_MS) appLog(`[卡顿] 主进程卡顿了 ${late}ms`);
   }, LAG_TICK_MS);
   if (lagWatchdog.unref) lagWatchdog.unref();
 }
@@ -3455,7 +4571,9 @@ function readHead(file, bytes) {
 /** 只从文件头读 fetchedAt（数据文件的第一行附近），避免为了时间戳整份 JSON.parse */
 function readFetchedAt(file) {
   const head = readHead(file, 64 * 1024);
-  const m = /"fetchedAt"\s*:\s*"([^"]+)"/.exec(head);
+  // doll-spawns.json 用的是 `_fetchedAt`（脚本历史写法），兼容两种字段名 —— 否则它永远
+  // 读不到时间、每次启动都被判过期重抓（用户 2026-12-23 排查时发现日志里它每次都在刷）。
+  const m = /"_?fetchedAt"\s*:\s*"([^"]+)"/.exec(head);
   if (!m) return 0;
   const t = new Date(m[1]).getTime();
   return Number.isFinite(t) ? t : 0;
@@ -3479,7 +4597,7 @@ function readTail(file, bytes) {
  * 日志监控里**每个进图事件**都会问一次模式（进图/过图/回菜单都会触发 refreshGameMode），
  * 而底层要同步读最近 3 个会话目录的 application 日志（每次最多 ~1MB）。
  * 原来每次都重扫，游戏里事件一密就把主进程事件循环堵死 —— 用户 2026-11-15 的 app.log 里
- * 有 `[lag] 主进程事件循环卡了 117521ms / 29630ms`，紧跟在进图前后。
+ * 有 `[卡顿] 主进程事件循环卡了 117521ms / 29630ms`，紧跟在进图前后。
  * 3 秒足够覆盖同一局里的一串事件，切模式后最多延迟 3 秒生效。
  */
 let modeCacheAt = 0;
@@ -3569,7 +4687,7 @@ function detectGameModeUncached() {
       }
     }
   } catch (e) {
-    appLog('[gamemode] 判定失败: ' + (e && e.message));
+    appLog('[模式] 判定失败：' + (e && e.message));
   }
   return null;
 }
@@ -3601,14 +4719,14 @@ function refreshGameMode() {
   // 第一次拿到确定的模式时，把老数据挂到**这个模式**名下，然后删掉老字段。
   // 放在这里而不是 loadSettings：读日志判模式要等日志监听起来，那时才知道该挂给谁。
   if (migrateLegacyProgress(settings, r.mode)) {
-    appLog(`[gamemode] 老存档迁移：任务进度 / 藏身处等级已归到 ${modeLabel(r.mode)} 名下`);
+    appLog(`[模式] 旧存档已迁移：任务进度和藏身处等级归到「${modeLabel(r.mode)}」名下`);
     saveSettings();
   }
   // 模式没变、但日志证据变了也要广播：界面那行"日志：Session mode: …"要跟着更新，
   // 否则用户看到的是上一次会话的旧证据，排查时会往错误的方向想
   if (r.mode !== prev || r.source !== prevSrc || JSON.stringify(state.gameModeDetail || null) !== prevDetail) {
     const d = state.gameModeDetail;
-    appLog(`[gamemode] ${r.mode}（来源 ${r.source || '默认'}${d ? `；日志 Session mode=${d.sessionMode || '?'} 网关=${d.gateway || '?'}` : ''}）`);
+    appLog(`[模式] 当前为 ${r.mode}（来源：${r.source || '默认'}${d ? `，游戏日志里的模式 ${d.sessionMode || '未知'}、网关 ${d.gateway || '未知'}` : ''}）`);
     broadcast({ gameMode: r.mode, gameModeSource: r.source, gameModeDetail: state.gameModeDetail });
     // 换了模式 = 换了一套进度：房间那边队友看到的勾选也要跟着换
     if (room) pushQuests();
@@ -3628,6 +4746,21 @@ function refreshGameMode() {
  */
 const configSentTo = new WeakSet();
 let configDirty = true;   // 配置变过 = 下一次广播必须带上
+
+/**
+ * 只该下发一次的字段：广播完立刻从 state 里摘掉。
+ * 留在 state 里的话，每一次增量广播都会重放，渲染层会把一次性事件当常态反复处理
+ * （questReset 被重放 -> 每 400ms 清一次任务进度 + 弹一次提示，见 broadcast 里的注释）。
+ */
+const ONESHOT_STATE_KEYS = ['questReset', 'logsPathCorrected'];
+
+/**
+ * 日志目录被自动纠正的一次性事件（用户 2026-12-02）。
+ * 设置页据此弹一条"已把目录改到 …\Logs"，否则用户明明选了游戏根目录、
+ * 界面却默默改成另一个路径，下次又手改回去，来回打架。
+ * 广播一次就清空（见 ONESHOT_STATE_KEYS）。
+ */
+let logsPathCorrected = null;
 
 /**
  * 渲染层状态里那几个"运行环境"字段。
@@ -3689,6 +4822,16 @@ function broadcast(patch) {
     wc.send('state', payload);
   }
   configDirty = false;
+  // **一次性字段广播完立刻摘掉**（用户 2026-12-01 报「这个提示不会消失」的根因）。
+  //
+  // broadcast() 的语义是 Object.assign(state, patch) 之后把**整个 state** 下发，
+  // 所以 patch 里的键会永久留在 state 里 —— 下一次任何增量广播（位置、监听状态…每几百毫秒一次）
+  // 都会把它原样重放一遍。questReset 是"清空任务进度"的一次性事件，被重放就等于
+  // 渲染层每收一次推送就 resetQuestProgress() 一次，里面的 storyToast 每次都会重置
+  // 2.8 秒的定时器 —— 提示被无限续命，永远关不掉。
+  for (const k of ONESHOT_STATE_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(state, k)) delete state[k];
+  }
   // 运行状态转储（便于排查：地图识别/会话/监听状态/定位）
   // 关键变化立即落盘；高频位置更新最多每 500ms 一次
   const important = ['mapId', 'mapKey', 'position', 'lastFile', 'logWatcherStatus', 'shotWatcherStatus', 'floor']
@@ -3742,17 +4885,189 @@ function mergedDump() {
     raw = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'maps-dump.json'), 'utf-8'));
     mapsData.applyOverlay(raw.maps, DATA_DIR);
     mapsData.applyExtractFixes(raw.maps, DATA_DIR);
+    mapsData.applyExtractSides(raw.maps, DATA_DIR);
     mapsData.applyExtractConditions(raw.maps, DATA_DIR);
     mapsData.applyBossOverlay(raw.maps, DATA_DIR);
     mapsData.applyBossFixes(raw.maps, DATA_DIR);
     mapsData.applyBossPoints(raw.maps, DATA_DIR);
+    mapsData.applyBossAreas(raw.maps, DATA_DIR);
+    mapsData.applyLabelOverrides(raw.maps, DATA_DIR);
   }
   const stat = mapsData.manualStats() || { applied: 0, skipped: 0 };
+  // 玩偶刷新点（用户 2026-12-10：「之前的娃娃刷新点全部废弃吧」+ 给了 eftarkov 页面）：
+  // 改用网站「物品刷新点 - 塔科夫玩偶」的实标点（data/doll-spawns.json，每日刷新）。
+  // 旧的「economy-dump 玩偶 id × lootLoose 战利品池」推算逻辑整个删掉 ——
+  // 那是猜的，网站现在是实标；而且站点明确写了"所有刷新点刷的都是同一批玩偶"，
+  // 图例不用再按娃娃种类拆行。
+  try {
+    const dollDoc = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'doll-spawns.json'), 'utf-8'));
+    // 坐标校正（用户 2026-12-10 逐条给「原始坐标 -- 软件内正确坐标」）：
+    // eftarkov 的自动标定在工厂有约 +1.4/+1.9m 的整体偏移（6 个实测点全为正），
+    // 这里按 data/doll-coord-sites.json 的拟合套用。**只动玩偶点**，
+    // 全局标定（钥匙/物资/任务）和玩家坐标各自独立，别混。
+    const dollCoords = require('./src/doll-coords');
+    let dollPts = 0;
+    let dollFixed = 0;
+    for (const x of raw.maps || []) {
+      if (!x || !x.detail) continue;
+      delete x.detail.dolls;                       // 旧推算数据可能还挂在 dump 上，先清干净
+      const pts = (dollDoc.maps || {})[x.detail.key];
+      if (!pts || !pts.length) continue;
+      x.detail.dolls = pts.map((d) => {
+        const c = dollCoords.correct(x.detail.key, d);
+        if (!c.corrected) return d;
+        dollFixed += 1;
+        return { ...d, x: c.x, z: c.z, rawX: d.x, rawZ: d.z };
+      });
+      dollPts += pts.length;
+    }
+    appLog(`[玩偶] 已改用 eftarkov 实测刷新点：${dollPts} 个点（旧推算数据已废弃）`
+      + (dollFixed ? `，其中 ${dollFixed} 个已按实测同位点校正` : ''));
+  } catch (e) {
+    appLog(`[玩偶] 玩偶刷新点数据读取失败，本轮没有玩偶刷新点：${e.message}`);
+  }
+  try {
+    const econ = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'economy-dump.json'), 'utf-8'));
+    // 散落物资（用户 2026-12-09）：渲染层只认物品 id，名字和图鉴分类得在这里补。
+    // 每张图存一份小字典 detail.looseItemMeta（id -> {n 名称, s 短名, c 分类}）+
+    // detail.looseCats（[{name, count}]，count = 能刷这一类的点位个数）——
+    // 图例那一栏「散落物资」就是拿 looseCats 生成"一行一种物品类型"的。
+    const byId = new Map();
+    const catName = new Map((econ.categories || []).map((c) => [c.id, c.name]));
+    // 上游图鉴分类名有一小撮是英文（Keycard / Fuel / Flyer …），图例是中文界面，
+    // 这里补一层显示名。认不出来的**原样保留** —— 宁可中英混着，也别猜错意思。
+    // 中文分类也能在这里改显示名（用户 2026-12-10：「饮品改名为私酒，反正只有私酒吧」
+    // 「传单改名为海报」—— 传单那一类里 77 件全是「×× 海报」，叫传单本就不准）。
+    const catZh = {
+      // 这一行现在用不上了（下面把整类剔除了，图例里不会再出现它）——
+      // 留着是给"以后想恢复"的时候用的，别删。
+      'Battle Pass Document': '通行证文件', Flyer: '海报', Fuel: '燃料',
+      Keycard: '钥匙卡', 'Mechanical Key': '机械钥匙', 'Repair Kits': '修理工具',
+      'Secret Exit': '秘密出口',
+      // 「饮品」是图鉴里水/果汁/汽水/酒共用的大类；散落点上玩家实际会去捡的就是私酒，
+      // 图例按用户要求显示成「私酒」。只改这一行的显示名，物品名字和分类 id 都没动。
+      '饮品': '私酒',
+    };
+    const catLabel = (c) => (c ? (catZh[c] || c) : '');
+    for (const it of econ.items || []) byId.set(it.id, it);
+    // ---- 「整类都是玩偶」的图鉴分类不参与散落物资图例（用户 2026-12-10）----
+    // 上游图鉴里 40 件「×× 玩偶」都挂在同一个分类 `6a9ff38924680d57d406b619` 下，
+    // 那个分类的名字就叫「Tarko」—— 系列品牌名，不是物品也不是 BOSS。既然玩偶刷新点
+    // 已经在「物资」里单独占了一行，散落物资里再冒出一行「Tarko」纯属重复，
+    // 用户原话「不需要，去除，玩偶已经有对应的类了」。
+    // 只剔除"整类都是玩偶"的分类：将来某一类里混进别的物品，它照常保留。
+    // 例外是「Tarko」—— 上游把 40 件玩偶和 1 件「BTR 模型」都挂在这个系列分类下，
+    // 它不是"全玩偶"，但整类就是玩偶手办的系列名，同样不该在散落物资里占一行。
+    const DOLL_SERIES_CAT_NAMES = new Set(['Tarko']);
+    const dollOnlyCats = new Set();
+    {
+      const tally = new Map(); // catId -> { dolls, others }
+      for (const it of econ.items || []) {
+        if (!it || !it.cat) continue;
+        const rec = tally.get(it.cat) || { dolls: 0, others: 0 };
+        if (/(玩偶|娃娃|doll)/i.test(String(it.name || ''))) rec.dolls += 1;
+        else rec.others += 1;
+        tally.set(it.cat, rec);
+      }
+      for (const [cat, rec] of tally) {
+        if (!rec.dolls) continue;
+        if (!rec.others || DOLL_SERIES_CAT_NAMES.has(catName.get(cat))) dollOnlyCats.add(cat);
+      }
+    }
+    // ---- 「赛季（战斗通行证）文件」整类剔除（用户 2026-12-09：「赛季文件没用了，删除」）----
+    // 上游战利品池里现在还挂着这 9 件（PMC 个人档案 / 财务文件 / … / 秘密文件），
+    // 全图 42 个点位能刷到，图例里因此多出「通行证文件」一行 —— 赛季翻篇了，纯噪音。
+    //
+    // **只在合并层过滤，绝不动 data/maps-dump.json**：那份文件每天自动更新，改磁盘等于白改；
+    // 而且它同时是"上游原始数据"的存档，删了以后想查都查不回来。
+    // 规则和理由见 src/season-docs.js 顶部注释；想恢复让 seasonCatIds 为空集即可。
+    const seasonCatIds = seasonDocs.seasonCatIdsOf(econ.categories);
+    let seasonRefs = 0;
+    for (const x of raw.maps || []) {
+      if (!x || !x.detail) continue;
+      // 破冰船：渲染层不画它的散落物资（见 map-view.js `const noLoose = detail.key === 'icebreaker'`），
+      // 所以这里也不能给图例算行 —— 否则图例里列着「散落物资 · 机械钥匙 3」，地图上一个点都没有。
+      if (x.detail.key === 'icebreaker') continue;
+      // 先把赛季文件从每个点位的战利品池里摘掉，再算 meta / 分类（图例那一行才会消失）。
+      if (seasonCatIds.size && Array.isArray(x.detail.lootLoose)) {
+        const r = seasonDocs.stripSeasonDocs(x.detail.lootLoose, byId, seasonCatIds);
+        x.detail.lootLoose = r.kept;
+        seasonRefs += r.removedRefs;
+      }
+      const meta = {};
+      const catTally = new Map();
+      for (const l of x.detail.lootLoose || []) {
+        const cats = new Set();
+        for (const ref of l.items || []) {
+          const id = ref && ref.id;
+          if (!id) continue;
+          const o = byId.get(id);
+          // 全是玩偶的分类（图鉴里叫「Tarko」）不算散落物资的类型，见上面 dollOnlyCats
+          const c = o && !dollOnlyCats.has(o.cat) ? catLabel(catName.get(o.cat)) : '';
+          if (!meta[id]) meta[id] = { n: o ? o.name : id, s: (o && o.short) || '', c };
+          if (c) cats.add(c);
+        }
+        for (const c of cats) catTally.set(c, (catTally.get(c) || 0) + 1);
+      }
+      if (Object.keys(meta).length) x.detail.looseItemMeta = meta;
+      if (catTally.size) {
+        x.detail.looseCats = [...catTally]
+          .map(([name, count]) => ({ name, count }))
+          .sort((a, b) => b.count - a.count || String(a.name).localeCompare(String(b.name), 'zh'));
+      }
+    }
+    // 剔了多少说一句：以后用户说"这个分类怎么没了"或者"想加回来"，看日志就知道动过什么
+    if (seasonRefs) {
+      appLog(`[物资] 已从散落物资中剔除赛季（战斗通行证）文件：${seasonRefs} 处引用、`
+        + `${seasonCatIds.size} 个图鉴分类`);
+    }
+    // 图例「目标物品」的搜索索引（用户 2026-12-09）：一次算好"哪件物品能在哪些图的
+    // 哪些散落点刷出来"，渲染层按名字搜就不用逐图扫 lootLoose。
+    //   [{ id, n: 名称, s: 短名, c: 分类, maps: { 地图key: 能刷它的点位数 } }]，按总点位倒序。
+    // 只收已经有 looseItemMeta 的图 —— 破冰船被上面 continue 掉了（图上不画，就别搜得出来）。
+    const wantedIndex = new Map();
+    for (const x of raw.maps || []) {
+      if (!x || !x.detail) continue;
+      const meta = x.detail.looseItemMeta;
+      if (!meta) continue;
+      const mapKey = x.detail.key || x.detail.id;
+      for (const l of x.detail.lootLoose || []) {
+        const seen = new Set();
+        for (const ref of l.items || []) {
+          const id = ref && ref.id;
+          if (!id || seen.has(id)) continue;
+          seen.add(id);
+          const mm = meta[id];
+          if (!mm) continue;
+          let e = wantedIndex.get(id);
+          if (!e) { e = { id, n: mm.n, s: mm.s || '', c: mm.c || '', maps: {} }; wantedIndex.set(id, e); }
+          e.maps[mapKey] = (e.maps[mapKey] || 0) + 1;
+        }
+      }
+    }
+    if (wantedIndex.size) {
+      const totalOf = (e) => Object.values(e.maps).reduce((a, b) => a + b, 0);
+      raw.looseSearchIndex = [...wantedIndex.values()].sort((a, b) => totalOf(b) - totalOf(a));
+      appLog(`[物资] 散落物资搜索索引：${raw.looseSearchIndex.length} 种物品`);
+    }
+    // 钥匙「100% 刷新点」（用户 2026-12-09）：eftarkov 地图页分类树「钥匙刷新点 - <钥匙名>」
+    // 下的点位（描述原文：「三个刷点，每一局百分百刷新在其中一个地方」），每条带实拍图，
+    // 信息窗口要显示。按地图 key 挂到 detail.keySpawns；工具见 tools/fetch-key-spawns.js。
+    try {
+      const ks = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'key-spawns.json'), 'utf-8'));
+      for (const x of raw.maps || []) {
+        if (!x || !x.detail) continue;
+        const rows = ks.maps && x.detail.key ? ks.maps[x.detail.key] : null;
+        if (rows && rows.length) x.detail.keySpawns = rows;
+      }
+    } catch {}
+  } catch {}
   const cond = mapsData.conditionsStats() || { applied: 0 };
   const boss = mapsData.bossStats() || { applied: 0 };
   const bossFix = mapsData.bossFixStats() || { removed: 0, added: 0, maps: [] };
+  const labelStat = (mapsData.labelStats && mapsData.labelStats()) || { maps: 0, labels: 0 };
   mergedDumpBuffer = Buffer.from(JSON.stringify(raw), 'utf-8');
-  appLog(`maps-dump 合并人工补录: +${stat.applied}（跳过 ${stat.skipped}）；撤离点条件标注 ${cond.applied} 条${cond.tableMissing ? '（条件表缺失）' : ''}；Boss 刷新点 ${boss.applied} 张图${boss.fetchedAt ? `（${boss.fetchedAt}）` : '（用内置）'}；Boss 归属纠正 -${bossFix.removed} +${bossFix.added}${bossFix.maps.length ? `（${bossFix.maps.join('、')}）` : ''}`);
+  appLog(`[数据] 地图数据已加载：人工补录 +${stat.applied} 条（跳过 ${stat.skipped}），撤离点条件 ${cond.applied} 条${cond.tableMissing ? '（条件表缺失）' : ''}，Boss 刷新点 ${boss.applied} 张图，Boss 归属纠正 -${bossFix.removed} +${bossFix.added}${bossFix.maps.length ? `（${bossFix.maps.join('、')}）` : ''}，地名 ${labelStat.maps} 张图共 ${labelStat.labels} 条`);
   return mergedDumpBuffer;
 }
 
@@ -3764,8 +5079,13 @@ function mergedQuests() {
   if (mergedQuestsBuffer) return mergedQuestsBuffer;
   const raw = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'quests-dump.json'), 'utf-8'));
   const ov = questsData.applyQuestsOverlay(raw, DATA_DIR);
+  // 重名任务去重：同一任务偶尔有两个 id（纺织业 - 1 等），任务栏会显示两行一样的。
+  // alias 一并给渲染层，旧勾选/已完成记录折回保留的那条，不会凭空丢失。
+  const dedup = questsData.dedupTasks(raw.tasks);
+  raw.tasks = dedup.tasks;
+  raw.alias = { ...(raw.alias || {}), ...dedup.alias };
   mergedQuestsBuffer = Buffer.from(JSON.stringify(raw), 'utf-8');
-  if (ov.applied || ov.patched) appLog(`quests-dump 合并补录: +${ov.applied}（跳过同名 ${ov.skipped}）` + (ov.patched ? `，补丁 ${ov.patched} 处` : ''));
+  if (ov.applied || ov.patched) appLog(`[任务] 任务数据已加载：补录 +${ov.applied} 条（跳过同名 ${ov.skipped}）` + (ov.patched ? `，补丁 ${ov.patched} 处` : ''));
   return mergedQuestsBuffer;
 }
 
@@ -3817,12 +5137,13 @@ function registerAppProtocol() {
         : full.endsWith('.svg') ? 'image/svg+xml'
         : full.endsWith('.json') ? 'application/json'
         : full.endsWith('.png') ? 'image/png'
+        : full.endsWith('.jpg') || full.endsWith('.jpeg') ? 'image/jpeg'
         : full.endsWith('.webp') ? 'image/webp'
         : 'application/octet-stream';
       // **必须异步读**。踩过的坑（2026-11-11，用户："缩小任务还是会卡死"）：
       // 这里原来是 `fs.statSync` + `fs.readFileSync`，而地图瓦片/图标全走这条协议 ——
       // 缩放时渲染层会一口气请求几十上百张瓦片，主进程只能一张张**同步**读盘，
-      // 事件循环被占满。实测：滚 20 次滚轮 → `[lag] 主进程事件循环卡了 3007ms`，
+      // 事件循环被占满。实测：滚 20 次滚轮 → `[卡顿] 主进程事件循环卡了 3007ms`，
       // 表现就是"滚一下，整个窗口的鼠标键盘失灵几秒"。
       // 另外原来一律 `cache-control: no-store`，每次缩放都重新读盘，雪上加霜。
       const body = await fs.promises.readFile(full);
@@ -3860,20 +5181,103 @@ let questLogProgress = null;
 
 /** 转生检测要在弹窗里说"哪个任务接了两次"，按 id 现查任务库（带缓存，查不到就空串） */
 const questNameCache = new Map();
+/**
+ * 已经报过「任务库没收录这个 id」的集合。
+ *
+ * 为什么要有（用户 2026-12-09：「(PVP) 结尾的任务不会日志自动识别接取与完成」）：
+ * 主进程解析事件时**不查任务库**，渲染层才用 `known` 集合过滤 —— 于是 id 对不上时
+ * 事件被**静默丢掉**，app.log 里一个字都没有，只能靠猜。
+ * 现在每个陌生 id 只记一行，拿日志就能直接定位是"游戏 id 变了"还是"任务库缺条目"。
+ */
+const unknownQuestLogged = new Set();
+
+/**
+ * 把任务库灌进 `src/quests-data.js`（按 id 查名字 / 判断"我们收没收录"都靠它）。
+ *
+ * **为什么必须有这一步**（2026-12-11 查出来的）：`quests-data` 的 `DATA` 只有
+ * `load()` / `loadFrom()` 会填，而 main.js 原来**从来没调过** —— `get()` 直接抛
+ * "quests data not loaded"，被调用处的 `try{}catch{}` 一吞，`known` 就恒为 false。
+ * 结果是那条「未收录的任务 id」诊断会**给每一个 id 都打一行**（包括认得的），
+ * 比不打还糟。同理 `questNameOf()` 拿到的一直是空串。
+ *
+ * 用 `loadFrom` 而不是 `load(path)`：这里已经有解析好的 dump（`mergedQuests()` 那份，
+ * 带补录），再读一遍盘会变成两份数据各带一份补录。
+ */
+function ensureQuestsLoaded() {
+  if (questsData.isLoaded()) return true;
+  try {
+    const file = path.join(DATA_DIR, 'quests-dump.json');
+    const dump = JSON.parse(fs.readFileSync(file, 'utf-8'));
+    questsData.applyQuestsOverlay(dump, DATA_DIR);   // 先合补录，再建索引
+    questsData.loadFrom(dump);
+    return true;
+  } catch (e) {
+    appLog('[任务] 任务库加载失败，按编号查名字和判断是否收录会失效：' + ((e && e.message) || e));
+    return false;
+  }
+}
+
 function questNameOf(id) {
   const key = String(id || '').toLowerCase();
   if (!key) return '';
   if (questNameCache.has(key)) return questNameCache.get(key);
   let name = '';
   try {
-    const t = questsData.get(key);
+    // 必须用 getTask（按 id 查）；写成 questsData.get(key) 拿到的是整份数据，
+    // `DATA.name` 恒为 undefined，任务名永远是空串 —— 转生检测按名字找新手任务就一直找不到。
+    const t = questsData.getTask(key);
     if (t && t.name) name = t.name;
   } catch {}
   questNameCache.set(key, name);
   return name;
 }
 
+/** 渲染层内存里的 cutoffSeen 需要清一次（换目录 / 撤销切点 / 否认转生）：随下一次进度快照带下去，发完复位 */
+let pendingCutoffClear = false;
+
+/**
+ * 清掉所有模式的转生切点（换日志目录 / 用户否认转生时）。
+ * 连渲染层落盘的 cutoffSeen 一起清 —— 那是"这个切点已处理过"的标记，留着新切点不会触发清上一世进度。
+ */
+function clearPrestigeCutoffs() {
+  if (!settings || !settings.quests) return;
+  const q = settings.quests;
+  if (!q.logCutoff && !q.cutoffSeen && !q.logCutoffDir) return;
+  delete q.logCutoff;
+  delete q.cutoffSeen;
+  delete q.logCutoffDir;
+  pendingCutoffClear = true;
+  saveSettings();
+  try { rebuildQuestLogProgress(); } catch {}
+}
+
+/**
+ * 切点是按"某个日志目录"的事件算的（用户 2026-12-02：换了日志目录，记录的转生时间应该重置）。
+ * 启动 / 改设置时对一遍：目录变了就清掉切点；老存档没记目录（logCutoffDir 为 undefined）只补记录、不清。
+ */
+function ensureCutoffDirMatches() {
+  if (!settings || !settings.quests) return;
+  const q = settings.quests;
+  const cur = settings.logsPath || '';
+  const dir = q.logCutoffDir;
+  if (!q.logCutoff || !Object.keys(q.logCutoff).length) {
+    if (dir !== undefined) { delete q.logCutoffDir; saveSettings(); }
+    return;
+  }
+  if (settings.quests.logCutoff && dir === undefined) {
+    // 老存档：有切点但没目录标记 -> 认作属于当前目录，只补记录不清（别无故抹掉用户的切点）
+    settings.quests.logCutoffDir = cur;
+    saveSettings();
+    return;
+  }
+  if (dir !== undefined && dir !== cur) {
+    appLog(`[任务] 日志目录变了（${dir || '空'} -> ${cur || '空'}），清掉转生切点`);
+    clearPrestigeCutoffs();
+  }
+}
+
 function rebuildQuestLogProgress() {
+  ensureQuestsLoaded();   // 没有这一步，"未收录" 判断会把所有任务都当成未收录
   const byMode = {};
   for (const ev of questLogEvents) {
     const m = ev.mode || 'unknown';
@@ -3883,6 +5287,7 @@ function rebuildQuestLogProgress() {
   // 转生切点：转生过的模式，把上一世的通知全部丢掉（用户 2026-11-22）。
   // 存的是"最近一批新手任务的第一条"的时间戳，见 src/prestige.js。
   const cutoffs = (settings && settings.quests && settings.quests.logCutoff) || {};
+  const deniedMap = (settings && settings.quests && settings.quests.prestigeDenied) || {};
   const modes = {};
   // 先把每个模式的判定都算出来：日志里要能说清"为什么没触发" ——
   // 尤其是"转生痕迹被分到两个模式"这种最容易误判的情况（2026-11-30 用户踩到：
@@ -3893,7 +5298,7 @@ function rebuildQuestLogProgress() {
       prestigeByMode[m] = detectPrestige(evs, questNameOf);
     } catch (e) {
       // 模组日志可能造出我们没见过的形状：认不出来就当没转生，别让整个任务识别挂掉
-      appLog('[questlog] 转生检测失败，按"没转生"处理：' + ((e && e.message) || e));
+      appLog('[任务] 转生检测失败，按未转生处理：' + ((e && e.message) || e));
       prestigeByMode[m] = null;
     }
   }
@@ -3902,10 +5307,24 @@ function rebuildQuestLogProgress() {
     const cut = Number(cutoffs[m]);
     const usable = Number.isFinite(cut) && cut > 0 ? evs.filter((ev) => !(Number(ev.dt) > 0 && Number(ev.dt) < cut)) : evs;
     const p = mergeQuestProgress(usable);
+    // 认不出来的任务 id 单独记一行（见 unknownQuestLogged 的说明）。
+    // 渲染层用 `known` 集合过滤，未收录的会被静默丢掉 —— 不记日志就完全查不出原因。
+    for (const id of new Set([...p.checked, ...p.done, ...p.failed])) {
+      if (unknownQuestLogged.has(id)) continue;
+      let known = false;
+      // 同理：`questsData.get(id)` 返回整份数据、恒为真，这条诊断等于没写。
+      // 用户 2026-12-11 的日志里就是被它坑的 —— 游戏发了一条新任务的完成通知，
+      // 库里没有，事件被渲染层静默丢掉，而日志里连一行「未收录」都没有。
+      try { known = !!questsData.getTask(id); } catch {}
+      if (known) continue;
+      unknownQuestLogged.add(id);
+      appLog(`[任务] 未收录的任务 ${id}（${m}）：游戏发了这条任务的通知，`
+        + '但任务库里没有它，界面不会自动勾选或完成。把这一行发出来就能补进任务库。');
+    }
     // **把检测结果写进日志**（用户 2026-11-30「没识别出来我转生」，但 app.log 里
     // 连一行 prestige 都没有 —— 到底 detectPrestige 返回了什么，完全看不见）
     if (prestige && prestige.prestige) {
-      appLog(`[questlog] ${m}: 检测到转生 source=${prestige.source} at=${prestige.at ? new Date(prestige.at).toISOString() : 'null'} 批次=${prestige.batches}`);
+      appLog(`[任务] ${m}：检测到转生（依据：${prestige.source}，时间 ${prestige.at ? new Date(prestige.at).toISOString() : '未知'}，分 ${prestige.batches} 批${prestige.inferred ? '，日志不全，按旧任务记录推断' : ''}）`);
     } else {
       // 判不出来时必须说清"差在哪"：批次不够？还是新手任务压根没接？
       const batches = (prestige && prestige.batches) || 0;
@@ -3923,8 +5342,8 @@ function rebuildQuestLogProgress() {
       const hint = others.length
         ? `；注意 ${others.join('、')}新手任务接取 —— 转生痕迹可能被分到两个模式了`
         : '';
-      appLog(`[questlog] ${m}: 未检测到转生（事件 ${usable.length} 条；新手任务接取 ${starterAt.length} 次、`
-        + `分成 ${batches} 批，需 ≥2 批${starterAt.length ? '；时间 ' + starterAt.join(' / ') : ''}）${hint}`);
+      appLog(`[任务] ${m}：未检测到转生（事件 ${usable.length} 条，新手任务接取 ${starterAt.length} 次、`
+        + `分成 ${batches} 批，需要至少 2 批，或 1 批且前面还有旧任务记录${starterAt.length ? '；时间 ' + starterAt.join('、') : ''}）${hint}`);
     }
     modes[m] = {
       checked: [...p.checked],
@@ -3934,10 +5353,25 @@ function rebuildQuestLogProgress() {
       // 界面拿这个在「日志识别任务」的弹窗里提示要不要清掉上一世
       prestige,
       cutoff: Number.isFinite(cut) && cut > 0 ? cut : null,
+      prestigeDenied: Number(deniedMap[m]) || 0,
     };
   }
+  // 有切点但一条事件都不剩（切点前的通知被清掉 / 新目录没日志）：也补一条空条目，
+  // 否则渲染层 `if (!m) return` 直接跳过，连"设了切点"都不知道（用户 2026-12-02）。
+  for (const [m, cut] of Object.entries(cutoffs)) {
+    if (modes[m]) continue;
+    const at = Number(cut);
+    if (!Number.isFinite(at) || at <= 0) continue;
+    modes[m] = { checked: [], done: [], failed: [], lastAt: null, count: 0, prestige: null, cutoff: at, prestigeDenied: Number(deniedMap[m]) || 0 };
+  }
   // count 给设置页「目录」那张卡用：重新读取后显示"上次读取 hh:mm:ss · N 条事件"
-  questLogProgress = { at: Date.now(), count: questLogEvents.length, modes };
+  questLogProgress = {
+    at: Date.now(),
+    count: questLogEvents.length,
+    modes,
+    ...(pendingCutoffClear ? { cutoffCleared: true } : {}),
+  };
+  pendingCutoffClear = false;
   try { broadcast({ questLogProgress }); } catch {}
 }
 
@@ -3946,7 +5380,37 @@ const QUEST_LOG_MAX_EVENTS = 20000;
 /** 去重集合的上限：超过就整体清空（代价只是可能重复统计几条，换来内存不炸） */
 const QUEST_LOG_SEEN_MAX = 100000;
 
+/**
+ * 任务 id 别名表（PVE id -> regular id）的懒加载缓存。
+ *
+ * 读不到 / 文件是坏的都退化成空表 —— **别名表坏了不能连带任务识别一起挂**。
+ * @type {Map<string,string>|null}
+ */
+let questAliasIndex = null;
+/** 已经为哪些 id 打过"别名折回去了"的日志（只记一次，别把 app.log 刷满） */
+const questAliasLogged = new Set();
+
+function ensureQuestAlias() {
+  if (questAliasIndex) return questAliasIndex;
+  try {
+    const doc = JSON.parse(fs.readFileSync(path.join(DATA_DIR, QUEST_ALIAS_FILE), 'utf-8'));
+    questAliasIndex = aliasIndexOf(doc);
+    const n = questAliasIndex.size;
+    if (n) {
+      appLog(`[任务] 任务编号别名表已加载：${n} 条（PVE 与 PVP 是两套编号）`);
+    }
+  } catch (e) {
+    // 文件不存在是正常情况（老包没带），不吵；解析失败才值得说一句
+    questAliasIndex = new Map();
+    if (e && e.code !== 'ENOENT') {
+      appLog(`[任务] 任务编号别名表读取失败，按没有别名处理：${(e && e.message) || e}`);
+    }
+  }
+  return questAliasIndex;
+}
+
 function addQuestLogEvents(events) {
+  const alias = ensureQuestAlias();
   let added = 0;
   for (const ev of events || []) {
     // **认不出来的就跳过**（用户 2026-11-23）：整合包/模组的任务 id 不在我们的库里，
@@ -3954,6 +5418,20 @@ function addQuestLogEvents(events) {
     if (!ev || !ev.questId) continue;
     if (ev.eventId && questLogSeen.has(ev.eventId)) continue;
     if (ev.eventId) questLogSeen.add(ev.eventId);
+    // **PVE 的事件折回任务库里那条**（用户 2026-12-09）：同一个任务在 PVE / PVP 里
+    // 是两个不同的 id，任务库只收了 PVP 那套。不折的话渲染层 `known` 集合会把它
+    // 静默丢掉 —— 界面不勾选、不完成，日志里一个字都没有，只能靠猜。
+    if (alias.size) {
+      const mapped = resolveQuestId(alias, ev.questId);
+      if (mapped !== ev.questId) {
+        if (!questAliasLogged.has(ev.questId)) {
+          questAliasLogged.add(ev.questId);
+          const nm = questNameOf(mapped) || mapped;
+          appLog(`[任务] 编号别名：${ev.questId} → ${mapped}（${nm}），这是同一任务在 PVE / PVP 下的两套编号，已折回任务库`);
+        }
+        ev.questId = mapped;
+      }
+    }
     // 通知里的 dt 是**秒**，统一成毫秒：转生切点、按时间过滤都拿它比大小，
     // 单位不统一就会把"几秒"当成"几毫秒"，切点直接失效（2026-11-22 踩过）。
     const dt = Number(ev.dt);
@@ -3967,23 +5445,44 @@ function addQuestLogEvents(events) {
   }
   if (questLogSeen.size > QUEST_LOG_SEEN_MAX) {
     questLogSeen.clear();
-    appLog('[questlog] 去重集合超过上限，已清空（可能重复统计几条，不影响功能）');
+    appLog('[任务] 去重记录超过上限，已清空（可能重复统计几条，不影响功能）');
   }
   if (added) rebuildQuestLogProgress();
   return added;
 }
 
-/** 启动时扫历史；只读日志，不动任务进度。 */
-function scanQuestLogHistory() {
-  if (!settings || !settings.logsPath) return 0;
+/** 启动时扫历史；只读日志，不动任务进度。
+ *
+ * @param {{all?:boolean}} [opts]
+ *   `all: true` = **扫整个日志目录**（设置页「重新读取」用，用户 2026-12-11 要求）。
+ *   默认（启动 / 换目录）只扫最近 12 个会话：再往前翻会把几个月前的"接取"重新灌进任务栏
+ *   （用户报的"战争迷雾根本没这个任务却被勾上"就是 10 月的老通知）。完成/失败也一样，
+ *   太老的记录不代表当前档案；需要更早的历史用截图添任务。
+ *   手动重读是用户明确点的动作，全读；真读回老记录还有转生切点兜底（rebuildQuestLogProgress
+ *   会按 cutoff 丢掉切点之前的事件）。
+ */
+function scanQuestLogHistory(opts = {}) {
+  // 目录为空也要重算一次快照（用户 2026-12-02）：换目录/清空目录后，
+  // 设置页会一直停在**上一个目录**的「N 条生效」，看着像扫描没生效。
+  if (!settings || !settings.logsPath) { rebuildQuestLogProgress(); return 0; }
+  const all = opts.all === true;
   try {
-    // 只扫最近 12 个会话：再往前翻会把几个月前的“接取”重新灌进任务栏
-    // （用户报的“战争迷雾根本没这个任务却被勾上”就是 10 月的老通知）。
-    // 完成/失败也一样，太老的记录不代表当前档案；需要更早的历史用截图添任务。
-    const scan = scanLogRoot(settings.logsPath, { maxSessions: 12, log: appLog });
-    return addQuestLogEvents(scan.events);
+    const scan = scanLogRoot(settings.logsPath, { all, maxSessions: 12, log: appLog });
+    // 新目录扫到 0 条 = 之前那些事件已经不在这个目录里了，必须重算，
+    // 否则界面还显示旧目录的数字（用户 2026-12-02 点名要的）。
+    const added = addQuestLogEvents(scan.events);
+    if (!added) rebuildQuestLogProgress();
+    if (all) {
+      // 手动重读要留一行凭据：用户点了按钮、界面数字没变时，能看出到底是"扫了但没新事件"
+      // 还是"根本没扫到东西"（会话数 0 = 目录选错了）。
+      appLog(`[任务] 重新读取：目录里共 ${scan.totalSessions} 个会话（本次扫描 ${scan.sessions} 个），`
+        + `读到 ${scan.events.length} 条通知，其中新增 ${added} 条`);
+    }
+    return added;
   } catch (e) {
-    appLog(`[questlog] 历史扫描失败：${(e && e.message) || e}`);
+    appLog(`[任务] 历史日志扫描失败：${(e && e.message) || e}`);
+    // 路径不存在/读不动：同样要重算，把旧目录的条数清掉
+    try { rebuildQuestLogProgress(); } catch {}
     return 0;
   }
 }
@@ -3996,7 +5495,7 @@ let autoMiniOpened = false;
 /** 开始匹配：把小地图叫出来。
  *
  * 2026-11-22 同一个用户又报「自动开关不起效」：日志里是
- *   `[autoshow] 开始匹配：小地图本来就开着，保持原样` / `本局结束：小地图不是自动打开的，保持原样`
+ *   `[自动开图] 开始匹配：小地图本来就开着，保持原样` / `本局结束：小地图不是自动打开的，保持原样`
  * —— 他**一直勾着「显示小地图」**，于是自动开关两头都不动作，对他来说功能等于不存在。
  *
  * 所以恢复"接管"语义（2026-11-15 曾这么改过，被「按原本设计办事」那句回滚，这次按最新反馈再改）：
@@ -4008,12 +5507,12 @@ function openMiniForMatch() {
   const wasOpen = !!(settings.miniVisible && miniAlive() && miniWin.isVisible());
   autoMiniOpened = true;   // 本局由自动开关接管，局末要收起
   if (wasOpen) {
-    appLog('[autoshow] 开始匹配：小地图本来就开着，本局由自动开关接管（局末会收起）');
+    appLog('[自动开图] 开始匹配：小地图本来就开着，本局由自动开关接管（局末自动收起）');
     return;
   }
   settings.miniVisible = true;
   applyMiniVisible();
-  appLog('[autoshow] 开始匹配：小地图已打开');
+  appLog('[自动开图] 开始匹配：已打开小地图');
 }
 
 /** 一局结束：把小地图收起来。
@@ -4025,14 +5524,14 @@ function openMiniForMatch() {
 function closeMiniAfterRaid(reason = '本局结束') {
   if (!settings) return;
   if (settings.autoShowMap === false) {
-    appLog(`[autoshow] ${reason}：自动开关没开，不动小地图`);
+    appLog(`[自动开图] ${reason}：自动开图开关没开，小地图保持原样`);
     return;
   }
   const wasOpen = !!(settings.miniVisible && miniAlive() && miniWin.isVisible());
   autoMiniOpened = false;
   settings.miniVisible = false;
   applyMiniVisible();
-  appLog(`[autoshow] ${reason}：小地图已关闭${wasOpen ? '' : '（本来就关着）'}`);
+  appLog(`[自动开图] ${reason}：已关闭小地图${wasOpen ? '' : '（本来就关着）'}`);
 }
 
 /**
@@ -4074,10 +5573,10 @@ async function refreshGoon(force = false) {
   try {
     const reports = await fetchGoonReports();
     goonCache = { at: Date.now(), reports, error: null };
-    appLog(`[goon] 上报已更新：${reports.length} 条（本地+线上）`);
+    appLog(`[提醒] 上报记录已更新：共 ${reports.length} 条（本地和线上合并）`);
   } catch (e) {
     goonCache = { ...goonCache, at: Date.now(), error: (e && e.message) || String(e) };
-    appLog(`[goon] 拉取失败：${goonCache.error}`);
+    appLog(`[提醒] 拉取上报记录失败：${goonCache.error}`);
   }
   return goonCache;
 }
@@ -4093,7 +5592,7 @@ function maybeGoonAlert(mapKey, mapName, evTs) {
   // （用户 2026-11-22 实测：开程序回放了上一局海岸线，把这一局灯塔的提醒额度用掉了）
   const ts = Number(evTs);
   if (Number.isFinite(ts) && ts > 0 && Date.now() - ts > 10 * 60 * 1000) {
-    appLog(`[goon] ${mapName}：这是回放的历史进图行（${Math.round((Date.now() - ts) / 60000)} 分钟前），不提醒`);
+    appLog(`[提醒] ${mapName}：这是历史进图记录（${Math.round((Date.now() - ts) / 60000)} 分钟前），不提醒`);
     return;
   }
   if (state.gameMode !== 'pve') return;             // PVP / PVPS 不做
@@ -4103,26 +5602,26 @@ function maybeGoonAlert(mapKey, mapName, evTs) {
   // 中间换过别的图就算打断，回到这张图时重新允许提醒。
   if (goonLastMapKey && goonLastMapKey !== mapKey) goonLastMapKey = null;
   if (goonLastMapKey === mapKey) {
-    appLog(`[goon] ${mapName}：这张图刚提醒过，连续打同一张不再弹`);
+    appLog(`[提醒] ${mapName}：刚提醒过，连续打同一张图不再弹`);
     return;
   }
   goonBusy = true;
   refreshGoon().then((c) => {
     const a = pickGoonAlert(c.reports, mapKey);
     if (!a.hit) {
-      appLog(`[goon] ${mapName}：最近 ${a.recent.length} 次上报里没有这张图，不提醒`);
+      appLog(`[提醒] ${mapName}：最近 ${a.recent.length} 次上报里没有这张图，不提醒`);
       return;
     }
     goonAlertedRaid = true;
     goonLastMapKey = mapKey;
-    appLog(`[goon] ${mapName}：最近 ${a.recent.length} 次上报里有 ${a.count} 次是这张图（${a.scopes.join('/')}），提醒`);
+    appLog(`[提醒] ${mapName}：最近 ${a.recent.length} 次上报里有 ${a.count} 次是这张图（${a.scopes.join('、')}），弹出提醒`);
     broadcast({ goonAlert: { at: Date.now(), mapKey, mapName, ...a } });
     // 三狗提醒是**一次性事件**，不能赖在持久 state 里。
     // 否则之后每次新开窗口（大地图用的也是 map.html，goonShownAt 从 0 开始）都会收到
     // 这条旧 at，一比对就再弹一次 —— 用户 2026-11-25 报「每次打开大地图都弹三狗提醒」。
     // broadcast 已经把 payload 浅拷贝发给当时所有窗口了，这里摘掉不影响它们收到那一次。
     delete state.goonAlert;
-  }).catch((e) => appLog(`[goon] 提醒失败：${(e && e.message) || e}`))
+  }).catch((e) => appLog(`[提醒] 弹出提醒失败：${(e && e.message) || e}`))
     .finally(() => { goonBusy = false; });
 }
 
@@ -4135,7 +5634,7 @@ function feedAutoShow(ev) {
 
 /**
  * 把主窗口带到前台（资料库「在地图上查看」、钥匙跳转这类场景用）。
- * 和自动开小地图的区别：这里不写 [autoshow] 日志 —— 那是自动开图的专用痕迹，
+ * 和自动开小地图的区别：这里不写 [自动开图] 日志 —— 那是自动开图的专用痕迹，
  * 混进来排查"地图为什么自己弹出来"时会误判。
  */
 function focusMainWindow() {
@@ -4146,14 +5645,14 @@ function focusMainWindow() {
     if (!VERIFY_QUIET) mainWin.focus();
     return true;
   } catch (e) {
-    appLog(`[goto] 打开主窗口失败：${e.message}`);
+    appLog(`[跳转] 打开主窗口失败：${e.message}`);
     return false;
   }
 }
 
 function broadcastRaidAlerts(list) {
   for (const a of list) {
-    appLog(`[alert] 响铃 ${a.kind}${a.remain ? `（还剩 ${a.remain} 秒）` : ''}`);
+    appLog(`[响铃] ${a.kind === 'countdown' ? '进图倒计时' : '匹配成功'}响铃${a.remain ? `（还剩 ${a.remain} 秒）` : ''}`);
     broadcast({ raidAlert: { kind: a.kind, at: a.at, remain: a.remain || 0 } });
     // 提示音是**事件**不是状态：广播完就清掉，别让后续每一条状态推送
     // （定位/换图/日志摘要…）都把同一条提示音再带一遍 —— 那会让窗口重载后
@@ -4204,13 +5703,13 @@ function applyLogEvent(ev) {
     // 等 5 秒（倒计时约 10 秒，此时画面正常、人还没动）再补一张，记下落地位置。
     setTimeout(() => { try { if (autoShotRunner) autoShotRunner.forceShoot('进图'); } catch {} }, 5000);
     if (settings && settings.autoShot.enabled) {
-      appLog('[autoshot] 进图倒计时开始，等真正进场再自动按键');
+      appLog('[自动截图] 进入倒计时，等真正进场后再自动按键');
     }
   }
   // 倒计时结束 / 已进图：从这里起才允许自动截图（倒计时那几十秒截的是加载画面）。
   if ((ev.type === 'game-starting' || ev.type === 'game-started') && countdownSeen && !enteredMap) {
     enteredMap = true;
-    appLog('[autoshot] 已进场，开始自动截图');
+    appLog('[自动截图] 已进场，开始自动截图');
     try { syncAutoShotContext(); } catch {}
   }
   feedRaidAlerts(ev);
@@ -4226,7 +5725,7 @@ function applyLogEvent(ev) {
     enteredMap = false;
     syncAutoShotContext();
     goonAlertedRaid = false;   // 下一局可以再提醒一次
-    appLog('[raid] 本局结束（日志里出现 CompleteSelectedProfile）');
+    appLog('[对局] 本局结束');
   }
   let raidCode = null;
   let newRaid = false;
@@ -4244,7 +5743,7 @@ function applyLogEvent(ev) {
       && (state.positionAt == null || !Number.isFinite(ev.ts) || state.positionAt < ev.ts)) {
     const had = (state.trail && state.trail.length) || state.position;
     if (had) {
-      appLog(`[raid] ${ev.type === 'matching-start' ? '开始匹配' : '匹配成功'}：清空上一局的轨迹 ${(state.trail || []).length} 点 + 玩家位置`);
+      appLog(`[对局] ${ev.type === 'matching-start' ? '开始匹配' : '匹配成功'}：清空上一局的 ${(state.trail || []).length} 个轨迹点和玩家位置`);
       broadcast({ trail: [], position: null, quaternion: null, headingDeg: null, positionAt: null, lastFile: null });
     }
     // 清空截图目录（用户 2026-11-27 选方案 A：每次匹配清空）。
@@ -4262,7 +5761,7 @@ function applyLogEvent(ev) {
   // 那种情况下不能把当前这一局的定位抹掉。
   if (newRaid && (state.positionAt == null || !Number.isFinite(ev.ts) || state.positionAt < ev.ts)) {
     const had = (state.trail && state.trail.length) || state.position;
-    if (had) appLog(`new raid (${ev.bundle || ev.raidCode || ev.type}): 清空轨迹 ${state.trail.length} 点 + 玩家位置`);
+    if (had) appLog(`[对局] 新的一局（${ev.bundle || ev.raidCode || ev.type}）：清空 ${state.trail.length} 个轨迹点和玩家位置`);
     broadcast({
       trail: [], position: null, quaternion: null, headingDeg: null,
       positionAt: null, lastFile: null, floor: 'auto',
@@ -4271,7 +5770,7 @@ function applyLogEvent(ev) {
     // 本机先清掉"进新局之前收到的"那些点，再告诉服务端清掉我那份并广播给其他人。
     if (room) {
       const dropped = room.newRaid(Number.isFinite(ev.ts) ? ev.ts : Infinity);
-      if (dropped) appLog(`new raid: 清掉 ${dropped} 个队友的残留位置`);
+      if (dropped) appLog(`[对局] 新的一局：清掉 ${dropped} 个队友的残留位置`);
     }
   }
 
@@ -4280,9 +5779,9 @@ function applyLogEvent(ev) {
     // 这里要是自己去查 RAIDCODE_TO_MAPKEY，人在疫区里会给你开普通工厂。
     const detail = mapsData.getByRaidCode(raidCode);
     if (!detail) {
-      appLog(`UNMAPPED raidCode: ${raidCode} by ${ev.type} (日志里有这张图，但表里没有)`);
+      appLog(`[地图] 认不出的对局编号 ${raidCode}（来自 ${ev.type}）：日志里有这张图，但地图表里没有`);
     } else if (detail.id !== state.mapId) {
-      appLog(`map switch -> ${detail.key} (${detail.name}) by ${ev.type} raidCode=${raidCode}`);
+      appLog(`[主地图] 切换到 ${detail.name}（${detail.key}，由 ${ev.type} 触发，对局编号 ${raidCode}）`);
       broadcast({ mapId: detail.id, mapKey: detail.key, floor: 'auto', lastMapSource: 'logs' });
     }
     // 三狗提醒：进图时地图是确定的，用它再判一次（匹配阶段可能还没识别出这张图）
@@ -4317,10 +5816,32 @@ function applyLogEvent(ev) {
 
 function applyPosition(pos) {
   const detail = state.mapId ? mapsData.getById(state.mapId) : null;
+  // 玩家坐标按图校正（用户 2026-12-10 给同位点：游戏坐标 -> 软件底图坐标）。
+  // 只动玩家点/轨迹的 x/z，y 保持游戏原值（楼层自动切层照旧按 y 落区间判）。
+  // 地图、图标、任务点不碰 —— 那套走 eftarkov 标定，和玩家定位是两码事。
+  let playerPos = pos;
+  if (detail) {
+    try {
+      const fixed = require('./src/player-coords').correct(detail.key, pos);
+      if (fixed.corrected) {
+        playerPos = { ...pos, x: fixed.x, z: fixed.z };
+        appLog(`[定位] 坐标校正 ${detail.key}：${Number(pos.x).toFixed(1)}, ${Number(pos.z).toFixed(1)}`
+          + ` → ${Number(fixed.x).toFixed(1)}, ${Number(fixed.z).toFixed(1)}`);
+      }
+    } catch (e) { appLog(`[定位] 坐标校正失败：${(e && e.message) || e}`); }
+  }
   const headingDeg = pos.quaternion ? require('./src/projection').quaternionToEuler(pos.quaternion)[0] : null;
-  const trail = [...state.trail, { x: pos.x, z: pos.z, at: pos.at, file: pos.file }].slice(-200);
+  // 每次定位都记一行坐标（用户 2026-12-09：「手动截图的坐标也要放在日志里」）。
+  // 原来日志里只有"自动截图按了第 N 次"，一个坐标都没有 —— 出问题时只能盯地图上的点，
+  // 而地图又不写日志。手动按游戏截图键 / F7 补拍 / 定时自动截图走的都是这里，一并覆盖。
+  try {
+    const f = (v) => (Number.isFinite(Number(v)) ? Number(v).toFixed(1) : '?');
+    appLog(`[定位] 截图定位：x ${f(playerPos.x)}，z ${f(playerPos.z)}，y ${f(playerPos.y)}（截图 ${pos.file || '未知文件'}）`
+      + (detail ? `（${detail.name || detail.key}）` : '（还没认出地图）'));
+  } catch {}
+  const trail = [...state.trail, { x: playerPos.x, z: playerPos.z, at: pos.at, file: pos.file }].slice(-200);
   broadcast({
-    position: { x: pos.x, y: pos.y, z: pos.z },
+    position: { x: playerPos.x, y: playerPos.y, z: playerPos.z },
     quaternion: pos.quaternion,
     headingDeg,
     trail,
@@ -4371,25 +5892,42 @@ function consoleLog(prefix, msg) {
   } catch {}
 }
 
-// 小地图诊断日志（userData/mini.log）：日志队列在最早启动时初始化，避免早期 catch 写日志触发 TDZ。
+// 小地图诊断日志：以前单独写 userData/mini.log（还会按天滚到 logs\）。
+// 用户 2026-12-10：「不要把日志分出来，就全部放在一个文件里面」——
+// 现在直接混进 app.log，带 `[mini]` 前缀，只保留一个日志文件。
+// 这两个函数留着是为了兼容旧调用点（退出前要 flush 之类），行为是空的。
 
 function flushMiniLog() {
   miniLogTimer = null;
-  if (!miniLogQueue.length) return;
-  const chunk = miniLogQueue.join('');
-  miniLogQueue = [];
-  try {
-    const file = path.join(app.getPath('userData'), 'mini.log');
-    fs.appendFile(file, chunk, () => {
-      try { if (fs.statSync(file).size > 256 * 1024) fs.writeFileSync(file, ''); } catch {}
-    });
-  } catch {}
 }
 
+function gpuFeatCn(v) {
+  const s = String(v || '');
+  if (s.startsWith('disabled_software')) return '软件（硬件已禁用）';
+  if (s.startsWith('unavailable_software')) return '不可用（软件）';
+  if (s === 'enabled_on') return '开启';
+  if (s === 'enabled_off' || s === 'disabled_off') return '关闭';
+  if (s === 'unavailable_off') return '不可用';
+  return s || '未知';
+}
+
+function logStamp() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
+const MINI_WHY_CN = {
+  startup: '启动', 'config-on': '设置里打开', 'toggle-on': '快捷键打开', 'toggle-restore': '快捷键恢复',
+  watchdog: '健康检查', ensure: '确保存在', 'visual-test': '自检',
+  closed: '窗口关闭', hide: '窗口隐藏', hidden: '窗口不可见', blur: '失焦', unresponsive: '无响应',
+};
+function miniWhyCn(why) { return MINI_WHY_CN[why] || why || '未知'; }
+
 function miniLog(msg) {
-  consoleLog('[mini]', msg);
-  miniLogQueue.push(`${new Date().toISOString()} ${msg}\n`);
-  if (!miniLogTimer) miniLogTimer = setTimeout(flushMiniLog, LOG_FLUSH_MS);
+  consoleLog('[小地图]', msg);
+  appLogQueue.push(`${logStamp()} [小地图] ${msg}\n`);
+  if (!appLogTimer) appLogTimer = setTimeout(flushAppLog, LOG_FLUSH_MS);
 }
 
 // 地图识别诊断日志（userData/app.log）：记录会话切换、地图切换、认不出来的图。
@@ -4405,22 +5943,25 @@ function flushAppLog() {
   if (!appLogQueue.length || appLogFlushing) return;
   const chunk = appLogQueue.join('');
   appLogQueue = [];
+  appLogLineCount += chunk.split('\n').length - 1;
   appLogFlushing = true;
   try {
     const file = path.join(app.getPath('userData'), 'app.log');
-    // 滚动也放到异步回调里做，别在热路径上 statSync
+    // 用户 2026-12-10：「不要把日志分出来，就全部放在一个文件里面」——
+    // 不再按天/按大小滚到 logs\，永远只追加 Aquamap_data\app.log 这一个文件。
     fs.appendFile(file, chunk, () => {
       appLogFlushing = false;
-      try {
-        if (fs.statSync(file).size > LOG_MAX_BYTES) fs.writeFileSync(file, '');
-      } catch {}
+      if (appLogLineCount > APP_LOG_TRIGGER_LINES) {
+        const n = trimAppLog(file);
+        if (n != null) appLogLineCount = n;
+      }
       if (appLogQueue.length && !appLogTimer) appLogTimer = setTimeout(flushAppLog, LOG_FLUSH_MS);
     });
   } catch { appLogFlushing = false; }
 }
 
 function appLog(msg) {
-  const line = `${new Date().toISOString()} ${msg}\n`;
+  const line = `${logStamp()} ${msg}\n`;
   consoleLog('[app]', msg);
   appLogQueue.push(line);
   if (!appLogTimer) appLogTimer = setTimeout(flushAppLog, LOG_FLUSH_MS);
@@ -4428,6 +5969,30 @@ function appLog(msg) {
 
 function miniAlive() {
   return !!miniWin && !miniWin.isDestroyed();
+}
+
+/**
+ * 大地图收起/销毁后，主动让小地图重画一帧。
+ *
+ * 大地图是整屏置顶窗口，打开期间小地图被完全遮住 —— Chromium 判定它"不可见"，
+ * 合成器不再出帧。渲染进程里的 state 其实一直是新的（每次截图都 broadcast 了），
+ * 但屏幕上停在遮挡前那一帧，于是看着像"小地图不刷新了"；重建/重新显示窗口
+ * 会顺手 invalidate() 一次，所以"重新打开小地图才好"（用户 2026-12-11 报的就是这个）。
+ *
+ * 根治是建窗时 `backgroundThrottling: false`（见 createMiniWindow），这里再补一枪：
+ * 有些机器上合成器已经彻底停了，光靠"不节流"叫不醒，得显式要一帧。
+ */
+function repaintMiniAfterBigmap(reason) {
+  if (!miniAlive()) return;
+  try {
+    miniWin.webContents.invalidate();
+    // 用户 2026-12-13：「大地图导致小地图雷达不更新的 bug 又犯了」。
+    // `invalidate()` 只重画像素，碰不到渲染层那个卡死的 rAF 哨兵 —— 必须让渲染层
+    // 自己再排一帧（view.invalidate()），才能把"被遮挡时暂停的 requestAnimationFrame"续上。
+    // 光靠 visibilitychange 不够：窗口被盖住时 document.hidden 仍是 false，事件根本不来。
+    miniWin.webContents.send('mini:force-repaint', reason);
+    miniLog('大地图收起后请求重绘一帧');
+  } catch {}
 }
 
 function miniStatus() {
@@ -4548,12 +6113,8 @@ function startMiniUnlockWatch() {
         miniWin.setIgnoreMouseEvents(!onBar, { forward: true });
         miniIgnoreMouse = !onBar;
         try { miniWin.webContents.send('mini:lock-hot', { near, onBar }); } catch {}
-        miniLog(`lock bar near=${near} onBar=${onBar} -> mouse ${onBar ? 'interactive' : 'click-through'}`);
-        // 只在状态翻转时记一次（不刷屏）：排查「光标明明在解锁按钮上却判定不中」
-        // —— 需要看光标、窗口、判定矩形三者的真实数值，否则只能猜（用户 2026-11-26）
-        appLog(`[mini-lock] near=${near} onBar=${onBar} cursor=${c.x},${c.y} win=${b.x},${b.y},${b.width}x${b.height} rect=${r.x},${r.y},${r.w}x${r.h} src=${miniUnlockRect ? 'renderer' : 'fallback'}`);
       }
-    } catch (e) { miniLog('unlock watch failed: ' + e.message); }
+    } catch (e) { miniLog('解锁小条检测出错：' + e.message); }
   }, 60);
 }
 
@@ -4565,8 +6126,7 @@ function applyMiniClickThrough() {
     miniWin.setIgnoreMouseEvents(locked, { forward: true });
     miniIgnoreMouse = locked;
     if (locked) startMiniUnlockWatch(); else stopMiniUnlockWatch();
-    miniLog(`click-through ${locked ? 'on' : 'off'}`);
-  } catch (e) { miniLog('click-through failed: ' + e.message); }
+  } catch (e) { miniLog('切换点击穿透失败：' + e.message); }
 }
 
 // ---------------------------------------------------------------------------
@@ -4592,6 +6152,9 @@ function applyMiniClickThrough() {
 // 改用 uiohook 只观察不拦截，并且只在「游戏锁住鼠标」时响应；解锁状态一律放行，
 // 键原样送到当前窗口。
 const letterHotkeys = new Map();   // 'M' -> { name, label, action, lastAt }
+// 当前按住还没松开的字母/数字键（用户 2026-12-10）：按住不放时系统重复的 keydown 只算一次，
+// 否则"开着就关"的大地图会被自身的按键重复关掉。
+const letterKeysHeld = new Set();
 let uioKeyToChar = null;
 
 /** uiohook 键码 -> 'A'..'Z' / '0'..'9'（认不出返回 null） */
@@ -4612,17 +6175,98 @@ function clearLetterHotkey(name) {
 }
 
 function registerLetterHotkey(name, key, action) {
-  const ch = String(key).toUpperCase();
+  const parts = letterAccelParts(key);
+  if (!parts) return false;
   const slot = HOTKEY_SLOTS[name] || {};
-  // 锁定判定模式（用户 2026-11-26）：
-  //  - 识物：  'unlocked' —— 鼠标**没锁**才触发（锁着时不响应）
-  //  - 其他：  null       —— 不判断
-  // 大地图曾经有 'locked'（仅操作人物时），2026-12-01 按用户要求去掉：判定不可靠。
-  let lockMode = null;
+  // 门控模式（用户 2026-12-07 最终版）：
+  //  - 识物 'unlocked'      —— 鼠标**没锁**才触发（锁着时不响应）
+  //  - 大地图 'game-locked' —— 游戏在前台**且鼠标锁着**（正在操作角色）才触发；
+  //                            局外菜单/背包里鼠标是解锁的，那时按 M 不关我们的事
+  //  - 其他 'game' 兜底：宁可少响应，也不要在桌面/浏览器里乱触发
+  let lockMode = 'game';
   if (name === 'ocrHotkey') lockMode = 'unlocked';
-  // 包一层：字母热键已经确认过鼠标锁定，告诉 toggleBigMap 别再查前台（会误判）
-  letterHotkeys.set(ch, { name, label: slot.label || name, lockMode, action: () => action({ mouseLockedTrusted: true }), lastAt: 0 });
-  appLog(`${slot.label || name}快捷键 ${key} 改用按键监听（uiohook，不吞键${lockMode === 'locked' ? '，需鼠标锁定' : lockMode === 'unlocked' ? '，需鼠标未锁定' : ''}）`);
+  else if (name === 'bigMapHotkey') lockMode = 'game-locked';
+  // 包一层：字母热键已经确认过游戏在前台+鼠标锁着，告诉 toggleBigMap 别再查一遍（会误判）
+  letterHotkeys.set(parts.mapKey, {
+    name,
+    label: slot.label || name,
+    accel: parts.mapKey,
+    needShift: parts.needShift,
+    lockMode,
+    action: () => action({ mouseLockedTrusted: true }),
+    lastAt: 0,
+  });
+  const gateText = lockMode === 'unlocked' ? '，需鼠标未锁定'
+    : lockMode === 'game-locked' ? '，需游戏在前台且鼠标锁定' : '，需游戏在前台';
+  appLog(`[热键] ${slot.label || name}快捷键 ${parts.mapKey} 改为按键监听（不拦截按键${gateText}）`);
+  return true;
+}
+
+// ── 鼠标按键热键（用户 2026-12-07）────────────────────────────────────────
+// 识物 / 自动截图开关可以绑到鼠标中键或侧键。globalShortcut 不支持鼠标键，
+// 而且它要吞键；这里走 uiohook 的 mousedown，只观察不拦截，门控和键盘热键同一套。
+// 左键/右键不支持（那是游戏操作，绑上去等于"点一下就触发"）。
+const mouseHotkeys = new Map();   // 'Mouse4' -> { name, label, gate, action, lastAt }
+
+function clearMouseHotkey(name) {
+  for (const [btn, e] of mouseHotkeys) if (e.name === name) mouseHotkeys.delete(btn);
+}
+
+function registerMouseHotkey(name, accel, action) {
+  const slot = HOTKEY_SLOTS[name] || {};
+  // 门控跟着**动作**走，不跟按键走（用户 2026-12-07）：换绑到别的鼠标键，规则照样生效。
+  let gate = 'game';
+  if (name === 'ocrHotkey') gate = 'unlocked';
+  else if (SYSTEM_HOTKEY_GATE[name] === 'focused') gate = 'focused';
+  mouseHotkeys.set(accel, { name, label: slot.label || name, gate, action, lastAt: 0 });
+  appLog(`[热键] ${slot.label || name}快捷键 ${accel} 改为鼠标监听（不拦截按键）`);
+}
+
+/** mousedown 里调用：命中鼠标热键就按门控判断要不要触发 */
+function handleMouseHotkey(e) {
+  if (!mouseHotkeys.size) return;
+  const accel = mouseAccelFromButton(e && e.button);
+  if (!accel) return;
+  const entry = mouseHotkeys.get(accel);
+  if (!entry) return;
+  const now = Date.now();
+  if (now - entry.lastAt < 400) return;   // 连点只认第一次
+  entry.lastAt = now;
+
+  let settled = false;
+  let timer = null;
+  const settle = (go, why) => {
+    if (settled) return;
+    settled = true;
+    if (timer) clearTimeout(timer);
+    appLog(`[热键] 鼠标 ${accel} ${go ? '触发' : '放行'}（${why}）`);
+    if (go) { try { entry.action(); } catch {} }
+  };
+  // 判断超时/出错一律触发：宁可多响应一次，也不能让热键彻底失灵
+  timer = setTimeout(() => settle(true, '判断超时，直接触发'), 600);
+
+  if (entry.gate === 'focused') {
+    Promise.resolve(gameForegroundForHotkey()).then((fg) => {
+      let ours = false;
+      try { ours = !!BrowserWindow.getFocusedWindow(); } catch {}
+      if (fg === true) return settle(true, '游戏在前台');
+      if (fg === false) return settle(ours, ours ? '本软件在前台' : '切到别的程序了，放行');
+      return settle(ours, ours ? '本软件在前台' : '前台未知，直接触发');
+    }).catch(() => settle(true, '判断出错，直接触发'));
+    return;
+  }
+  if (entry.gate === 'game') {
+    Promise.resolve(gameForegroundForHotkey()).then((fg) => {
+      if (fg !== true && fg !== false) return settle(true, '前台状态未知，直接触发');
+      return settle(fg === true, fg === true ? '游戏在前台' : '游戏不在前台，放行');
+    }).catch(() => settle(true, '判断出错，直接触发'));
+    return;
+  }
+  Promise.resolve(mouseLockedForHotkey()).then((locked) => {
+    if (locked !== true && locked !== false) return settle(true, '锁定状态未知，直接触发');
+    if (entry.gate === 'locked') return settle(locked === true, locked === true ? '鼠标锁定' : '鼠标未锁定，放行');
+    return settle(locked === false, locked === false ? '鼠标未锁定，触发' : '鼠标锁定，不触发');
+  }).catch(() => settle(true, '判断出错，直接触发'));
 }
 
 /**
@@ -4632,7 +6276,7 @@ function registerLetterHotkey(name, key, action) {
  */
 async function mouseLockedForHotkey() {
   try {
-    if (!fgHelper) fgHelper = createKeyPressHelper({ log: (m) => appLog('[fg] ' + m) });
+    if (!fgHelper) fgHelper = createKeyPressHelper({ log: (m) => appLog('[前台] ' + m) });
     const v = await fgHelper.mouseLocked();
     if (v === true || v === false) return v;
     try { fgHelper.stop(); } catch {}
@@ -4648,7 +6292,7 @@ async function mouseLockedForHotkey() {
 /** 字母热键专用：游戏是否在前台（同上，超时重建） */
 async function gameForegroundForHotkey() {
   try {
-    if (!fgHelper) fgHelper = createKeyPressHelper({ log: (m) => appLog('[fg] ' + m) });
+    if (!fgHelper) fgHelper = createKeyPressHelper({ log: (m) => appLog('[前台] ' + m) });
     const v = await fgHelper.gameForeground();
     if (v === true || v === false) return v;
     try { fgHelper.stop(); } catch {}
@@ -4664,14 +6308,27 @@ async function gameForegroundForHotkey() {
 /** keydown 里调用：命中字母热键就判断"游戏是否锁着鼠标"再触发 */
 function handleLetterHotkey(e) {
   if (!letterHotkeys.size) return;
-  // 带修饰键的（Shift+M / Ctrl+M）不算，避免误触，也避免把大写输入吃掉
-  if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+  // Ctrl/Alt/Meta 排除：那些是真·系统快捷键，不该被当成热键误触。
+  // Shift 只看这一次按键事件本身（不记录、不观测 Shift 的按下/抬起状态）：
+  //   - F1~F12：按不按 Shift 都算同一个键（Shift+F4 当 F4）
+  //   - 字母/数字：配置里没带 Shift 就不匹配 Shift+键；配置带了 Shift 就必须按着 Shift
+  // 用户 2026-12-23 定稿。
+  if (e.ctrlKey || e.altKey || e.metaKey) return;
   const ch = letterKeyChar(e.keycode);
   if (!ch) return;
-  const entry = letterHotkeys.get(ch);
+  const isFn = isFunctionHotkeyKey(ch);
+  const wantKey = isFn ? ch : (e.shiftKey ? `Shift+${ch}` : ch);
+  const entry = letterHotkeys.get(wantKey) || (isFn ? letterHotkeys.get(`Shift+${ch}`) : null);
   if (!entry) return;
+  const heldKey = entry.accel || wantKey;
+  // **按住不放只算一次**（用户 2026-12-10：「按一下 M，大地图开了又立刻关」）。
+  // 键盘按住时系统会每 30~50ms 重发一次 keydown，而 toggleBigMap 是"开着就关"：
+  // 原来只靠 400ms 去抖，手按得稍久一点（或键盘重复延迟慢）第二次就被当成"再按一次"。
+  // 用"按下集合"精确判：keydown 见过、还没收到 keyup 的一律忽略。
+  if (letterKeysHeld.has(heldKey)) return;
+  letterKeysHeld.add(heldKey);
   const now = Date.now();
-  if (now - entry.lastAt < 400) return;   // 按住时的系统重复，只认第一次
+  if (now - entry.lastAt < 400) return;   // 保险：极快的两次独立点按也只认第一次
   entry.lastAt = now;
 
   // 判断失败/超时**也要触发**（用户 2026-11-25 报「鼠标解锁一次后就再也按不出来」）：
@@ -4683,21 +6340,65 @@ function handleLetterHotkey(e) {
     if (settled) return;
     settled = true;
     if (timer) clearTimeout(timer);
-    appLog(`[letter-hotkey] ${ch} ${go ? '触发' : '放行'}（${why}）`);
-    if (go) { try { entry.action(); } catch {} }
+    appLog(`[热键] 按键 ${heldKey} ${go ? '触发' : '放行'}（${why}）`);
+    if (go) {
+      try {
+        if (SYSTEM_HOTKEY_NAMES.includes(entry.name)) fireSystemHotkeyOnce(entry.name, entry.action);
+        else entry.action();
+      } catch {}
+    }
   };
-  // 不需要锁定判断的热键（小地图 / 自动截图 / 大小调节）：直接触发，一次查询都不做
-  if (!entry.lockMode) { settle(true, '无需锁定判断'); return; }
+  // 不需要判断的热键：直接触发，一次查询都不做
+  if (!entry.lockMode) { settle(true, '无需判断'); return; }
   timer = setTimeout(() => settle(true, '判断超时，直接触发'), 600);
+
+  // 'game-locked'：游戏在前台 **且** 鼠标锁着（正在操作角色）才响应（用户 2026-12-07：
+  // 「只有焦点为游戏，并且鼠标锁定时才能打开快捷键，否则 m 就是普通的 M」）。
+  // 大地图开着的时候是例外：那时游戏必然不在前台、鼠标也解锁了，但按 M 得能关掉。
+  if (entry.lockMode === 'game-locked') {
+    if (entry.name === 'bigMapHotkey' && bigmapShown()) {
+      // 地图**在屏幕上**：按 M 是"关掉"，不用管焦点（大地图有焦点时游戏必然不在前台）
+      return settle(true, '大地图正在显示，允许关闭');
+    }
+    Promise.resolve(gameForegroundForHotkey()).then((fg) => {
+      if (settled) return;
+      if (fg !== true && fg !== false) return settle(true, '前台状态未知，直接触发');
+      if (fg === false) return settle(false, '游戏不在前台，放行');
+      return Promise.resolve(mouseLockedForHotkey()).then((locked) => {
+        if (settled) return;
+        if (locked !== true && locked !== false) return settle(true, '锁定状态未知，直接触发');
+        if (locked === true) return settle(true, '游戏在前台且鼠标锁定');
+        // 游戏在前台但鼠标解锁 = 局外菜单/背包/打字框：M 就是普通 M
+        return settle(false, '鼠标未锁定（局外/菜单），放行打字');
+      });
+    }).catch(() => settle(true, '判断出错，直接触发'));
+    return;
+  }
+
+  // 'game'：只在**游戏是前台窗口**时响应（用户 2026-12-07 对大地图/健身宏的要求）
+  if (entry.lockMode === 'game') {
+    Promise.resolve(gameForegroundForHotkey()).then((fg) => {
+      if (settled) return;
+      if (fg !== true && fg !== false) return settle(true, '前台状态未知，直接触发');
+      if (fg === true) return settle(true, '游戏在前台');
+      // 大地图例外：**在屏幕上**时游戏必然不在前台，按 M 得能把它关掉，
+      // 否则打开地图就只能去点关闭按钮（或按 Esc）。
+      // 注意用 bigmapShown 而不是 bigmapAlive：常驻模式藏起来时窗口还活着，
+      // 那不代表"地图开着"，焦点不在游戏时按 M 不该把它亮出来（用户 2026-12-10）。
+      if (entry.name === 'bigMapHotkey' && bigmapShown()) return settle(true, '大地图正在显示，允许关闭');
+      return settle(false, '游戏不在前台，放行');
+    }).catch(() => settle(true, '判断出错，直接触发'));
+    return;
+  }
+
   Promise.resolve(mouseLockedForHotkey()).then((locked) => {
     if (settled) return;
     // 查不到（null）：一律触发 —— 宁可多响应一次，也不能让热键彻底失灵
     if (locked !== true && locked !== false) return settle(true, '锁定状态未知，直接触发');
     if (entry.lockMode === 'locked') {
-      // 大地图：必须锁着
-      return locked === true
-        ? settle(true, '鼠标锁定')
-        : settle(false, '鼠标未锁定，放行打字');
+      if (locked === true) return settle(true, '鼠标锁定');
+      if (entry.name === 'bigMapHotkey' && bigmapShown()) return settle(true, '大地图正在显示，允许关闭');
+      return settle(false, '鼠标未锁定，放行打字');
     }
     if (entry.lockMode === 'unlocked') {
       // 识物：必须**没锁**（用户 2026-11-26：锁着时不响应）
@@ -4765,6 +6466,14 @@ function bindInputHook() {
   // 例外：按下发生在浮窗窗口内部时不隐藏 —— 浮窗最右侧的「搜」按钮需要可点击，
   // 否则 mousedown 先触发、浮窗先消失，按钮永远点不到。
   uIOhook.on('mousedown', (e) => {
+    // 鼠标热键（中键/侧键，用户 2026-12-07）：识物 / 自动截图开关可能绑在这儿。
+    // 放在最前面：它只认 3/4/5 号键，不影响下面右键平移、Alt 左键拖窗。
+    handleMouseHotkey(e);
+    // 截图键绑在鼠标侧键（Mouse4/Mouse5）时也要计入「按了 5 次没收到截图」的次数
+    try {
+      const sk = String((settings && settings.autoShot && settings.autoShot.key) || '');
+      if ((sk === 'Mouse4' || sk === 'Mouse5') && mouseAccelFromButton(e && e.button) === sk) noteShotKeyPress();
+    } catch {}
     // **右键**按住圆盘 = 平移地图内容（用户 2026-11-15：不用 Ctrl，改右键；锁定/穿透都生效）
     // uiohook 的 button：1=左 2=右 3=中
     if (e && e.button === 2 && cursorOnDisc()) { startMiniPan(); return; }
@@ -4777,8 +6486,26 @@ function bindInputHook() {
       if (ocrPriceWin && !ocrPriceWin.isDestroyed() && ocrPriceWin.isVisible()) {
         const c = screen.getCursorScreenPoint();
         const b = ocrPriceWin.getBounds();
-        const inWin = c.x >= b.x && c.x <= b.x + b.width && c.y >= b.y && c.y <= b.y + b.height;
-        if (inWin) return; // 点在浮窗内：交给按钮处理，不隐藏
+        // 命中判定用「卡片矩形」而不是整窗 bounds（用户 2026-12-17：透明区穿透后，
+        // 点在浮窗矩形内的透明处应当算"点外面"关掉浮窗，不该被当成浮窗内部吞掉）。
+        // ocrHitRect 是 CSS px 相对窗口左上，换算到屏幕 DIP；还没回报时退回整窗。
+        let inWin;
+        if (ocrHitRect) {
+          const z = ocrPopupZoom();
+          const rx = b.x + ocrHitRect.x * z, ry = b.y + ocrHitRect.y * z;
+          inWin = c.x >= rx && c.x <= rx + ocrHitRect.w * z
+            && c.y >= ry && c.y <= ry + ocrHitRect.h * z;
+        } else {
+          inWin = c.x >= b.x && c.x <= b.x + b.width && c.y >= b.y && c.y <= b.y + b.height;
+        }
+        if (inWin) {
+          // 点在浮窗内：左键交给按钮处理，不隐藏；右键 = 关闭浮窗
+          //（用户 2026-12-17：浮窗上方写着「右键关闭」）
+          if (!e || e.button !== 2) return;
+        } else {
+          // 点浮窗外面（包括收集列表两行之间的空隙）一律隐藏（用户 2026-12-17 更正：
+          // 之前给「从收集页点开的浮窗」加的「主窗口范围内不隐藏」是误读，点空了就该关掉）
+        }
       }
     } catch {}
     hideOcrPriceWin();
@@ -4798,8 +6525,23 @@ function bindInputHook() {
   let ctrlDown = false;
   const isCtrlKey = (code) => code === UiohookKey.Ctrl || code === UiohookKey.CtrlRight || code === 29 || code === 3613;
   uIOhook.on('keydown', (e) => {
+    // 「按了 5 次截图键但一张截图都没收到」计数（用户 2026-12-17）：
+    // 主窗口有焦点时按的不算（那是在软件里操作，不是游戏里截图）
+    if (!(mainWin && !mainWin.isDestroyed() && mainWin.isFocused())) {
+      if (isShotKeyDown(e) && shotKeyHeldKeycode !== e.keycode) {
+        shotKeyHeldKeycode = e.keycode;
+        noteShotKeyPress();
+      }
+    }
     // 字母热键（M 等）先判：它们不走 globalShortcut，靠这里触发
     handleLetterHotkey(e);
+    // 大地图打开期间 Esc/Tab 关闭（地图不拿键盘焦点，globalShortcut 不可用时兜底）
+    try {
+      if (bigmapShown() && (e.keycode === UiohookKey.Escape || e.keycode === UiohookKey.Tab)) {
+        dismissBigMap(e.keycode === UiohookKey.Escape ? 'Esc' : 'Tab');
+        return;
+      }
+    } catch {}
     // 健身宏：按住热键 500ms 触发；F9 在 KEEP_KEY 里，必须先判再 return
     onFitnessKeyDown(e.keycode);
     if (isCtrlKey(e.keycode)) ctrlDown = true;
@@ -4807,6 +6549,15 @@ function bindInputHook() {
     hideOcrPriceWin();
   });
   uIOhook.on('keyup', (e) => {
+    if (shotKeyHeldKeycode != null && e.keycode === shotKeyHeldKeycode) shotKeyHeldKeycode = null;
+    // 松开后才允许下一次触发（配合 handleLetterHotkey 的按住去重）
+    try {
+      const up = letterKeyChar(e.keycode);
+      if (up) {
+        letterKeysHeld.delete(up);
+        letterKeysHeld.delete(`Shift+${up}`);
+      }
+    } catch {}
     onFitnessKeyUp(e.keycode);
     if (isCtrlKey(e.keycode)) ctrlDown = false;
   });
@@ -4842,13 +6593,73 @@ function startInputHook() {
   try {
     uiohook.uIOhook.start();
     inputHookOn = true;
-    miniLog('input hook on [常驻]');
-  } catch (e) { miniLog('input hook start failed: ' + e.message); }
+    miniLog('全局输入钩子已启用（常驻）');
+  } catch (e) { miniLog('启用全局输入钩子失败：' + e.message); }
 }
 
 /** 当前是否挂着全局钩子（自检/测试用） */
 function inputHookState() {
   return { on: inputHookOn, reasons: [...inputHookReasons] };
+}
+
+/** 卸掉全局钩子（游戏退出/程序退出时；全文唯一调用 uIOhook.stop() 的地方） */
+function stopInputHook(why) {
+  if (!uiohook || !inputHookOn) return;
+  try {
+    uiohook.uIOhook.stop();
+    inputHookOn = false;
+    miniLog('全局输入钩子已停用' + (why ? '（' + why + '）' : ''));
+  } catch (e) { miniLog('停用全局输入钩子失败：' + e.message); }
+}
+
+/**
+ * 全局输入钩子只在塔科夫运行期间装（用户 2026-12-20：软件先开、塔科夫后开时，
+ * 一进对局就闪退；反过来先开塔科夫再开软件就正常）。
+ * 推测是启动就挂上的低级键鼠钩子被塔科夫/BattlEye 感知，进图加载时崩溃。
+ * 所以：启动时不直接装，轮询游戏进程，运行才装、退出就卸；问不到状态时不切换。
+ * 注意别再改成按前台/按功能反复启停 —— 反复装/卸钩子会让全屏游戏按 F3 掉焦点。
+ */
+let inputHookGameTimer = null;
+async function syncInputHookForGame() {
+  if (!uiohook) return;
+  // 功能开关关着 = 跟原来一样启动就装，这个轮询不干活
+  if (!settings.hookOnlyWhenGameRunning) return;
+  const running = await gameRunningNow();
+  if (running === true) {
+    if (!inputHookOn) {
+      startInputHook();
+      appLog('[输入] 检测到塔科夫运行，安装全局输入钩子');
+    }
+  } else if (running === false) {
+    if (inputHookOn) {
+      stopInputHook('塔科夫已退出');
+      appLog('[输入] 塔科夫已退出，卸载全局输入钩子');
+    }
+  }
+}
+
+/** 启动游戏运行检测（约 2 秒一次；首次 1.2 秒后，与前台助手预热错开） */
+function startInputHookGameWatch() {
+  if (!uiohook || inputHookGameTimer || !settings.hookOnlyWhenGameRunning) return;
+  setTimeout(() => { syncInputHookForGame().catch(() => {}); }, 1200);
+  inputHookGameTimer = setInterval(() => { syncInputHookForGame().catch(() => {}); }, 2000);
+}
+
+/** 功能开关「仅在塔科夫启动时使用快捷键」切换时立即生效（用户 2026-12-20） */
+function applyHookOnlyWhenGameRunning(on) {
+  settings.hookOnlyWhenGameRunning = on === true;
+  if (settings.hookOnlyWhenGameRunning) {
+    // 勾上：立即判断游戏在不在，不在就卸钩子；之后每 2 秒看一次
+    syncInputHookForGame().catch(() => {});
+    startInputHookGameWatch();
+    appLog('[输入] 功能开关打开：全局输入钩子仅在塔科夫运行时装');
+  } else if (inputHookGameTimer) {
+    // 取消勾选：恢复原来「启动就装、一直挂着」的行为
+    clearInterval(inputHookGameTimer);
+    inputHookGameTimer = null;
+    if (!inputHookOn) startInputHook();
+    appLog('[输入] 功能开关关闭：恢复启动即安装全局输入钩子');
+  }
 }
 
 
@@ -4870,7 +6681,7 @@ function applyMiniVisible() {
     if (!miniAlive() || !miniWin.isVisible()) createMiniWindow('config-on');
   } else if (miniAlive()) {
     miniHidden = true;
-    miniLog('config: miniVisible=false -> destroy');
+    miniLog('配置里关闭了小地图，销毁窗口');
     stopMiniPan('config-off');
     // 2026-11-12 方案 B（用户同意）：关掉就销毁，不留在后台白占一个渲染进程。
     // 以前是 hide()：窗口没了但进程还在，一个实例常驻 ~90MB。下次打开会重新建窗
@@ -4888,18 +6699,18 @@ function applyMiniVisible() {
  */
 function toggleMiniVisible() {
   // 总开关关着：顶栏按钮和 F6 都不该把窗口叫出来（设置页会把这些入口标成不可用）
-  if (settings && settings.miniRadar === false) { miniLog('toggle: radar disabled -> ignore'); return false; }
+  if (settings && settings.miniRadar === false) { miniLog('小地图功能已关闭，忽略切换'); return false; }
   autoMiniOpened = false;
   const alive = miniAlive() && miniWin.isVisible();
   if (settings.miniVisible && !alive) {
-    miniLog('toggle: enabled but missing -> restore');
+    miniLog('小地图已开启但窗口不在，重新创建');
     createMiniWindow('toggle-restore');
   } else {
     settings.miniVisible = !settings.miniVisible;
     if (settings.miniVisible) createMiniWindow('toggle-on');
     else if (miniAlive()) {
       miniHidden = true;
-      miniLog('toggle: user hide -> destroy');
+      miniLog('用户关闭小地图，销毁窗口');
       try { miniWin.destroy(); } catch {}
       miniWin = null;
     }
@@ -4916,9 +6727,14 @@ function miniReassert() {
   if (!miniAlive()) return;
   try {
     if (miniHidden || !miniWin.isVisible()) return;
+    // **大地图在看的时候不要抢到它上面**（用户 2026-12-10：「按下大地图之后，小地图消失了
+    // 又会自己打开」）。两块窗口都是 'screen-saver' 级：大地图 show()+focus() 会让小地图
+    // 收到 blur → 这里 moveTop() 就把它抬到大地图之上，看着像"小地图自己又冒出来"。
+    // 大地图收起之后下一次 reassert 自然会把它重新钉回去。
+    if (bigmapShown()) return;
     miniWin.setAlwaysOnTop(true, 'screen-saver');
     miniWin.moveTop();
-  } catch (e) { miniLog('reassert failed: ' + e.message); }
+  } catch (e) { miniLog('重新置顶失败：' + e.message); }
 }
 
 /** 看门狗：小地图"消失"时自动恢复；同时周期性强制重绘防透明表面变空白 */
@@ -4930,14 +6746,14 @@ function startMiniWatchdog() {
     if (!settings || !settings.miniVisible || settings.miniRadar === false) return;
     if (process.argv.includes('--visual-test')) console.log('[mini] watchdog tick', JSON.stringify(miniStatus()));
     try {
-      if (!miniAlive()) { miniLog('watchdog: window missing -> recreate'); appLog('[mini-wd] 窗口没了 -> 重建'); createMiniWindow('watchdog'); return; }
-      if (miniWin.webContents.isCrashed()) { miniLog('watchdog: crashed -> reload'); appLog('[mini-wd] 渲染进程崩了 -> reload'); miniWin.webContents.reload(); return; }
+      if (!miniAlive()) { miniLog('健康检查：窗口不见了，重新创建'); appLog('[小地图] 窗口不见了，已重新创建'); createMiniWindow('watchdog'); return; }
+      if (miniWin.webContents.isCrashed()) { miniLog('健康检查：渲染进程崩溃，重新加载'); appLog('[小地图] 渲染进程崩溃，已重新加载'); miniWin.webContents.reload(); return; }
       // showInactive 而不是 show：show() 会激活窗口，Windows 的输入法状态是**按窗口**记的，
       // 一激活就把输入法切到这个窗口的语言（中文），回到游戏时游戏不会自己切回去 ——
       // 玩家看到的就是"地图自己冒出来的时候输入法变中文了"。看门狗每秒都在跑，更不能抢焦点。
       // **但这条也意味着"窗口被系统吞掉"时它会自己弹回来**（用户 2026-11-27：
       // 「小地图突然消失又自己出现」）—— 记进主日志才能确认是不是走的这条路。
-      if (!miniWin.isVisible()) { miniLog('watchdog: hidden -> show'); appLog('[mini-wd] 窗口不可见 -> showInactive 拉回来'); miniHidden = false; miniWin.showInactive(); return; }
+      if (!miniWin.isVisible()) { miniLog('健康检查：窗口被隐藏，重新显示'); appLog('[小地图] 窗口被隐藏，已重新显示'); miniHidden = false; miniWin.showInactive(); return; }
       // 尺寸自愈：拖动/系统 DPI 取整可能让窗口越变越大，这里纠正回正方形
       const wb = miniWin.getBounds();
       // 状态变化留痕（用户 A消失 2026-11-27：小地图会消失好几秒才回来）：
@@ -4949,7 +6765,7 @@ function startMiniWatchdog() {
         const top = miniWin.isAlwaysOnTop();
         if (vis !== miniWdLast.visible || top !== miniWdLast.top
             || wb.x !== miniWdLast.x || wb.y !== miniWdLast.y) {
-          appLog(`[mini-wd] 状态 visible=${vis} alwaysOnTop=${top} bounds=${wb.x},${wb.y} ${wb.width}x${wb.height}`);
+          appLog(`[小地图] 窗口状态变化：可见 ${vis ? '是' : '否'}，置顶 ${top ? '是' : '否'}，位置 ${wb.x},${wb.y}，大小 ${wb.width}×${wb.height}`);
           miniWdLast = { visible: vis, top, x: wb.x, y: wb.y };
         }
       }
@@ -4975,7 +6791,7 @@ function startMiniWatchdog() {
           }
         } catch {}
         const p = defaultPos(sz, wa);
-        miniLog(`watchdog: 窗口在屏幕外 ${wb.x},${wb.y} -> 重置 ${p.x},${p.y}（幽灵窗口自愈）`);
+        miniLog(`健康检查：窗口跑到屏幕外（${wb.x},${wb.y}），已重置到 ${p.x},${p.y}`);
         settings.miniPos = { x: p.x, y: p.y };
         placeMini(p.x, p.y);
         scheduleSettingsSave();
@@ -4983,7 +6799,7 @@ function startMiniWatchdog() {
       }
       const size = miniSize();
       if (wb.width !== size || wb.height !== size) {
-        miniLog(`watchdog: size ${wb.width}x${wb.height} -> ${size}`);
+        miniLog(`健康检查：窗口大小 ${wb.width}×${wb.height} 不对，已改回 ${size}`);
         placeMini(wb.x, wb.y);
         broadcastMiniStatus();
       }
@@ -4995,13 +6811,13 @@ function startMiniWatchdog() {
         const dx = wb.x - want.x;
         const dy = wb.y - want.y;
         if (Math.abs(dx) > 2 || Math.abs(dy) > 2) {
-          miniLog(`watchdog: 位置漂移 ${wb.x},${wb.y} -> ${want.x},${want.y}（偏 ${dx},${dy}）`);
+          miniLog(`健康检查：窗口位置漂移（${wb.x},${wb.y} → ${want.x},${want.y}，偏 ${dx},${dy}），已纠正`);
           placeMini(want.x, want.y);
         }
       }
       miniReassert();
       miniWin.webContents.invalidate();
-    } catch (e) { miniLog('watchdog error: ' + e.message); }
+    } catch (e) { miniLog('健康检查出错：' + e.message); }
   }, 2500);
 }
 
@@ -5030,10 +6846,10 @@ function createSplashWindow() {
   // （ERR_FAILED (-2) loading 'app://renderer/splash.html'），did-fail-load **不会**响，
   // 所以两个都得留 —— 只挂 did-fail-load 会漏掉这个 case。
   splashWin.webContents.on('did-fail-load', (_e, code, desc, url) => {
-    consoleLog('[splash] did-fail-load ' + code + ' ' + desc + ' ' + url);
+    consoleLog('[启动画面] did-fail-load ' + code + ' ' + desc + ' ' + url);
   });
   splashWin.loadURL('app://renderer/splash.html').catch((e) => {
-    consoleLog('[splash] loadURL 失败 ' + (e && e.message));
+    consoleLog('[启动画面] loadURL 失败 ' + (e && e.message));
   });
   splashWin.once('ready-to-show', () => {
     if (splashWin && !splashWin.isDestroyed()) splashWin.show();
@@ -5062,13 +6878,13 @@ function ensureAppTray() {
     if (!icon.isEmpty()) icon = icon.resize({ width: 16, height: 16 });
     // 极端兜底：连内嵌图都解不出来（理论上不会），用 exe 自身图标，绝不留透明托盘。
     if (icon.isEmpty()) {
-      appLog('[tray] 内嵌图标解析失败，改用 exe 图标兜底');
+      appLog('[托盘] 内嵌图标解析失败，改用 exe 图标兜底');
       app.getFileIcon(process.execPath, { size: 'small' }).then((exeIcon) => {
         if (exeIcon && !exeIcon.isEmpty() && appTray) { try { appTray.setImage(exeIcon); } catch {} }
       }).catch(() => {});
     }
     appTray = new Tray(icon);
-    appTray.setToolTip('淼图 Aqua Map');
+    appTray.setToolTip('淼图 AquaMap');
     const menu = Menu.buildFromTemplate([
       { label: '显示主界面', click: () => { if (mainWin && !mainWin.isDestroyed()) { mainWin.show(); mainWin.focus(); } } },
       { type: 'separator' },
@@ -5077,9 +6893,9 @@ function ensureAppTray() {
     appTray.setContextMenu(menu);
     // 左键点托盘图标 = 显示主界面
     appTray.on('click', () => { if (mainWin && !mainWin.isDestroyed()) { mainWin.show(); mainWin.focus(); } });
-    appLog('[tray] 系统托盘已创建');
+    appLog('[托盘] 系统托盘已创建');
   } catch (e) {
-    appLog('[tray] 创建失败：' + ((e && e.message) || e));
+    appLog('[托盘] 创建失败：' + ((e && e.message) || e));
     appTray = null;
   }
   return appTray;
@@ -5117,8 +6933,21 @@ let rendererCrashes = 0;
  * 只清缓存，不动 Local Storage / settings（用户配置和标注必须留着）。
  */
 function clearChromiumCache() {
-  for (const d of ['Cache', 'GPUCache', 'Code Cache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'ShaderCache', 'GrShaderCache']) {
-    try { fs.rmSync(path.join(USER_DATA_DIR, d), { recursive: true, force: true }); } catch {}
+  // 2026-12-15 用户白屏+无响应：同步 fs.rmSync(recursive) 删 Cache 会冻住主线程。
+  // 缓存可能几百 MB、上万文件，慢盘/杀软下同步递归删要几十秒甚至更久 —— 此时窗口
+  // 还没显示、IPC 也不响应，用户看到的就是"打开后白屏，然后无响应"，日志也停在
+  // 清理缓存这一行之前（appLog 的 200ms 缓冲没机会刷）。
+  // 改成：同步只做同卷 rename（瞬间完成），真正删除放到首帧后台慢慢做。
+  const stamp = Date.now();
+  const dirs = ['Cache', 'GPUCache', 'Code Cache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'ShaderCache', 'GrShaderCache'];
+  for (const d of dirs) {
+    const src = path.join(USER_DATA_DIR, d);
+    try {
+      if (!fs.existsSync(src)) continue;
+      fs.renameSync(src, path.join(USER_DATA_DIR, `${d}.old-${stamp}`));
+    } catch {
+      // 改名失败（被占用等）：不在这里同步硬删，留待下次；绝不为了"清干净"把主线程卡死
+    }
   }
   // Local State 是 Chromium 的全局状态，里面有 GPU 黑名单 / 已禁用特性 / "上次异常退出"记录。
   // 崩过一次后它会记住，导致换回旧版本也照样崩（用户 2026-11-25：黑屏之后所有版本都用不了）。
@@ -5127,6 +6956,16 @@ function clearChromiumCache() {
   // **Preferences 不再删**（2026-11-30 修）：它不是缓存，是 Chromium 的用户态数据
   // （缩放、权限、字体渲染、窗口状态、站点设置）。以前顺手一起删，等于每次崩溃兜底
   // 都把用户的界面状态重置一遍 —— 用户看到的是"崩了一次之后字体变了、缩放也变了"。
+  // 后台删除：顺带清掉以前改名留下的 .old-* 残留（本次启动失败/被杀就留着了）
+  const timer = setTimeout(() => {
+    let names = [];
+    try { names = fs.readdirSync(USER_DATA_DIR); } catch {}
+    for (const name of names) {
+      if (!/\.old-\d+$/.test(name)) continue;
+      try { fs.rm(path.join(USER_DATA_DIR, name), { recursive: true, force: true }, () => {}); } catch {}
+    }
+  }, 3000);
+  if (timer && typeof timer.unref === 'function') timer.unref();
 }
 
 function createMainWindow() {
@@ -5166,7 +7005,7 @@ function createMainWindow() {
     // setContentSize：构造参数算的是**外框**，Windows 上还差着标题栏高度；
     // 要的是**客户区**（= 渲染层视口）精确等于目标。
     mainWin.setContentSize(recSize.w, recSize.h);
-    appLog(`[record] 客户区固定为 ${recSize.w}x${recSize.h}（跳过 maximize）`);
+    appLog(`[录制] 窗口内容区固定为 ${recSize.w}×${recSize.h}（不最大化）`);
   } else {
     mainWin.maximize(); // 高 DPI 缩放下最大化，保证足够的 CSS 视口
   }
@@ -5176,11 +7015,11 @@ function createMainWindow() {
   mainWin.webContents.on('console-message', (event, level, message, line, sourceId) => {
     const lvl = typeof level === 'object' ? level.level : level; // 兼容新旧签名
     if (lvl === 3 || lvl === 'error') {
-      appLog('[renderer:error] ' + message + (sourceId ? ` (${sourceId}:${line})` : ''));
+      appLog('[界面] 页面报错：' + message + (sourceId ? `（${sourceId}:${line}）` : ''));
     }
   });
   mainWin.webContents.on('did-fail-load', (_e, code, desc, url) => {
-    appLog(`[renderer] did-fail-load ${code} ${desc} ${url}`);
+    appLog(`[界面] 页面加载失败（${code} ${desc}）：${url}`);
   });
   // ---- 调试：真实模拟沙箱崩溃（用户 2026-11-26 要的，不是只测弹窗）----
   // 用法：在数据目录建 simulate-crash.flag（内容随便，会写计数），启动后 8 秒主动崩渲染进程。
@@ -5191,16 +7030,16 @@ function createMainWindow() {
       const n = Number(String(fs.readFileSync(simFlag, 'utf8')).trim()) || 0;
       if (n < 2) {
         fs.writeFileSync(simFlag, String(n + 1));
-        appLog(`[debug] 模拟崩溃：第 ${n + 1} 次，8 秒后主动崩掉渲染进程`);
+        appLog(`[调试] 模拟崩溃：第 ${n + 1} 次，8 秒后主动崩掉渲染进程`);
         setTimeout(() => {
           try {
-            appLog('[debug] 主动崩溃渲染进程（模拟沙箱 CHECK 失败 0x80000003）');
+            appLog('[调试] 主动让渲染进程崩溃（模拟沙箱崩溃）');
             mainWin.webContents.forcefullyCrashRenderer();
-          } catch (e) { appLog('[debug] 崩溃失败：' + ((e && e.message) || e)); }
+          } catch (e) { appLog('[调试] 崩溃失败：' + ((e && e.message) || e)); }
         }, 8000);
       } else {
         try { fs.unlinkSync(simFlag); } catch {}
-        appLog('[debug] 模拟崩溃已跑满 2 次，标记已删除（下次启动恢复正常）');
+        appLog('[调试] 模拟崩溃已跑满 2 次，标记已删除（下次启动恢复正常）');
       }
     }
   } catch {}
@@ -5208,7 +7047,7 @@ function createMainWindow() {
     // exitCode 打成十六进制：-2147483645 没人看得懂，0x80000003 一眼对上 Windows 状态码
     const code = details && details.exitCode;
     const hex = Number.isFinite(code) ? '0x' + (code >>> 0).toString(16).toUpperCase() : '?';
-    appLog(`[renderer] 渲染进程结束：${(details && details.reason) || '?'} exitCode=${code} (${hex})`);
+    appLog(`[界面] 渲染进程结束：原因 ${(details && details.reason) || '未知'}，退出码 ${code}（${hex}）`);
     // **渲染进程根本没起来**（launch-failed）：这不是"崩"，是系统不让创建进程。
     // 实测（用户 2026-11-30）：三次启动全是 `launch-failed exitCode=18`，缓存是干净的、
     // 软件渲染也没用 —— reload 当然更没用，它连进程都没有。这种死法只有关沙箱能救，
@@ -5222,15 +7061,15 @@ function createMainWindow() {
         // **立刻带参数重启，不延迟**：这条路上主进程随时会撞内部 CHECK（0x80000003）整体退出，
         // 用户报告里实测 0.12 秒就没了 —— 任何 setTimeout 都来不及跑。
         // 而且必须把 --no-sandbox 塞进 argv，appendSwitch 在这个版本上是无效的。
-        appLog('[sandbox] launch-failed：写标记 + 立刻带 --no-sandbox 重启');
+        appLog('[沙箱] 渲染进程启动失败：已记录标记，马上关闭沙箱重启');
         try {
           flushSettingsSync();
           relaunchApp({ sandbox: true });   // 它内部会 quit（exit 会跳过新进程 spawn）
-        } catch (e) { appLog('[sandbox] 自动重启失败：' + ((e && e.message) || e)); }
+        } catch (e) { appLog('[沙箱] 自动重启失败：' + ((e && e.message) || e)); }
       } else {
         // 沙箱已经关了还起不来 → 系统层面在拦（安全软件 / 组策略 / 桌面堆耗尽）。
         // 再重启只是刷屏：把话说清楚，并让下一轮启动弹横幅（比日志有用一万倍）。
-        appLog('[renderer] launch-failed 且沙箱已关闭：大概率是安全软件或系统策略在拦进程创建，'
+        appLog('[界面] 渲染进程启动失败且沙箱已关闭：大概率是安全软件或系统策略在阻止创建进程，'
           + '请把本程序（含 resources 目录）加入杀软白名单后重启');
         // stage 保持 'sandbox'：表示"关沙箱这一级已经试过且无效"，别再重走一遍。
         noteRecoveryState({ stage: 'sandbox', reason: 'launch-failed', bump: true });
@@ -5255,12 +7094,12 @@ function createMainWindow() {
       try { fs.writeFileSync(CACHE_CLEARED_FLAG, new Date().toISOString()); } catch {}
       clearChromiumCache();
       noteRecoveryState({ stage: 'cache', reason: 'render-crash', bump: true });
-      appLog('[renderer] 渲染进程连续崩溃，已清理 Chromium 缓存，准备自动重启');
+      appLog('[界面] 渲染进程连续崩溃，已清理 Chromium 缓存，准备自动重启');
       setTimeout(() => {
         try {
           flushSettingsSync();
           relaunchApp();                    // 它内部会 quit
-        } catch (e) { appLog('[renderer] 自动重启失败：' + ((e && e.message) || e)); }
+        } catch (e) { appLog('[界面] 自动重启失败：' + ((e && e.message) || e)); }
       }, 1200);
     } else if (rendererCrashes >= 2 && !sandboxDisabled && !sandboxFlagWritten) {
       // 清过缓存还崩：根因基本是沙箱（用户 2026-11-25 实测 --no-sandbox 能解决）。
@@ -5268,13 +7107,13 @@ function createMainWindow() {
       sandboxFlagWritten = true;
       writeSandboxFlag('render-crash');
       noteRecoveryState({ stage: 'sandbox', reason: 'render-crash', bump: true });
-      appLog('[sandbox] 清缓存后仍崩溃，已标记：立刻带 --no-sandbox 重启');
+      appLog('[沙箱] 清缓存后仍崩溃：已记录标记，马上关闭沙箱重启');
       setTimeout(() => {
         try {
           flushSettingsSync();
           // 带参数重启：只写标记的话，下次启动还得靠"argv 补参数"再重启一次，白多一轮
           relaunchApp({ sandbox: true });   // 它内部会 quit（exit 会跳过新进程 spawn）
-        } catch (e) { appLog('[sandbox] 自动重启失败：' + ((e && e.message) || e)); }
+        } catch (e) { appLog('[沙箱] 自动重启失败：' + ((e && e.message) || e)); }
       }, 1500);
     } else if (rendererCrashes >= 2 && !gpuSoftwareMode && !gpuFlagWritten) {
       // 关沙箱之后还崩 → 沙箱不是根因，退到软件渲染（写标记，下次启动生效）。
@@ -5286,12 +7125,12 @@ function createMainWindow() {
       gpuFlagWritten = true;
       try { fs.writeFileSync(GPU_CRASH_FLAG, new Date().toISOString()); } catch {}
       noteRecoveryState({ stage: 'software', reason: 'render-crash', bump: true });
-      appLog('[gpu] 关沙箱后仍崩溃，已标记：自动重启并切换到软件渲染');
+      appLog('[显卡] 关闭沙箱后仍崩溃：已记录标记，自动重启并改用软件渲染');
       setTimeout(() => {
         try {
           flushSettingsSync();   // 先落盘，重启别把刚改的配置丢了
           relaunchApp();                    // 它内部会 quit
-        } catch (e) { appLog('[gpu] 自动重启失败：' + ((e && e.message) || e)); }
+        } catch (e) { appLog('[显卡] 自动重启失败：' + ((e && e.message) || e)); }
       }, 1500);
     }
   });
@@ -5327,7 +7166,7 @@ function createMainWindow() {
     // 首帧真的画出来了 —— 记一笔，下次启动据此判断"上次是死在首帧之前，还是死在之后"。
     // 见 safeMode（连首帧都没出来才会进安全模式）。
     try { fs.writeFileSync(SHOWN_FLAG, new Date().toISOString()); } catch {}
-    appLog('[boot] 主窗口首帧已显示');
+    appLog('[启动] 主窗口首帧已显示');
     // 首帧规模（诊断用）：DOM 节点数反映 UI 复杂度，配合崩溃日志判断"是不是页面太重"。
     // 用户 2026-11-25 的黑屏就发生在首帧合成后 5ms。
     mainWin.webContents.executeJavaScript(`(() => {
@@ -5340,17 +7179,17 @@ function createMainWindow() {
         };
       } catch (e) { return null; }
     })()`).then((r) => {
-      if (r) appLog(`[renderer] 首帧：DOM ${r.nodes} 节点，DOMContentLoaded ${r.domReady}ms，已运行 ${r.now}ms`);
+      if (r) appLog(`[界面] 主窗口首帧渲染完成：${r.nodes} 个节点，页面就绪 ${r.domReady}ms，启动 ${r.now}ms`);
     }).catch(() => {});
     // 首屏出来了再开日志监视：LogWatcher 首次同步扫会话目录，慢盘上能卡几十秒。
     // 放在这里，用户至少先看到界面；卡顿发生在后台，不会再是"黑屏"（用户 2026-11-25）。
     setImmediate(() => {
-      try { startWatchers(); } catch (e) { appLog('startWatchers 失败：' + ((e && e.message) || e)); }
+      try { startWatchers(); } catch (e) { appLog('[启动] 启动监听失败：' + ((e && e.message) || e)); }
     });
     // 自动更新检查（用户 2026-12-01）：首屏之后才排，内部再延 8 秒。
     // 放在这里而不是启动最前面，理由和 startWatchers 一样 —— 别和地图/OCR 抢 CPU。
     // 开关关掉时这个函数什么都不做（连定时器都不建）。
-    try { scheduleUpdateCheck(); } catch (e) { appLog('[update] 排期失败：' + ((e && e.message) || e)); }
+    try { scheduleUpdateCheck(); } catch (e) { appLog('[更新] 安排检查更新失败：' + ((e && e.message) || e)); }
   });
   // 兜底：万一 ready-to-show 没来（渲染层异常/驱动问题），也不能让程序"看不见"
   setTimeout(() => {
@@ -5366,7 +7205,7 @@ function createMainWindow() {
       ensureAppTray();
       if (mainWin.isFullScreen()) { try { mainWin.setFullScreen(false); } catch {} }
       mainWin.hide();
-      appLog('[tray] 主窗口已隐藏到托盘');
+      appLog('[托盘] 主窗口已隐藏到托盘');
     }
   });
   // 真正关闭 = 退出程序（托盘隐藏时窗口没关，所以这条只在真退出时走）
@@ -5380,9 +7219,9 @@ function createMainWindow() {
   // 焦点痕迹：有玩家反馈"截图的时候输入法自己变中文了"。Windows 的输入法状态是**按窗口**
   // 记的，只要我们的窗口被激活过一次就会跟着切，而游戏（Unity）回到前台时不会自己切回去。
   // 这几行日志就是为了下次有人反馈时能直接看"是哪个窗口、什么时候把焦点拿走的"，
-  // 而不是靠猜。tag 用 [focus] 方便过滤（grep [focus] 日志）。
-  mainWin.on('focus', () => appLog('[focus] main 获得焦点'));
-  mainWin.on('blur', () => appLog('[focus] main 失去焦点'));
+  // 而不是靠猜。tag 用 [焦点] 方便过滤（grep [焦点] 日志）。
+  mainWin.on('focus', () => appLog('[焦点] 主窗口获得焦点'));
+  mainWin.on('blur', () => appLog('[焦点] 主窗口失去焦点'));
 
   // 布局自检：--debug-layout 时打印关键区域尺寸
   if (process.argv.includes('--debug-layout')) {
@@ -5477,7 +7316,7 @@ function applyMiniSizeHotkeys() {
       sl.now = null;
       sl.extra = [];
     }
-    appLog('雷达大小快捷键已关闭（= / - 已释放）');
+    appLog('[热键] 雷达大小快捷键已关闭（= 和 - 已释放）');
     return;
   }
   applyHotkey('miniSizeUpHotkey', settings && settings.miniSizeUpHotkey, '=', () => { resizeMiniBy(-1); });
@@ -5542,7 +7381,7 @@ function applyMiniWindowShape(win) {
     w.setShape(rects);
   } catch (e) {
     // 裁不出来就保持矩形（圆外会露底色），至少雷达还能看见
-    appLog('[mini] 圆形裁剪失败（保持矩形）：' + ((e && e.message) || e));
+    appLog('[小地图] 圆形裁剪失败，保持矩形窗口：' + ((e && e.message) || e));
   }
 }
 
@@ -5566,7 +7405,7 @@ function applyMiniSize() {
   settings.miniPos = { x: pos.x, y: pos.y };
   saveSettings();
   try { miniWin.webContents.invalidate(); } catch {}
-  miniLog(`size ${b.width}x${b.height} -> ${size} @${pos.x},${pos.y}`);
+  miniLog(`窗口大小 ${b.width}×${b.height} → ${size}，位置 ${pos.x},${pos.y}`);
   broadcastMiniStatus();
   return true;
 }
@@ -5588,15 +7427,15 @@ function stopMiniDrag(reason = 'release') {
       // 松手时把尺寸也钉回来（防御：历史版本累积放大过的窗口会立刻恢复正常）
       const size = miniSize();
       if (b.width !== size || b.height !== size) {
-        miniLog(`drag end: size ${b.width}x${b.height} -> ${size}`);
+        miniLog(`拖动结束：大小 ${b.width}×${b.height} → ${size}`);
         placeMini(b.x, b.y);
       }
       miniWin.webContents.invalidate();
       broadcastMiniStatus();
-      miniLog(`drag end (${reason}) pos=${b.x},${b.y}`);
-    } catch (e) { miniLog('drag end failed: ' + e.message); }
+      miniLog(`拖动结束（${miniWhyCn(reason)}）：位置 ${b.x},${b.y}`);
+    } catch (e) { miniLog('拖动结束处理失败：' + e.message); }
   } else {
-    miniLog(`drag end (${reason}) 无窗口`);
+    miniLog(`拖动结束（${miniWhyCn(reason)}）：窗口已不存在`);
   }
 }
 
@@ -5607,7 +7446,7 @@ function startMiniDrag() {
   const cursor = screen.getCursorScreenPoint();
   const offset = { x: cursor.x - b.x, y: cursor.y - b.y };
   const started = Date.now();
-  miniLog(`drag start cursor=${cursor.x},${cursor.y} offset=${offset.x},${offset.y} bounds=${b.x},${b.y} size=${b.width}x${b.height}`);
+  miniLog(`开始拖动：光标 ${cursor.x},${cursor.y}，偏移 ${offset.x},${offset.y}，窗口 ${b.x},${b.y} ${b.width}×${b.height}`);
   miniDrag = {
     offset,
     started,
@@ -5631,7 +7470,7 @@ function stopMiniPan(reason = 'release') {
   if (!miniPan) return;
   clearInterval(miniPan.timer);
   miniPan = null;
-  miniLog(`pan end (${reason})`);
+  miniLog(`平移结束（${miniWhyCn(reason)}）`);
   if (miniAlive()) {
     try { miniWin.webContents.invalidate(); } catch {}
     try { miniWin.webContents.send('mini:pan-end', {}); } catch {}   // 让渲染层清掉平移状态
@@ -5643,7 +7482,7 @@ function startMiniPan() {
   if (miniPan) stopMiniPan('restart');
   const cursor = screen.getCursorScreenPoint();
   const started = Date.now();
-  miniLog(`pan start cursor=${cursor.x},${cursor.y}`);
+  miniLog(`开始平移：光标 ${cursor.x},${cursor.y}`);
   miniPan = {
     started,
     last: { x: cursor.x, y: cursor.y },
@@ -5744,6 +7583,41 @@ function bigmapAlive() {
   return !!(bigmapWin && !bigmapWin.isDestroyed());
 }
 
+/**
+ * 大地图此刻**真的在屏幕上**吗（用户 2026-12-10）。
+ *
+ * 常驻模式下「收起」只是 hide()，窗口对象还活着；以前热键只判 `bigmapAlive()`，
+ * 于是藏起来的地图也算「开着，按 M 是关闭」→ 焦点在浏览器/桌面时按 M 反而把地图又亮出来。
+ */
+function bigmapShown() {
+  try { return !!(bigmapWin && !bigmapWin.isDestroyed() && bigmapWin.isVisible()); } catch { return false; }
+}
+
+/**
+ * 快捷键要打开大地图时，允许吗（用户 2026-12-10：「焦点不在游戏，按 M 还是会打开大地图」）。
+ *
+ * 走字母热键时 `mouseLockedTrusted` 已经证明"游戏在前台且鼠标锁着"，不用再查。
+ * 其余情况（globalShortcut 兜底、判断超时）在这里补一次前台检查 —— 常驻模式「窗口藏着再按 M
+ * 应该重新显示」那条路以前直接跳过了检查，这才是"在浏览器里按 M 也弹地图"的来源。
+ */
+async function bigmapOpenAllowed(fromHotkey, opts = {}) {
+  if (!fromHotkey || opts.mouseLockedTrusted) return true;
+  const fg = await gameForegroundNow();
+  if (fg === true) return true;
+  if (fg === false) {
+    appLog('[大地图] 游戏不在前台，忽略这次按键');
+    return false;
+  }
+  // 拿不到前台信息（助手没起来）：退回"在局内 + 我们自己的窗口没焦点"
+  let ours = null;
+  try { ours = BrowserWindow.getFocusedWindow(); } catch {}
+  if (ours || !inRaidNow()) {
+    appLog('[大地图] 拿不到前台信息，按保守策略忽略');
+    return false;
+  }
+  return true;
+}
+
 let bigmapFocusTimer = null;
 /**
  * 关掉「失焦/回游戏就自动关」——**只给基准用**（`--bigmap-bench` 的常驻对照）。
@@ -5753,6 +7627,66 @@ let bigmapFocusTimer = null;
  * 生产路径永远是 false。
  */
 let bigmapNoAutoClose = false;
+
+/**
+ * 这次大地图是**快捷键**打开的吗（用户 2026-12-07）。
+ *
+ * 只有这种才在关掉时把焦点还给游戏 —— 顶栏按钮打开的话，关掉后焦点该回主窗口，
+ * 硬塞给游戏反而把用户从软件里踢出去。
+ */
+let bigmapOpenedByHotkey = false;
+
+/**
+ * 这次大地图是什么时候露脸的、露脸之后拿到过焦点没有（用户 2026-12-10）。
+ *
+ * 「按下大地图、什么都不做，它自己关了」：常驻模式下 `show()` 一个早就存在的窗口，
+ * Windows 的前台锁会拒绝我们抢焦点（上一个输入事件进了游戏进程），于是
+ * `GetForegroundWindow()` 仍旧返回游戏 → 600ms 后的焦点轮询判成"用户回游戏了" → 关掉。
+ * 日志里每次开图 0.6~0.7 秒后必现 `[大地图] 焦点回到游戏 → 隐藏（常驻）`。
+ *
+ * 所以两条规则：
+ *  · `bigmapShownAt`：露脸后 2 秒内的焦点抖动一律不算"用户走了"（游戏/输入法抢前台很常见）；
+ *  · `bigmapHadFocus`：这次显示期间**从来没拿到过焦点**，就绝不用"游戏在前台"去关它 ——
+ *    那种情况是我们没抢到前台，不是用户切走了。
+ */
+let bigmapShownAt = 0;
+let bigmapHadFocus = false;
+
+/**
+ * 最近一次"大地图开/关"的时刻（2026-12-13）。
+ *
+ * 只为一件事：`[key] Shift down/up` 这两行诊断日志原来**每次按键都写**，三天刷了
+ * 15677 行（占 app.log 四分之一），把真正有用的信号全埋了。Shift 卡死只可能发生在
+ * 开图/关图前后那几秒，所以现在只在「大地图正开着」或「刚开/关 3 秒内」记。
+ * 窗口外的按键一律不记 —— 那不是诊断，那是噪音。
+ */
+let lastMapToggleAt = 0;
+const MAP_KEY_LOG_WINDOW_MS = 3000;
+function mapKeyLogWindow() {
+  if (typeof bigmapShown === 'function' && bigmapShown()) return true;
+  return Date.now() - lastMapToggleAt < MAP_KEY_LOG_WINDOW_MS;
+}
+
+/** 露脸时打卡：两条 show 路径都要在 show() 之前调一次 */
+function armBigmapShowClock() {
+  bigmapShownAt = Date.now();
+  bigmapHadFocus = false;
+  lastMapToggleAt = Date.now();   // 开图：开 [key] 诊断窗口（见 mapKeyLogWindow）
+}
+
+/**
+ * 大地图**永不自动聚焦**（2026-12-23 根治「多次开大地图 Shift 卡死」）。
+ *
+ * 旧方案的问题：无论 show()+focus()，还是 showInactive 后再去 focus()，只要程序化地
+ * 把前台从游戏切到地图，按键的抬起事件就会落到地图窗口上（玩家按着 Shift 跑动时
+ * 开图，Shift 的 keyup 就丢在游戏外面）；之后所有"补发 keyup / 回前台 resync /
+ * 强制松开"都只是事后补救，时机稍纵即逝，多次开图照样复发。
+ *
+ * 现在从源头移除：大地图只用 showInactive() 显示，进程里不再有任何 bigmapWin.focus()/
+ * show()/moveTop() 的自动聚焦调用；焦点始终留在游戏里，按键的按下、抬起全在游戏内完成。
+ * 玩家要操作地图（搜索框打字、Esc 关闭）时，用鼠标点一下地图窗口，由系统正常激活；
+ * 不点就只是一张置顶的悬浮图，关图靠再按一次快捷键 / 关闭按钮。
+ */
 
 /**
  * 焦点回到游戏就自动关掉大地图（用户 2026-11-23）。
@@ -5766,6 +7700,11 @@ function startBigmapFocusWatch() {
   bigmapFocusTimer = setInterval(async () => {
     if (!bigmapAlive()) { stopBigmapFocusWatch(); return; }
     if (bigmapNoAutoClose) return;   // 基准用：常驻对照期间不自动关
+    // 露脸 1.5 秒内不做判断：游戏/输入法/任务栏都可能在这一瞬把前台抢回去
+    if (Date.now() - bigmapShownAt < 1500) return;
+    // 这次显示期间压根没拿到过焦点 —— 是前台锁没让我们抢到，不是用户切走了
+    // （用户 2026-12-10：「按下大地图，然后不操作，就会自己关闭」）
+    if (!bigmapHadFocus) return;
     const fg = await gameForegroundNow();
     if (fg === true) {
       dismissBigMap('焦点回到游戏');
@@ -5835,36 +7774,104 @@ function startBigmapIdleTimer() {
     let visible = true;
     try { visible = bigmapWin.isVisible(); } catch {}
     if (visible) { startBigmapIdleTimer(); return; }   // 正在看，别关，重新计时
-    appLog(`[bigmap] 常驻超时（${bigmapIdleHuman()}没打开）→ 释放窗口，下次按 F7 重新建`);
+    appLog(`[大地图] 常驻超时（${bigmapIdleHuman()}没打开）→ 释放窗口，下次按 F7 重新建`);
+    disarmBigmapCloseKeys();
+    restoreMouseAfterBigMap('常驻超时');
     try { bigmapWin.close(); } catch {}
     bigmapWin = null;
     stopBigmapFocusWatch();
     broadcast({ bigmapOpen: false });
+    repaintMiniAfterBigmap('idle-release');
   }, BIGMAP_IDLE_CLOSE_MS);
 }
 
-function dismissBigMap(reason) {
+/**
+ * 把前台交给游戏，然后再 resolve（用户 2026-12-10：常驻模式下收起大地图后 Shift 失效）。
+ *
+ * 复盘：`hide()` 一个**有焦点的**窗口时，有的机器上 Windows 不会把激活权交给游戏，
+ * 而是把"我们自己的隐藏窗口"留在前台 —— 游戏从此拿不到键盘（Shift 的按下/松开全丢），
+ * 表现就是"按住 Shift 跑不起来，必须把软件关掉才恢复"。用户也确认了：关掉「大地图常驻内存」
+ * 就没事，因为非常驻是直接 close()，窗口没了自然不存在这个问题。
+ * 所以收起前先把游戏抢回前台（`focusGameNow` 内部 AttachThreadInput + 三重兜底），
+ * 抢到了再 hide；抢不到也照样收起，由 `focusGameLater` 再补一次。
+ */
+function handBackFocusToGame(reason) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (r) => {
+      if (settled) return;
+      settled = true;
+      if (r) appLog(`[大地图] ${reason}：先归还焦点（${r}）`);
+      resolve(r || 'timeout');
+    };
+    // 助手可能还没起（第一次用要起 PowerShell），400ms 拿不到就先收起，别让地图卡着不走
+    const timer = setTimeout(() => finish('timeout'), 400);
+    focusGameNow().then((r) => { clearTimeout(timer); finish(r); })
+      .catch(() => { clearTimeout(timer); finish('err'); });
+  });
+}
+
+function dismissBigMap(reason, opts = {}) {
   if (!bigmapAlive()) return;
+  lastMapToggleAt = Date.now();   // 关图：开 [key] 诊断窗口（见 mapKeyLogWindow）
   let visible = true;
   try { visible = bigmapWin.isVisible(); } catch {}
-  if (settings && settings.bigmapResident) {
-    // 已经藏着了就别再走一遍：hide() 本身会触发 blur，blur 又会回到这里，
-    // 不拦的话每次收起都会打两行日志、发两次 bigmapOpen:false。
-    if (!visible) return;
-    appLog(`[bigmap] ${reason} → 隐藏（常驻）`);
-    try { bigmapWin.hide(); } catch {}
-    try { bigmapWin.webContents.setBackgroundThrottling(true); } catch {}
+  // 焦点归还游戏（用户 2026-12-07）：只对"用户主动关"的路径生效
+  // （快捷键再按一次 / Esc / 浮层关闭按钮）。失焦、空闲回收这些不抢回来 ——
+  // 那时用户已经去别的地方了，硬抢前台反而打断人。
+  // 地图从不抢前台/键盘焦点，所以正常情况下无需“还焦点”；只有曾经拿到过焦点
+  // （老路径或用户手动激活过）时才按原来的逻辑交还。
+  // 2026-12-23：大地图窗口现在永远不可聚焦（bigmapHadFocus 永远为 false），
+  // 不能再拿它当"要不要归还前台"的条件 —— 否则快捷键开图后收起时完全不归还前台，
+  // 常驻隐藏窗口留在前台，游戏收不到键盘/鼠标（表现为第二次打开后什么都按不了）。
+  // 只要这次是用户主动收起（快捷键再按一次 / Esc / 顶栏关闭按钮，opts.restoreFocus=true），
+  // 就归还前台给游戏；失焦/空闲超时等路径不抢。
+  const restoreFocus = (opts.restoreFocus === true);
+  const resident = !!(settings && settings.bigmapResident);
+  // 已经藏着了就别再走一遍：hide() 本身会触发 blur，blur 又会回到这里，
+  // 不拦的话每次收起都会打两行日志、发两次 bigmapOpen:false。
+  if (resident && !visible) return;
+
+  const hideOrClose = () => {
+    if (!bigmapAlive()) return;
+    disarmBigmapCloseKeys();
+    restoreMouseAfterBigMap(reason);
+    if (resident) {
+      appLog(`[大地图] ${reason}：隐藏窗口（常驻）`);
+      // 藏起来之前把"前台/置顶/可激活"三样都让出去：常驻窗口留在内存里，
+      // 但不该再以任何方式占着前台或抢激活（Shift 失效就是前台没交干净）。
+      // 重新显示时只用 showInactive() 显示（见 toggleBigMap 的常驻分支），不会自动抢焦点；
+      // 玩家用鼠标点地图时由系统正常激活。
+      // 不要在这里取消置顶：隐藏后再显示会丢掉置顶层级，
+      // 第二次打开时地图看得见但鼠标事件落到游戏上（拖不动地图）。隐藏期间保持置顶即可。
+      try { bigmapWin.setFocusable(false); } catch {}
+      try { bigmapWin.hide(); } catch {}
+      try { bigmapWin.webContents.setBackgroundThrottling(true); } catch {}
+      stopBigmapFocusWatch();
+      startBigmapIdleTimer();   // 藏起来就开始计时，5 分钟没人看就释放
+      broadcast({ bigmapOpen: false });
+      repaintMiniAfterBigmap('resident-hide');
+      return;
+    }
+    appLog(`[大地图] ${reason}：关闭窗口`);
+    // 非常驻：窗口直接销毁。hide() 那一步以前是为了让 Windows 顺手把激活权交给游戏；
+    // 现在 restoreFocus 的路径已经先把前台抢回来了（见下面 handBackFocusToGame），
+    // 没抢回前台的那些路径本来也不该动焦点。
+    try { bigmapWin.close(); } catch {}
+    bigmapWin = null;
     stopBigmapFocusWatch();
-    startBigmapIdleTimer();   // 藏起来就开始计时，5 分钟没人看就释放
+    stopBigmapIdleTimer();
     broadcast({ bigmapOpen: false });
-    return;
-  }
-  appLog(`[bigmap] ${reason} → 关闭`);
-  try { bigmapWin.close(); } catch {}
-  bigmapWin = null;
-  stopBigmapFocusWatch();
-  stopBigmapIdleTimer();
-  broadcast({ bigmapOpen: false });
+    repaintMiniAfterBigmap('closed');
+  };
+
+  if (!restoreFocus) { hideOrClose(); return; }
+  // 主动收起：先把前台还给游戏，再隐藏/关闭（用户 2026-12-10 的 Shift 失效）
+  handBackFocusToGame(reason).then((r) => {
+    hideOrClose();
+    if (r !== 'ok') focusGameLater(reason);   // 没抢到：藏完再补一次
+    ensureGameForegroundAfterMap(reason, true);   // 用户主动收起：不管局内局外，藏完盯 1.6 秒确保前台回到游戏
+  });
 }
 
 function createBigMapWindow() {
@@ -5883,12 +7890,32 @@ function createBigMapWindow() {
     width: w, height: h,
     x: wa.x,
     y: wa.y,
-    frame: false, resizable: true, movable: true,
-    skipTaskbar: true, alwaysOnTop: true, hasShadow: true,
+    frame: false,
+    // **无边框 + 盖住任务栏**（用户 2026-12-07）：
+    //  · thickFrame:false —— Windows 上 frame:false 仍会带 WS_THICKFRAME，
+    //    表现是窗口周围有一圈可拖拽的边框 + 投影 + Win11 的圆角，看着就不像"整屏地图"。
+    //    关掉它才是真正的无边框（代价：不能用鼠标拖边改大小，整屏地图本来也不需要）。
+    //  · resizable 必须跟着 false（thickFrame 关掉后拖边就没了意义，留着会互相打架）
+    thickFrame: false,
+    resizable: false,
+    movable: false,
+    fullscreenable: false,
+    // 2026-12-23 根治（用户）：大地图窗口禁止获取键盘焦点。
+    // 点地图用鼠标照样能交互，但键盘焦点永远留在游戏，游戏的按键按下/抬起不会丢。
+    focusable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    hasShadow: false,
     backgroundColor: '#0b0e13',
     show: false,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
   });
+  // 双保险：即使某些平台/版本建窗时没应用 focusable，也强制不可聚焦。
+  try { bigmapWin.setFocusable(false); } catch {}
+  // **盖住任务栏**（用户 2026-12-07）：alwaysOnTop:true 的默认层级是 'floating'，
+  // 和 Windows 任务栏同级 —— 同级时任务栏压在上面，屏幕底部会留一条。
+  // 'screen-saver' 是 Electron 能给的最高层级，比任务栏高。
+  try { bigmapWin.setAlwaysOnTop(true, 'screen-saver'); } catch {}
   safeLoad(bigmapWin, 'app://renderer/map.html?bigmap=1', '大地图');
   // **一失焦就消失**（用户 2026-11-23）：这个窗口只在"我在看地图"时存在。
   // 切到游戏、切到浏览器、点桌面 —— 只要焦点不在它身上就收起来。
@@ -5898,11 +7925,15 @@ function createBigMapWindow() {
   //    那样会"按 F7 闪一下就没了"）；
   //  · 延迟 120ms 再判断一次 isFocused()，避免点面板/切输入法这种瞬时失焦把它关掉。
   const openedAt = Date.now();
+  // 这次显示期间拿到过焦点吗 —— 焦点轮询据此判断"是不是用户切走了"（见 bigmapHadFocus）
+  bigmapWin.on('focus', () => { bigmapHadFocus = true; });
   bigmapWin.on('blur', () => {
     setTimeout(() => {
       if (!bigmapAlive()) return;
       if (bigmapNoAutoClose) return;   // 基准用：常驻对照期间不自动关
       if (Date.now() - openedAt < 500) return;
+      // 露脸 2 秒内不响应失焦（用户 2026-12-10：开图后游戏抢一次前台就被关掉）
+      if (Date.now() - bigmapShownAt < 2000) return;
       try { if (bigmapWin.isFocused()) return; } catch { return; }
       dismissBigMap('失焦');
     }, 120);
@@ -5913,14 +7944,31 @@ function createBigMapWindow() {
   //   ready-to-show = 窗口能显示的时刻（用户"看到东西"的下限）
   //   did-finish-load = 页面脚本跑完（地图数据还要再等一拍，见 renderer 里的 map switch）
   bigmapWin.once('ready-to-show', () => {
-    try { bigmapWin.show(); bigmapWin.focus(); } catch {}
-    appLog(`[bigmap] 窗口可显示 +${Date.now() - tCreate}ms`);
+    try {
+      // 显示前再把 bounds 钉一次：建窗时给过整屏，但 show 之前系统可能按 DPI / 任务栏
+      // 重算一遍，底部就漏出一条任务栏（用户 2026-12-07）。
+      const wa2 = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds;
+      bigmapWin.setBounds({ x: wa2.x, y: wa2.y, width: wa2.width, height: wa2.height });
+      bigmapWin.setAlwaysOnTop(true, 'screen-saver');   // 层级可能被重置，重新钉
+      // 2026-12-23：只用 showInactive 显示（不把键盘焦点交给地图），
+      // 显示后再把地图设为前台窗口（Win32 SetForegroundWindow，键盘焦点仍不在地图），
+      // 让游戏松开鼠标锁定。
+      if (!bigmapShown()) {
+        armBigmapShowClock();
+        try { bigmapWin.setFocusable(false); } catch {}
+        bigmapWin.showInactive();
+        try { bigmapWin.setAlwaysOnTop(true, 'screen-saver'); bigmapWin.moveTop(); } catch {}
+        armBigmapCloseKeys();
+        unlockMouseForBigMap('显示');
+      }
+    } catch {}
+    appLog(`[大地图] 窗口已就绪（耗时 ${Date.now() - tCreate}ms）`);
   });
   bigmapWin.webContents.once('did-finish-load', () => {
-    appLog(`[bigmap] 页面加载完成 +${Date.now() - tCreate}ms`);
+    appLog(`[大地图] 页面加载完成（耗时 ${Date.now() - tCreate}ms）`);
   });
-  bigmapWin.on('closed', () => { bigmapWin = null; stopBigmapFocusWatch(); stopBigmapIdleTimer(); broadcast({ bigmapOpen: false }); });
-  appLog('[bigmap] window created ' + w + 'x' + h);
+  bigmapWin.on('closed', () => { disarmBigmapCloseKeys(); restoreMouseAfterBigMap('窗口关闭'); bigmapWin = null; stopBigmapFocusWatch(); stopBigmapIdleTimer(); broadcast({ bigmapOpen: false }); repaintMiniAfterBigmap('window-closed'); });
+  appLog('[大地图] 创建窗口：' + w + '×' + h);
   return bigmapWin;
 }
 
@@ -5943,7 +7991,7 @@ async function gameForegroundNow() {
   if (autoShotHelper && !autoShotHelper.alive()) {
     try { autoShotHelper.stop(); } catch {}
     autoShotHelper = null;
-    appLog('[fg] 检测到助手已失效，准备重建');
+    appLog('[前台] 检测到助手已失效，准备重建');
   }
   if (autoShotHelper && typeof autoShotHelper.gameForeground === 'function') {
     try {
@@ -5954,15 +8002,30 @@ async function gameForegroundNow() {
   if (fgHelper && !fgHelper.alive()) {
     try { fgHelper.stop(); } catch {}
     fgHelper = null;
-    appLog('[fg] 前台助手已失效，准备重建');
+    appLog('[前台] 前台助手已失效，准备重建');
   }
   try {
-    if (!fgHelper) fgHelper = createKeyPressHelper({ log: (msg) => appLog('[fg] ' + msg) });
+    if (!fgHelper) fgHelper = createKeyPressHelper({ log: (msg) => appLog('[前台] ' + msg) });
     const v = await fgHelper.gameForeground();
     return (v === true || v === false) ? v : null;
   } catch {
     return null;
   }
+}
+
+/** 塔科夫进程在运行吗：true / false / null（问不到）。延迟装全局输入钩子用。 */
+async function gameRunningNow() {
+  if (autoShotHelper && !autoShotHelper.alive()) { try { autoShotHelper.stop(); } catch {} autoShotHelper = null; }
+  if (fgHelper && !fgHelper.alive()) { try { fgHelper.stop(); } catch {} fgHelper = null; }
+  let helper = autoShotHelper || fgHelper;
+  if (!helper || typeof helper.gameRunning !== 'function') {
+    try { if (!fgHelper) fgHelper = createKeyPressHelper({ log: (m) => appLog('[前台] ' + m) }); helper = fgHelper; } catch { helper = null; }
+  }
+  if (!helper || typeof helper.gameRunning !== 'function') return null;
+  try {
+    const v = await helper.gameRunning();
+    return (v === true || v === false) ? v : null;
+  } catch { return null; }
 }
 
 /**
@@ -5975,7 +8038,7 @@ async function mouseLockedNow() {
   if (fgHelper && !fgHelper.alive()) { try { fgHelper.stop(); } catch {} fgHelper = null; }
   const helper = autoShotHelper || fgHelper;
   const h = helper && typeof helper.mouseLocked === 'function' ? helper
-    : (() => { try { if (!fgHelper) fgHelper = createKeyPressHelper({ log: (m) => appLog('[fg] ' + m) }); return fgHelper; } catch { return null; } })();
+    : (() => { try { if (!fgHelper) fgHelper = createKeyPressHelper({ log: (m) => appLog('[前台] ' + m) }); return fgHelper; } catch { return null; } })();
   if (!h || typeof h.mouseLocked !== 'function') return null;
   try {
     const v = await h.mouseLocked();
@@ -5983,49 +8046,311 @@ async function mouseLockedNow() {
   } catch { return null; }
 }
 
+/**
+ * 把游戏窗口抢回前台（用户 2026-12-07）。
+ *
+ * 大地图是 alwaysOnTop 且打开时会 focus()，关掉之后 Windows **不一定**把激活权交回
+ * 全屏游戏 —— 玩家得先拿鼠标点一下游戏窗口才能继续操作角色，手感很别扭。
+ * 所以"快捷键打开的大地图被关掉"时显式把焦点还回去。
+ */
+async function focusGameNow() {
+  if (autoShotHelper && !autoShotHelper.alive()) { try { autoShotHelper.stop(); } catch {} autoShotHelper = null; }
+  if (fgHelper && !fgHelper.alive()) { try { fgHelper.stop(); } catch {} fgHelper = null; }
+  let helper = autoShotHelper || fgHelper;
+  if (!helper || typeof helper.focusGame !== 'function') {
+    try { if (!fgHelper) fgHelper = createKeyPressHelper({ log: (m) => appLog('[前台] ' + m) }); helper = fgHelper; } catch { helper = null; }
+  }
+  if (!helper || typeof helper.focusGame !== 'function') return 'err';
+  try { return await helper.focusGame(); } catch { return 'err'; }
+}
+
+/** 大地图是否处于“我们释放了鼠标锁”的状态（收起时要恢复） */
+let bigmapMouseReleased = false;
+
+/** 大地图关闭键（Esc/Tab）在显示期间临时走 globalShortcut：地图窗口不拿键盘焦点，
+ *  但系统热键不依赖焦点，能先于游戏把这两个键吞掉并关地图。 */
+const BIGMAP_CLOSE_ACCELS = ['Escape', 'Tab'];
+let bigmapCloseKeysArmed = false;
+function armBigmapCloseKeys() {
+  if (bigmapCloseKeysArmed || !bigmapAlive()) return;
+  bigmapCloseKeysArmed = true;
+  for (const acc of BIGMAP_CLOSE_ACCELS) {
+    try {
+      const label = acc === 'Escape' ? 'Esc' : acc;
+      const ok = globalShortcut.register(acc, () => {
+        if (bigmapShown()) dismissBigMap(label);
+      });
+      if (!ok) appLog(`[大地图] 关闭键 ${acc} 注册失败（回退到键盘钩子）`);
+    } catch (e) {
+      appLog(`[大地图] 关闭键 ${acc} 注册异常：${(e && e.message) || e}`);
+    }
+  }
+}
+function disarmBigmapCloseKeys() {
+  if (!bigmapCloseKeysArmed) return;
+  bigmapCloseKeysArmed = false;
+  for (const acc of BIGMAP_CLOSE_ACCELS) {
+    try { globalShortcut.unregister(acc); } catch {}
+  }
+}
+
+/**
+ * 大地图打开时：不抢前台、不动键盘焦点（键盘始终留在游戏里，按键抬起不丢），
+ * 只让常驻 PowerShell 助手把游戏锁住的鼠标释放出来（ClipCursor(NULL) + ShowCursor）。
+ * @returns {Promise<'ok'|'err'>}
+ */
+async function unlockMouseForBigMap(reason) {
+  if (autoShotHelper && !autoShotHelper.alive()) { try { autoShotHelper.stop(); } catch {} autoShotHelper = null; }
+  if (fgHelper && !fgHelper.alive()) { try { fgHelper.stop(); } catch {} fgHelper = null; }
+  let helper = autoShotHelper || fgHelper;
+  if (!helper || typeof helper.unlockMouse !== 'function') {
+    try { if (!fgHelper) fgHelper = createKeyPressHelper({ log: (m) => appLog('[前台] ' + m) }); helper = fgHelper; } catch { helper = null; }
+  }
+  if (!helper || typeof helper.unlockMouse !== 'function') return 'err';
+  let r = 'err';
+  try { r = await helper.unlockMouse(); } catch { r = 'err'; }
+  if (r === 'ok') {
+    if (bigmapShown()) bigmapMouseReleased = true;
+    appLog(`[大地图] ${reason}：释放鼠标锁定 → ok`);
+  } else {
+    appLog(`[大地图] ${reason}：释放鼠标锁定失败（${r}）`);
+  }
+  return r;
+}
+
+/** 大地图收起时：把鼠标裁剪矩形/光标显示状态恢复成打开前的样子。 */
+async function restoreMouseAfterBigMap(reason) {
+  if (!bigmapMouseReleased) return 'noop';
+  bigmapMouseReleased = false;
+  if (autoShotHelper && !autoShotHelper.alive()) { try { autoShotHelper.stop(); } catch {} autoShotHelper = null; }
+  if (fgHelper && !fgHelper.alive()) { try { fgHelper.stop(); } catch {} fgHelper = null; }
+  const helper = (autoShotHelper && typeof autoShotHelper.restoreMouse === 'function') ? autoShotHelper
+    : (fgHelper && typeof fgHelper.restoreMouse === 'function') ? fgHelper : null;
+  if (!helper) return 'err';
+  let r = 'err';
+  try { r = await helper.restoreMouse(); } catch { r = 'err'; }
+  appLog(`[大地图] ${reason}：恢复鼠标锁定 → ${r}`);
+  return r;
+}
+
+/** 异步还焦点：不阻塞收起流程，也不让 UI 等一次 PowerShell 往返 */
+function focusGameLater(reason) {
+  // 让出一拍再抢：窗口刚隐藏，Windows 还在处理激活切换，
+  // 立刻 SetForegroundWindow 会被前台锁挡住（表现就是"还是没回去"）。
+  setTimeout(() => {
+    focusGameNow().then((r) => {
+      if (r === 'ok') {
+        appLog(`[大地图] ${reason}：焦点已还给游戏`);
+      } else if (r === 'no') appLog(`[大地图] ${reason}：游戏没在运行，不归还焦点`);
+      else appLog(`[大地图] ${reason}：归还焦点给游戏失败（${r}）`);
+    }).catch(() => {});
+  }, 150);
+}
+
+/**
+ * 收起地图后把前台"盯"回游戏（用户 2026-12-10 晚复报：还是一开图就锁 Shift）。
+ *
+ * 第一版只做了"hide 前抢一次 + hide 后补一次"，用户这一轮日志证明不够：
+ *   `再按一次 → 先还焦点（fail）` → `隐藏（常驻）` → `焦点已还给游戏`
+ *   3 秒后又出现 `[焦点] main 获得焦点`
+ * 前台在我们自己的窗口和游戏之间来回倒；而前台不在游戏时，游戏**整块键盘都收不到**
+ * （Shift 只是玩家最先察觉的那个键）。GetForegroundWindow 查一次只是"过去时"，所以要盯着：
+ * 每 200ms 看一次，前台不是游戏就再抢；如果是我们自己的窗口抢到了，先 blur 再抢。
+ * 连抢 1.6 秒还抢不回来，就把常驻窗口**销毁**（退化成非常驻）—— 用户实测非常驻没有这毛病，
+ * 宁可下次按快捷键重新建窗，也不留一个隐形窗口占着前台。
+ *
+ * 只在局内做（局外切窗口是玩家自己的操作，别去抢）。
+ */
+function ensureGameForegroundAfterMap(reason, force = false) {
+  if (!force && !inRaidNow()) return;
+  const startedAt = Date.now();
+  let tries = 0;
+  const tick = async () => {
+    tries += 1;
+    let fg = null;
+    try { fg = await gameForegroundNow(); } catch { fg = null; }
+    if (fg === true) {
+      appLog(`[大地图] ${reason}：已确认游戏在前台（第 ${tries} 次，耗时 ${Date.now() - startedAt}ms）`);
+      return;
+    }
+    // 我们自己的窗口拿了前台：先松开，再抢（否则前台锁会把抢的请求挡回去）
+    let ours = null;
+    try { ours = BrowserWindow.getFocusedWindow(); } catch {}
+    if (ours) { try { ours.blur(); } catch {} }
+    try { await focusGameNow(); } catch {}
+    if (tries >= 8) {
+      // 2026-12-10 撤回旧版"交不回前台就销毁常驻窗口"：用户报"常驻设置被搞坏了"——
+      // 开着常驻却不断被退化成非常驻、窗口重建，M 一按就新建（日志 window created）。
+      // 常驻是用户显式设置，不能因为一次前台抖动就擅自关掉。抢不回来就停手，
+      // 别再反复 focus/blur 折腾（那本身就会把 Shift 状态搅乱）。
+      appLog(`[大地图] ${reason}：无法把前台交回游戏，停止重试（保留常驻窗口，不再销毁）`);
+      return;
+    }
+    setTimeout(tick, 200);
+  };
+  setTimeout(tick, 120);
+}
+
 // **需要走系统热键（globalShortcut）的功能**（用户 2026-11-26）：
 // 塔科夫用 Raw Input，uiohook 这种低级键盘钩子**在游戏里收不到按键** ——
-// 实测：只有本软件窗口是焦点时才响应。大地图和识物都必须能在游戏里按，所以都走系统热键。
-// 代价是 globalShortcut 会全局吞键，因此按前台状态动态注册/注销（切出去就还回去）。
-const SYSTEM_HOTKEY_NAMES = ['bigMapHotkey'];
+// 实测：只有本软件窗口是焦点时才响应。所以这几个键走系统热键，能全局吞键；
+// 代价是吞键，因此必须"按需占用、切出去还回去"。
+//
+// **2026-12-07 每个键的门控不一样（用户明确要求，别一刀切）**：
+//   大地图 M     'game-locked' —— **游戏是前台 + 鼠标锁着（正在操作角色）**才占用。
+//                                局外菜单/背包里鼠标是解锁的，这时 M 必须还是普通 M；
+//                                切到浏览器更不用说，立刻还回去（用户 2026-12-07 复报：
+//                                「设为 M 的时候还是完全绑架了 M」）。
+//   自动截图 F4  'game'    —— 只在**游戏是前台窗口**时占用，切出去立刻还回去
+//   小地图 F6    'focused' —— 游戏是前台、或本软件是焦点时占用
+// 识物 F3 不在这里：它要的是"鼠标**没锁**才响应"，走 uiohook 监听（见 registerLetterHotkey）。
+// 健身宏 F9 也不在这里：同样"只在游戏前台"，走 uiohook（不吞键）。
+const SYSTEM_HOTKEY_GATE = {
+  bigMapHotkey: 'game-locked',
+  autoShotHotkey: 'game',
+  miniHotkey: 'focused',
+};
+const SYSTEM_HOTKEY_NAMES = Object.keys(SYSTEM_HOTKEY_GATE);
 const SYSTEM_HOTKEY_ACTIONS = {
   bigMapHotkey: () => toggleBigMap(true),
+  autoShotHotkey: () => toggleAutoShot(),
+  miniHotkey: () => toggleMiniVisible(),
 };
 const systemHotkeyLive = new Map();   // name -> 当前是否已注册
+const systemHotkeyLastFire = new Map();   // name -> 最近一次触发时间（两路都收到同一按键时只执行一次）
+/**
+ * 系统热键动作统一入口：globalShortcut 和 uiohook 可能同时看到同一次按键，
+ * 250ms 内只执行第一次。这样不需要读取 Shift 状态来区分两条路。
+ */
+function fireSystemHotkeyOnce(name, action) {
+  const now = Date.now();
+  if (now - (systemHotkeyLastFire.get(name) || 0) < 250) return false;
+  systemHotkeyLastFire.set(name, now);
+  action();
+  return true;
+}
 let systemHotkeyTimer = null;
 let systemHotkeyBusy = false;
+const systemHotkeyFailLogged = new Set();   // 注册失败只报一次，别每秒刷屏
 
-async function syncSystemHotkeysForForeground() {
+/**
+ * 按门控同步系统热键的占用状态（每 800ms 一轮）。
+ *
+ * 三条门控依据：
+ *   'game-locked' —— **游戏在前台 且 鼠标被锁住**（正在操作角色）。大地图 M 用这条：
+ *                    局外菜单里鼠标是解锁的，M 必须还能正常打字（用户 2026-12-07）。
+ *   'locked'      —— 只看鼠标锁定（目前没有键用它，留着给以后）
+ *   'focused'     —— 游戏是前台窗口，或本软件自己在前台
+ *
+ * @param {boolean} [force] 预留：换键后立刻同步（目前只影响日志，不节流）
+ */
+async function syncSystemHotkeysForLock(force) {   // eslint-disable-line no-unused-vars
   if (systemHotkeyBusy) return;
   systemHotkeyBusy = true;
   try {
+    const active = (name) => HOTKEY_SLOTS[name] && HOTKEY_SLOTS[name].now;
+    // 已经交给 uiohook 监听的键不需要 globalShortcut，也就不用每轮去查前台/鼠标锁。
+    const needsGlobal = (name) => {
+      const acc = active(name);
+      return !!(acc && !(uiohook && letterAccelParts(acc)));
+    };
+    const needLock = SYSTEM_HOTKEY_NAMES.some((n) => {
+      const g = SYSTEM_HOTKEY_GATE[n];
+      return (g === 'locked' || g === 'game-locked') && needsGlobal(n);
+    });
+    const needFocus = SYSTEM_HOTKEY_NAMES.some((n) => SYSTEM_HOTKEY_GATE[n] === 'focused' && needsGlobal(n));
+    const needGame = SYSTEM_HOTKEY_NAMES.some((n) => {
+      const g = SYSTEM_HOTKEY_GATE[n];
+      return (g === 'game' || g === 'game-locked') && needsGlobal(n);
+    });
+
+    let locked = null;
     let fg = null;
-    try { fg = await gameForegroundNow(); } catch { fg = null; }
-    // 拿不到前台信息（助手没起来）就保持现状，别因为查不到就把热键关了
-    if (fg !== true && fg !== false) return;
-    const want = fg === true;
+    let ours = false;
+    if (needFocus || needGame) {
+      try { fg = await gameForegroundNow(); } catch { fg = null; }
+    }
+    // 鼠标锁定只在"游戏确实在前台"时才值得查：game-locked 在游戏不在前台时
+    // 根本不会占用，先查锁定纯属多花一次助手往返（800ms 一轮，能省就省）。
+    if (needLock && fg !== false) { try { locked = await mouseLockedNow(); } catch { locked = null; } }
+    if (needFocus) {
+      try { ours = !!BrowserWindow.getFocusedWindow(); } catch { ours = false; }
+    }
+
     for (const name of SYSTEM_HOTKEY_NAMES) {
       const slot = HOTKEY_SLOTS[name];
       const accel = slot && slot.now;
       if (!accel) continue;
+      // 2026-12-23 定稿：字母/数字/F 键（含 Shift+普通键）一律走 uiohook 监听，
+      // 不再用 globalShortcut 注册；这里跳过，避免系统层吞键。
+      if (uiohook && letterAccelParts(accel)) {
+        if (systemHotkeyLive.get(name)) {
+          try { globalShortcut.unregister(accel); } catch {}
+          systemHotkeyLive.delete(name);
+        }
+        continue;
+      }
+      const gate = SYSTEM_HOTKEY_GATE[name];
+
+      let want;
+      if (gate === 'locked') {
+        // 拿不到锁定状态（助手没起来 / 超时）就保持现状 —— 别因为查不到就把热键关了，
+        // 那会让用户觉得"按了没反应"，比偶尔多占用一次键严重得多。
+        if (locked !== true && locked !== false) continue;
+        want = locked === true;
+      } else if (gate === 'game-locked') {
+        // 游戏不在前台：**直接放行**，这一步不依赖鼠标状态（用户 2026-12-07）
+        if (fg === false) want = false;
+        // 前台查不到：保持现状，别乱抢键
+        else if (fg !== true) continue;
+        // 游戏在前台，但鼠标没锁（局外菜单 / 背包 / 打字框）：还回去
+        else if (locked === false) want = false;
+        else if (locked === true) want = true;
+        else continue;   // 锁定状态查不到：保持现状
+      } else if (gate === 'game') {
+        // 只看"游戏是不是前台窗口"（用户 2026-12-07）：切到浏览器/聊天框立刻还键。
+        if (fg !== true && fg !== false) continue;
+        want = fg === true;
+      } else {
+        // 'focused'：前台查不到时至少还能靠"本软件是否有焦点"判断；
+        // 两个都查不到就保持现状。
+        if (fg !== true && fg !== false && !ours) continue;
+        want = fg === true || ours;
+      }
       if ((systemHotkeyLive.get(name) || false) === want) continue;
+
+      // 2026-12-23 定稿：系统热键按用户配置的组合原样注册（不再拼接 Shift+变体，也不再剥 Shift）。
+      // F1~F12 的 Shift 已在 applyHotkey 归一化时剥掉；字母/数字的 Shift 语义由
+      // handleLetterHotkey 按本次按键事件判断。触发后不再补发任何修饰键释放。
+      const combos = [accel];
       try {
         if (want) {
           const action = SYSTEM_HOTKEY_ACTIONS[name];
-          // globalShortcut.register 失败**不抛异常，只返回 false**（被别的程序抢了 F3 就是这种情况），
-          // 原来不检查返回值 → 静默失效、日志里什么都看不到（用户 2026-11-26 反馈"只有他按不出来"）
-          const ok = globalShortcut.register(accel, action);
+          let ok = false;
+          for (const acc of combos) {
+            let one = false;
+            try { one = globalShortcut.register(acc, () => fireSystemHotkeyOnce(name, action)); } catch {}
+            if (one) ok = true;
+          }
           if (!ok) {
-            appLog(`[hotkey] ${name}=${accel} 注册失败：被其他程序占用（换一个键试试）`);
+            // 只在第一次失败时报，之后保持沉默（每秒一条"被占用"会把日志刷烂；
+            // 之前那条其实是被我们自己占的，纯误报）
+            if (!systemHotkeyFailLogged.has(name)) {
+              appLog(`[热键] ${name} ${accel} 占用失败：可能被其他程序占用（状态变化后会自动重试）`);
+              systemHotkeyFailLogged.add(name);
+            }
             continue;
           }
+          systemHotkeyFailLogged.delete(name);
         } else {
-          globalShortcut.unregister(accel);
+          for (const acc of combos) { try { globalShortcut.unregister(acc); } catch {} }
         }
         systemHotkeyLive.set(name, want);
-        appLog(`[hotkey] ${name}=${accel} ${want ? '已占用（游戏在前台）' : '已释放（游戏不在前台）'}`);
-      } catch (e) {
-        appLog(`[hotkey] ${name}=${accel} 注册/注销失败：${(e && e.message) || e}`);
+        const why = gate === 'game-locked' ? '游戏在前台且正在操作角色'
+          : gate === 'locked' ? '操作角色'
+            : gate === 'game' ? '游戏在前台' : '游戏/本软件在前台';
+              } catch (e) {
+        appLog(`[热键] ${name} ${accel} 注册或注销失败：${(e && e.message) || e}`);
       }
     }
   } finally {
@@ -6034,6 +8359,16 @@ async function syncSystemHotkeysForForeground() {
 }
 
 async function toggleBigMap(fromHotkey, opts = {}) {
+  // 「启用大地图」总开关（用户 2026-12-21，默认开）：关掉后快捷键和顶栏按钮都不开图；
+  // 已经开着的话按一次就收掉，免得设置关了还留一个全屏窗口。
+  if (settings && settings.bigmapEnabled === false) {
+    if (bigmapAlive()) dismissBigMap('总开关已关闭');
+    appLog('[大地图] 已关闭，忽略开图');
+    return false;
+  }
+  // 开图聚焦策略（2026-12-23 根治）：程序**永不**把前台从游戏切到地图。
+  // 只用 showInactive 显示、也不事后补发任何修饰键 keyup；焦点一直留在游戏，
+  // 玩家按键的 down/up 都在游戏内完成（Shift 卡死的源头被移除）。
   // **已经开着 -> 先关，不管焦点在哪**（用户 2026-11-23）。
   // 顺序很重要：大地图有焦点时游戏必然不是前台，如果先做前台判断，
   // 这里会直接 return，变成"在窗口里按 F7 关不掉"。
@@ -6052,23 +8387,38 @@ async function toggleBigMap(fromHotkey, opts = {}) {
       });
     } catch {}
     if (!visible || !onScreen) {
-      appLog(`[bigmap] 窗口存在但不可见(visible=${visible})/在屏幕外(onScreen=${onScreen}) → 重新显示`);
+      appLog(`[大地图] 窗口不可见或跑到屏幕外（可见：${visible ? '是' : '否'}，在屏幕内：${onScreen ? '是' : '否'}），重新显示`);
+      // 常驻模式「藏起来再按 M 重新显示」以前跳过了前台检查 —— 焦点在浏览器/桌面按 M
+      // 也会把地图亮出来（用户 2026-12-10）。这里补上，和"新建窗口"走同一个判断。
+      if (!(await bigmapOpenAllowed(fromHotkey, opts))) return false;
       try {
         const wa = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds;
         bigmapWin.setBounds({ x: wa.x, y: wa.y, width: wa.width, height: wa.height });
-        bigmapWin.show();
-        bigmapWin.focus();
+        armBigmapShowClock();
+        // 2026-12-23 根治：只用 showInactive 显示，永不自动聚焦。
+        // 大地图窗口永远不可聚焦（焦点只留在游戏/主窗口）。
+        try { bigmapWin.setFocusable(false); } catch {}
+        bigmapWin.showInactive();
+        // 置顶必须在 showInactive 之后钉（2026-12-23：第二次打开拖不动地图）。
+        // 隐藏时先 setAlwaysOnTop(false) 会把窗口的置顶状态弄丢：再显示时窗口看得见，
+        // 但鼠标事件落到下面的游戏窗口上（拖动/点击都没反应）。显示后补置顶 + moveTop。
+        try { bigmapWin.setAlwaysOnTop(true, 'screen-saver'); bigmapWin.moveTop(); } catch {}
+        armBigmapCloseKeys();
+        unlockMouseForBigMap('重新显示');
         // 常驻模式藏起来时开了节流，露出来就得关回去（否则动画/滚动会掉帧）
         try { bigmapWin.webContents.setBackgroundThrottling(false); } catch {}
         // **监视必须重启**：dismissBigMap 收起时会 stopBigmapFocusWatch，
         // 不在这里重新开，常驻模式第二次打开之后就再也"回游戏自动收起"了。
         startBigmapFocusWatch();
         stopBigmapIdleTimer();   // 又打开了：空闲计时清零
+        bigmapOpenedByHotkey = !!fromHotkey;   // 关掉时据此决定要不要把焦点还给游戏
         broadcast({ bigmapOpen: true });
         return true;
-      } catch (e) { appLog('[bigmap] 重新显示失败：' + ((e && e.message) || e)); }
+      } catch (e) { appLog('[大地图] 重新显示失败：' + ((e && e.message) || e)); }
     }
-    dismissBigMap('再按一次');
+    const openedByHotkey = bigmapOpenedByHotkey;
+    bigmapOpenedByHotkey = false;
+    dismissBigMap('再按一次', { restoreFocus: openedByHotkey });
     return false;
   }
 
@@ -6080,36 +8430,23 @@ async function toggleBigMap(fromHotkey, opts = {}) {
   // 鼠标被游戏锁住就说明游戏在前台且正在操作人物，这里再查一次前台纯属重复，
   // 而 gameForegroundNow() 靠进程名比对（反作弊/子进程/大小写都可能让它误判），
   // 误判一次地图就打不开。所以字母热键传 mouseLockedTrusted，直接跳过这道判断。
-  if (fromHotkey && !opts.mouseLockedTrusted) {
-    const fg = await gameForegroundNow();
-    if (fg === false) {
-      appLog('[bigmap] 游戏不在前台，忽略这次按键');
-      return false;
-    }
-    if (fg === null) {
-      // 拿不到前台信息（助手没起来）：退回"在局内 + 我们自己的窗口没焦点"
-      let ours = null;
-      try { ours = BrowserWindow.getFocusedWindow(); } catch {}
-      if (ours || !inRaidNow()) {
-        appLog('[bigmap] 拿不到前台信息，按保守策略忽略');
-        return false;
-      }
-    }
-  }
+  if (!(await bigmapOpenAllowed(fromHotkey, opts))) return false;
 
   // 2026-12-01 移除「仅在操作人物时打开大地图」开关（用户：「这个设置去掉，不生效」）。
   // 无边框/窗口模式下游戏一直 clip 光标，"鼠标锁住"几乎恒为真，这个门控既拦不住误触，
   // 又会在 helper 超时错位时把 F7 一起拦掉。现在快捷键任何时候都能开地图；
   // 顶栏按钮本来就不受此限。mouseLockedForHotkey 仍留给识物的"没锁才响应"用。
 
+  // 新建窗口那条路：createBigMapWindow() 里已经把 show / 焦点 / 监视 / 空闲计时都办好
   createBigMapWindow();
+  bigmapOpenedByHotkey = !!fromHotkey;   // 关掉时据此决定要不要把焦点还给游戏
   broadcast({ bigmapOpen: true });
   return true;
 }
 
 function createMiniWindow(reason = 'startup') {
   // 总开关关着就别建窗（启动 / 顶栏 / 自动开图 / 设置页都可能走到这里）
-  if (settings && settings.miniRadar === false) { miniLog(`create(${reason}): radar disabled -> skip`); return null; }
+  if (settings && settings.miniRadar === false) { miniLog('小地图功能已关闭，不创建窗口'); return null; }
   if (miniWin && !miniWin.isDestroyed()) {
     miniHidden = false;
     // showInactive：雷达是"贴边挂着看"的窗口，任何时候都不该把游戏/其他程序的焦点抢走
@@ -6119,7 +8456,7 @@ function createMiniWindow(reason = 'startup') {
     miniWin.moveTop();
     try { miniWin.webContents.invalidate(); } catch {}
     applyMiniClickThrough();
-    miniLog(`reuse (${reason}) visible=${miniWin.isVisible()}`);
+    miniLog(`复用已有窗口（${miniWhyCn(reason)}，当前${miniWin.isVisible() ? '可见' : '隐藏'}）`);
     broadcastMiniStatus();
     return miniWin;
   }
@@ -6165,14 +8502,27 @@ function createMiniWindow(reason = 'startup') {
     // 建窗那一瞬间把窗口亮出来并抢一次焦点 —— 玩家看到的就是"进局时游戏突然掉焦、
     // 回来输入法变成中文"。
     show: false,
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
+    // **小地图永远不许被节流**（用户 2026-12-11：「打开大地图之后，再截屏更新坐标，
+    // 小地图就不刷新了，重新打开小地图才好」）。
+    // 大地图是整屏置顶窗口，一打开小地图就被完全遮住 —— Chromium 判定它"不可见"，
+    // 合成器不再出帧。此时坐标早就通过 state 更新进 DOM 了，屏幕上却还是那张旧图，
+    // 直到窗口被重建/重新显示才 invalidate() 一次（`createMiniWindow` 复用分支里那句）。
+    // 大地图自己建窗时就是 backgroundThrottling:false（见 createBigmapWindow），
+    // 小地图作为常驻 HUD 更没有理由省这点 CPU。
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      backgroundThrottling: false,
+    },
   });
   miniWin.setIgnoreMouseEvents(false);
   miniIgnoreMouse = false;
   try { miniWin.setFocusable(false); } catch {}
   // 不透明窗口 + 圆形雷达：把窗口裁成圆形（含两个按钮区），圆外不再露方块背景。
   // 透明窗口本来就靠 CSS 圆形 + 透明背景，不需要裁。
-  miniLog(`created (${reason}) bounds=${JSON.stringify(miniWin.getBounds())}`);
+  const mb = miniWin.getBounds();
+  miniLog(`创建窗口（${miniWhyCn(reason)}）：位置 ${mb.x},${mb.y}，大小 ${mb.width}×${mb.height}`);
   safeLoad(miniWin, 'app://renderer/minimap.html', '小地图');
   // 不透明 + 圆形：建窗后立刻裁成圆（尺寸此时已定；后面每次 resize 都会重算）
   applyMiniWindowShape(miniWin);
@@ -6184,12 +8534,12 @@ function createMiniWindow(reason = 'startup') {
   // 建好之后才到。不校验就会把 miniWin 清成 null —— 新窗口变成"没人管的孤儿"，看门狗也找不到它。
   const selfWin = miniWin;
   miniWin.on('closed', () => {
-    if (miniWin !== selfWin) { miniLog('closed (已被新窗口替换，忽略)'); return; }
-    miniLog('closed'); stopMiniDrag('closed'); stopMiniPan('closed'); stopMiniUnlockWatch(); miniWin = null; miniHidden = false; broadcastMiniStatus();
+    if (miniWin !== selfWin) { miniLog('窗口已关闭（已被新窗口替换，忽略）'); return; }
+    miniLog('窗口已关闭'); stopMiniDrag('closed'); stopMiniPan('closed'); stopMiniUnlockWatch(); miniWin = null; miniHidden = false; broadcastMiniStatus();
   });
-  miniWin.on('hide', () => { miniHidden = true; stopMiniDrag('hide'); stopMiniPan('hide'); miniLog('hide'); broadcastMiniStatus(); });
-  miniWin.on('show', () => { miniHidden = false; miniLog('show'); miniReassert(); });
-  miniWin.on('minimize', () => { miniLog('minimize -> restore'); try { miniWin.restore(); } catch {} });
+  miniWin.on('hide', () => { miniHidden = true; stopMiniDrag('hide'); stopMiniPan('hide'); miniLog('窗口已隐藏'); broadcastMiniStatus(); });
+  miniWin.on('show', () => { miniHidden = false; miniLog('窗口已显示'); miniReassert(); });
+  miniWin.on('minimize', () => { miniLog('窗口被最小化，已恢复'); try { miniWin.restore(); } catch {} });
   miniWin.on('moved', () => {
     // 非拖动路径（系统/其他代码）移动后也记住位置
     if (!miniDrag && miniAlive()) {
@@ -6199,14 +8549,14 @@ function createMiniWindow(reason = 'startup') {
   });
   miniWin.on('focus', () => {
     // 透明无边框窗口在 Windows 上被点击/激活后可能不重绘（表现为"窗口突然没了"）
-    // [focus] tag 和主窗口那两行一致，排查"输入法为什么跳了"时一条 grep 就能串起来
-    miniLog('[focus] 小地图获得焦点 -> invalidate + reassert');
+    // [焦点] tag 和主窗口那两行一致，排查"输入法为什么跳了"时一条 grep 就能串起来
+    miniLog('小地图获得焦点，重绘并重新置顶');
     try { miniWin.webContents.invalidate(); } catch {}
     miniReassert();
   });
-  miniWin.on('blur', () => { miniLog('blur'); stopMiniDrag('blur'); miniReassert(); });
-  miniWin.on('unresponsive', () => { miniLog('unresponsive'); stopMiniDrag('unresponsive'); stopMiniPan('unresponsive'); });
-  miniWin.on('responsive', () => miniLog('responsive'));
+  miniWin.on('blur', () => { miniLog('小地图失去焦点'); stopMiniDrag('blur'); miniReassert(); });
+  miniWin.on('unresponsive', () => { miniLog('小地图无响应'); stopMiniDrag('unresponsive'); stopMiniPan('unresponsive'); });
+  miniWin.on('responsive', () => miniLog('小地图恢复响应'));
   /**
    * 把建好但还没亮出来的小地图显示出来（show:false 建窗，所以必须有人来"亮"它）。
    * 用 showInactive：雷达是挂着看的，任何时候都不抢焦点。
@@ -6225,25 +8575,25 @@ function createMiniWindow(reason = 'startup') {
     broadcastMiniStatus();
   };
   // ready-to-show 在透明窗口上不保证来（Electron 文档明说），所以 did-finish-load 再兜一次
-  miniWin.once('ready-to-show', () => { miniLog('ready-to-show -> showInactive'); revealMini(); });
+  miniWin.once('ready-to-show', () => { miniLog('窗口就绪，显示小地图'); revealMini(); });
   miniWin.webContents.on('did-finish-load', () => {
-    miniLog('did-finish-load');
+    miniLog('页面加载完成');
     try { miniWin.webContents.invalidate(); } catch {}
     applyMiniClickThrough();
     revealMini(); // 兜底：ready-to-show 没来也照样亮出来
     miniReassert();
   });
   miniWin.webContents.on('did-fail-load', (_e, code, desc, url) => {
-    miniLog(`did-fail-load ${code} ${desc} ${url} -> reload`);
+    miniLog(`页面加载失败（${code} ${desc}），准备重新加载`);
     stopMiniDrag('did-fail-load');
     stopMiniPan('did-fail-load');
     setTimeout(() => { if (miniAlive()) miniWin.webContents.reload(); }, 800);
   });
   miniWin.webContents.on('render-process-gone', (_e, details) => {
-    miniLog('render-process-gone ' + JSON.stringify(details));
+    miniLog('小地图渲染进程结束：' + ((details && details.reason) || '未知原因'));
     stopMiniDrag('render-gone');
     stopMiniPan('render-gone');
-    setTimeout(() => { if (miniAlive()) { miniLog('reload after crash'); miniWin.webContents.reload(); } }, 500);
+    setTimeout(() => { if (miniAlive()) { miniLog('崩溃后重新加载'); miniWin.webContents.reload(); } }, 500);
   });
   broadcastMiniStatus();
   return miniWin;
@@ -6361,7 +8711,7 @@ function shapeOcrBoxFrame(win) {
     ]);
     return true;
   } catch (e) {
-    appLog('[ocr-box] setShape 失败，跳过显示（避免实心方块盖住物品名）：' + ((e && e.message) || e));
+    appLog('[查价] 设置窗口形状失败，跳过显示（避免实心方块盖住物品名）：' + ((e && e.message) || e));
     return false;
   }
 }
@@ -6440,7 +8790,8 @@ function ocrPriceHeight(payload) {
   // 认到物品就一定有「跳蚤价」那一行（没成交价时写「无」，行照样占位）。
   // 认不到物品时只有一行「未匹配到物品」。
   const matched = !!(payload && payload.name);
-  let h = 68; // 卡片外边距/内边距 + 标题行（26px 的「搜」按钮撑起来的）
+  // 84 = 卡片外边距/内边距 + 顶部「右键关闭」提示（12 + 4 - 2）+ 标题行（26px 的「搜」按钮撑起来的）
+  let h = 84;
   if (matched) h += 24;          // 跳蚤价那一行字号 15px，比普通行高（写「无」时也是这一行）
   else h += 20;                  // "未匹配到物品"那一行
   if (m.sell && m.sell.length) h += 22;
@@ -6448,10 +8799,40 @@ function ocrPriceHeight(payload) {
   if (m.buy && m.buy.length) h += 22;
   const nd = (payload && payload.needs) || {};
   const rows = (nd.rows || []).length;
-  const more = (nd.more && nd.more.tasks ? 1 : 0) + (nd.more && nd.more.hideout ? 1 : 0);
   // .needs 块：margin-top 6 + padding-top 6；每条 .need 是 line-height 18 + 上下 padding 1+1
-  if (rows || more) h += 12 + (rows + more) * 20;
-  return Math.max(120, Math.min(560, Math.round(h)));
+  if (rows) h += 12 + rows * 20;
+  // **上限跟着工作区走，不再写死 560**（用户 2026-12-07：「直接全部显示」）：
+  // 需求全部列出后单件物品能有 25 条以上，560 会把后半截连圆角一起裁掉。
+  // 内容真比屏幕高时只能贴满工作区（浮窗不滚动），至少不会画出屏幕外。
+  const maxH = (ocrAnchor && ocrAnchor.workArea && ocrAnchor.workArea.height)
+    ? Math.max(120, ocrAnchor.workArea.height - 24)
+    : 900;
+  // 底部计数面板：展开约 62px（两行 + 边框），收起约 24px。
+  // 浮窗加载后会用真实高度回报（ocrResize）修正，这里给个不闪的初值。
+  if (nd.collect && (nd.collect.need || nd.collect.firNeed || nd.collect.have || nd.collect.firHave)) h += 62;
+  return Math.max(120, Math.min(maxH, Math.round(h)));
+}
+
+/**
+ * 查价浮窗的尺寸必须跟着**软件缩放**走（用户 2026-12-07：110~150% 缩放时内容被裁，
+ * 100% 正常）。根因：Electron 的 zoomFactor 是按 origin 记的，浮窗和主窗口同属
+ * `app://renderer`，主窗口 setZoomFactor(uiScale) 之后浮窗也一起缩放了；
+ * 而 `setSize` 要的是 DIP，渲染层报的是 CSS px，两者差一个缩放系数 z：
+ *   DIP = CSS px × z
+ * 不乘这个 z，窗口就会矮一截，正好切在「收购价」那行。
+ * 宽度同理：窗口宽度也要 ×z，CSS 宽度才还是 360，排版和 100% 时一致。
+ */
+const OCR_POPUP_W = 360;
+function ocrPopupZoom() {
+  let z = 0;
+  try { if (ocrPriceWin && !ocrPriceWin.isDestroyed()) z = ocrPriceWin.webContents.getZoomFactor(); } catch {}
+  if (!(z > 0)) z = Number(settings && settings.uiScale) || 1;
+  return Math.max(1, Math.min(3, z));
+}
+/** 估算尺寸（DIP）：估算公式按 100% 写，乘上缩放系数才是窗口该有的 DIP */
+function ocrPopupSize(payload) {
+  const z = ocrPopupZoom();
+  return { w: Math.round(OCR_POPUP_W * z), h: Math.round(ocrPriceHeight(payload) * z) };
 }
 
 function showOcrPriceWin(payload) {
@@ -6460,8 +8841,9 @@ function showOcrPriceWin(payload) {
   // 加载完要把**最后**那一份补发过去。不记的话，先弹的"正在加载"提示会在
   // 加载完成时把已经算好的查价结果盖回去（加载慢的机器上真会遇到）。
   ocrPricePayload = payload;
+  const size0 = ocrPopupSize(payload);
   if (ocrPriceWin && !ocrPriceWin.isDestroyed()) {
-    try { ocrPriceWin.setSize(360, ocrPriceHeight(payload)); } catch {}
+    try { ocrPriceWin.setSize(size0.w, size0.h); } catch {}
     ocrPriceWin.webContents.send('ocr:result', payload);
     return ocrPriceWin;
   }
@@ -6470,9 +8852,9 @@ function showOcrPriceWin(payload) {
   // 检测到软件渲染 / 沙箱已关就改用不透明窗口：圆角外是纯色方块（丑一点），但至少内容能看到。
   // 判定统一走 shouldUseOpaqueWindows()，别再各处自己算一遍（2026-11-30 修）。
   const popupTransparent = !shouldUseOpaqueWindows(true);
-  appLog(`[ocr-popup] 建窗 透明=${popupTransparent}`);
+  appLog(`[查价] 创建查价浮窗（透明：${popupTransparent ? '是' : '否'}）`);
   ocrPriceWin = new BrowserWindow({
-    width: 360, height: ocrPriceHeight(payload),
+    width: size0.w, height: size0.h,
     show: false,                 // 建窗 ≠ 显示：否则第一次查价会把任务栏顶出来、游戏掉焦点
     frame: false, transparent: popupTransparent, resizable: false, movable: false,
     skipTaskbar: true, alwaysOnTop: true, hasShadow: false, focusable: true,
@@ -6485,14 +8867,14 @@ function showOcrPriceWin(payload) {
   // 窗口是 transparent 的，页面一旦加载失败或脚本报错，用户看到的就是"什么都没有"，
   // 而 app.log 也一片干净。这两条监听把原因留痕。
   ocrPriceWin.webContents.on('did-fail-load', (_e, code, desc, url) => {
-    appLog(`[ocr-popup] 加载失败 ${code} ${desc} ${url}`);
+    appLog(`[查价] 浮窗加载失败（${code} ${desc}）：${url}`);
   });
   ocrPriceWin.webContents.on('console-message', (event, level, message) => {
     const lvl = typeof level === 'object' ? level.level : level;
-    if (lvl === 3 || lvl === 'error') appLog('[ocr-popup:error] ' + message);
+    if (lvl === 3 || lvl === 'error') appLog('[查价] 浮窗页面报错：' + message);
   });
   ocrPriceWin.webContents.once('did-finish-load', () => {
-    appLog('[ocr-popup] 页面加载完成');
+    appLog('[查价] 查价浮窗加载完成');
     // 闲置销毁可能在加载完成前就把它干掉了（极端情况），别对着死窗口 send
     if (!ocrPriceWin || ocrPriceWin.isDestroyed()) return;
     // 补发"最新"那一份（不一定是建窗时传进来的那份，见上面的 ocrPricePayload）
@@ -6508,6 +8890,43 @@ function ocrPriceHtml() {
     html,body { background: transparent; overflow: hidden; font-family: "Microsoft YaHei","Segoe UI",sans-serif; user-select: none; }
     .card { margin: 6px; padding: 10px 12px; border-radius: 8px; background: rgba(11,14,19,0.92); border: 1px solid rgba(255,255,255,0.10); color: #e6e9ef; box-shadow: 0 4px 18px rgba(0,0,0,0.5); }
     .head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+    /* 顶部淡淡的关闭提示（用户 2026-12-17）：浮窗没有关闭按钮，在窗口上方空白处写「右键关闭」 */
+    .close-hint { margin: -2px 0 4px; text-align: center; font-size: 10px; line-height: 12px; letter-spacing: 1px; color: rgba(154,163,178,0.45); }
+    /* 计数面板：浮窗下方独立一块，占满宽度；顶边中间的箭头一键展开/收起。
+       用户 2026-12-15 给的手绘图就是这个布局 —— 放右侧会把价格区挤烂。 */
+    /* 有计数面板时主卡片下沿贴死、方角；没有时恢复圆角 + 下边距 */
+    body.has-count .card { margin-bottom: 0; border-radius: 8px 8px 0 0; }
+    #count-panel {
+      position: relative; margin: 0 6px 6px; padding: 13px 10px 8px;
+      border: 1px solid rgba(255,255,255,0.12); border-top: 1px solid rgba(255,255,255,0.10);
+      border-radius: 0 0 8px 8px; background: rgba(11,14,19,0.92);
+    }
+    /* 只有这件物品存在「战局内带出」需求时整块变红 */
+    #count-panel.fir { border-color: rgba(248,113,113,0.55); border-top-color: rgba(248,113,113,0.30); }
+    #count-panel.hidden { display: none; }
+    body.has-count #count-panel { margin-top: 0; }
+    /* 收缩态：整块面板消失，只留中间那个小箭头（用户 2026-12-15）；
+       高度留 14px 让箭头整个落在窗口内，不再挂到窗口外面（用户 2026-12-17） */
+    #count-panel.collapsed {
+      padding: 0; height: 14px; border: 0; background: transparent;
+    }
+    #count-panel.collapsed .cp-body { display: none; }
+    /* 面板没了，箭头自己是个完整的小 tab */
+    #count-panel.collapsed .cp-handle {
+      border: 1px solid rgba(255,255,255,0.14); border-radius: 4px;
+    }
+    #count-panel.collapsed.fir .cp-handle { border-color: rgba(248,113,113,0.4); }
+    .cp-handle {
+      position: absolute; top: 0; left: 50%; transform: translate(-50%, 0);
+      min-width: 30px; height: 11px; padding: 0 4px;
+      border: 1px solid rgba(255,255,255,0.14); border-top: 0; border-radius: 0 0 4px 4px;
+      background: #11151d; color: #9aa3b2; font-size: 8px; line-height: 9px;
+      cursor: pointer;
+    }
+    #count-panel.fir .cp-handle { border-color: rgba(248,113,113,0.4); color: #fca5a5; }
+    .cp-handle:hover { background: rgba(255,255,255,0.1); }
+    #count-panel.fir .cp-handle:hover { background: rgba(248,113,113,0.16); }
+    .cp-body { display: flex; flex-direction: column; gap: 4px; }
     .title { flex: 1; min-width: 0; font-size: 14px; font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .lib-btn { flex: none; display: flex; align-items: center; justify-content: center; height: 26px; min-width: 26px; padding: 0 8px; border: 1px solid rgba(255,255,255,0.18); border-radius: 6px; background: rgba(255,255,255,0.06); color: #d7dce5; font-size: 12px; font-weight: 600; cursor: pointer; transition: background .12s, border-color .12s; }
     .lib-btn:hover { background: rgba(96,165,250,0.22); border-color: rgba(96,165,250,0.6); color: #fff; }
@@ -6523,6 +8942,8 @@ function ocrPriceHtml() {
     /* 跳蚤价后面那个很小的数据时间：不抢眼，但能看出这个价是几点抓的 */
     .row.flea .at { margin-left: 4px; font-size: 9.5px; font-weight: 400; color: #6b7280; letter-spacing: 0; }
     .row.sell .v { color: #4ade80; }
+    /* 商人收购价与 24h 均价差距在 5% 以内：红字「[价格接近]」紧贴数字（用户 2026-12-17：打上 []、贴着数字） */
+    .row.sell .near-avg { color: #f87171; font-size: 11px; font-weight: 700; margin: 0 0 0 4px; white-space: nowrap; }
     .row.buy .v { color: #60a5fa; }
     .row.sub .v.dim { color: #7c8595; font-size: 11px; }
     .row.avg24 .k { color: #9aa3b2; }
@@ -6531,31 +8952,84 @@ function ocrPriceHtml() {
     .none { color: #9aa3b2; font-size: 12px; }
     /* 任务 / 藏身处需求：决定"这东西该卖还是该留"，所以单独一块、带分隔线 */
     .needs { margin-top: 6px; padding-top: 6px; border-top: 1px dashed rgba(255,255,255,0.12); }
+    /* 收集清单数量：和地图底部窗口同一份数据 */
+    .cp-body .collect-num { display: flex; align-items: center; gap: 3px; font-size: 11px; white-space: nowrap; }
+    .cp-body .collect-num .lb { color: #9aa3b2; flex: none; font-size: 10px; }
+    .cp-body .collect-num.fir .lb { color: #f87171; }
+    .cp-body .collect-num button {
+      width: 18px; height: 18px; padding: 0; line-height: 1; font-size: 12px; flex: none;
+      background: rgba(255,255,255,0.06); color: #e5e7eb;
+      border: 1px solid rgba(255,255,255,0.14); border-radius: 6px;
+      cursor: pointer; white-space: nowrap;
+    }
+    .cp-body .collect-num button:hover { border-color: #38bdf8; color: #fff; }
+    .cp-body .collect-num button:active { background: rgba(56,189,248,0.22); }
+    .cp-body .collect-num .vl { display: inline-block; line-height: 15px; width: 34px; text-align: center; font-variant-numeric: tabular-nums; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.14); border-radius: 3px; color: #e5e7eb; font-size: 11px; padding: 0 1px; }
+    .cp-body .collect-num .vl:focus { border-color: #38bdf8; outline: none; }
+    .cp-body .collect-num .vl { -moz-appearance: textfield; appearance: textfield; }
+    .cp-body .collect-num .vl::-webkit-inner-spin-button,
+    .cp-body .collect-num .vl::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+    .cp-body .collect-num .nd { color: #9aa3b2; min-width: 26px; text-align: center; }
+    .cp-body .cb-done { color: #86efac; font-size: 10px; }
     .need { display: flex; gap: 6px; align-items: baseline; padding: 1px 0; font-size: 11.5px; line-height: 18px; }
+    .need.task-link { cursor: pointer; }
+    .need.task-link:hover .txt { color: #93c5fd; text-decoration: underline; }
     .need .tag { flex: none; padding: 0 5px; border-radius: 3px; font-size: 10px; font-weight: 700; line-height: 16px; }
     .need.task .tag { background: rgba(251,191,36,0.18); color: #fbbf24; }
     .need.hideout .tag { background: rgba(96,165,250,0.18); color: #93c5fd; }
+    /* 剧情需求（用户 2026-12-08）：和任务/藏身处分开配色，一眼能看出"这条是剧情要的" */
+    .need.storyline .tag { background: rgba(167,139,250,0.20); color: #c4b5fd; }
     /* 一行放不下就省略号：浮窗高度是按"每条 18px"算的，换行会把内容裁掉 */
     .need .txt { color: #d7dce5; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .need .fir { color: #f87171; font-weight: 700; margin-left: 4px; white-space: nowrap; }
-    .need.more { color: #7c8595; font-size: 10.5px; padding-left: 2px; }
   </style></head><body><div class="card">
+    <div class="close-hint" id="close-hint">右键关闭</div>
     <div class="head"><div class="title" id="t"></div><button class="lib-btn" id="lib" title="在资料库中搜索匹配到的物品名（不是 OCR 原文）">搜</button></div>
     <div id="rows"></div>
   </div>
+  <div id="count-panel" class="hidden">
+    <button class="cp-handle" id="cp-toggle" title="展开/收缩计数面板">▾</button>
+    <div class="cp-body" id="cp-body"></div>
+  </div>
   <script>
     var lastText = '';
+    var ccCollapsed = false;   // 收集数量区的展开/收缩（重绘后保持）
+    var lastPayload = null;
     var curItem = null;   // 当前认到的钥匙 {id}；不是钥匙就是 null（见 render）
+    var curCollectId = ''; // 当前认到的物品 id（钥匙/普通物品都有，专给数量 +/− 用）
     var curMode = '';     // 这次查价用的模式（pve / regular / pvps），点「搜」时带给资料库
-    function fmt(n){return n==null?'—':Number(n).toLocaleString('en-US');}
+    // 价格数字：一万以上缩写成「xx万」（12.3万；用户 2026-12-17），一万以下照旧千分位
+    function fmt(n){
+      if(n==null) return '—';
+      var v = Number(n);
+      if(!isFinite(v)) return '—';
+      if(Math.abs(v) >= 10000){
+        var w = Math.round(v / 1000) / 10;
+        if(Math.abs(w) >= 100) w = Math.round(w);
+        return w + '万';
+      }
+      return v.toLocaleString('en-US');
+    }
+    // 收集数量（已有 / 需要）：一万以上也缩写成「xx万」，一万以下原样（用户 2026-12-17）
+    function fmtWan(n){
+      var v = Number(n);
+      if(!isFinite(v)) return String(n==null?'':n);
+      if(Math.abs(v) >= 10000){
+        var w = Math.round(v / 1000) / 10;
+        if(Math.abs(w) >= 100) w = Math.round(w);
+        return w + '万';
+      }
+      return String(v);
+    }
     function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
     // "跳蚤价"后面那个很小的数据时间（价格每 10 分钟刷一次，得让人知道是几点的价）。
     // 没时间就不显示，别留个空标签。
     function atHtml(p){
       if(!p.priceClock) return '';
-      return '<span class="at" title="跳蚤价格数据时间 ' + esc(p.priceAt || '') + '">' + esc(p.priceClock) + '</span>';
+      return '<span class="at" title="价格数据抓取时间 ' + esc(p.priceAt || '') + (p.priceUpstreamAt ? '；该物品上游更新 ' + esc(p.priceUpstreamAt) : '') + '">' + esc(p.priceClock) + '</span>';
     }
     function render(p){
+      lastPayload = p;
       // 提示型浮窗：不渲染价格区，只显示一句说明（见 showOcrNotice）
       if (p.notice) {
         lastText = '';
@@ -6563,6 +9037,10 @@ function ocrPriceHtml() {
         document.getElementById('t').textContent = p.notice;
         document.getElementById('lib').disabled = true;
         document.getElementById('rows').innerHTML = '<div class="none">识别完成后自动恢复</div>';
+        // 提示型浮窗不显示计数：不然上一条识别的计数会挂在"正在加载"下面
+        var cpb = document.getElementById('cp-body');
+        if (cpb) cpb.innerHTML = '';
+        hideCountPanel();
         return;
       }
       var m=p.match||{};
@@ -6578,6 +9056,8 @@ function ocrPriceHtml() {
       // "海关 Tarcone 主管办公室钥匙"（17 把里排第一的那把），填全名就等于替他挑了物品，
       // 列表只剩一行、想看看别的"办公室钥匙"就没机会了。
       curItem = p.isKey && p.itemId ? { id: p.itemId } : null;
+      // 数量的 +/− 用这个：任何物品都要能改，不能依赖只对钥匙赋值的 curItem
+      curCollectId = p.itemId ? String(p.itemId) : '';
       curMode = p.mode || '';
       document.getElementById('lib').title = curItem
         ? '在资料库「钥匙」页按检测出的字搜索，并选中认到的那把（用途 / 商人需求 / 价格都在那儿）'
@@ -6603,38 +9083,116 @@ function ocrPriceHtml() {
       }
       if(m.sell&&m.sell.length){
         var b=m.sell[0];
-        rows.push('<div class="row sell"><span class="k">收购价 · '+b.name+'</span><span class="v">₽ '+fmt(b.p)+'</span></div>');
+        rows.push('<div class="row sell"><span class="k">收购价 · '+b.name+'</span>'+(m.sellNearAvg?'<span class="near-avg">[价格接近]</span>':'')+'<span class="v">₽ '+fmt(b.p)+'</span></div>');
       }
       if(m.buy&&m.buy.length){
         var bb=m.buy[0];
         rows.push('<div class="row buy"><span class="k">最低买价 · '+bb.name+'</span><span class="v">₽ '+fmt(bb.p)+'</span></div>');
       }
       if(!matched) rows.push('<div class="none">' + (p.text ? '未匹配到物品：「'+p.text+'」' : '未识别到文字') + '</div>');
-      // 任务 / 藏身处需求：卖掉就废了的那种（FIR）用红字标出来
+      // 任务 / 藏身处需求：卖掉就废了的那种（FIR）用红字标出来。
+      // **全部列出**（用户 2026-12-06 提出、2026-12-07 再确认）：不再有
+      // 「还有 N 处藏身处要它」那一行 —— 主进程那边已经传 Infinity，一条都不截。
       var nd = p.needs || {};
       var nr = nd.rows || [];
+      // 顶部「必须战局内带出 N 处需求」横幅已按用户 2026-12-17 要求去掉：
+      // 每条需求行尾本身就有红字「需战局内带出」，不再重复一条横幅。
       if (nr.length) {
         var nb = [];
         for (var i=0;i<nr.length;i++){
           var r = nr[i];
-          nb.push('<div class="need '+(r.kind==='task'?'task':'hideout')+'">'+
-            '<span class="tag">'+(r.kind==='task'?'任务':'藏身处')+'</span>'+
+          // 三类需求的标签/配色各一套（剧情 = 紫，任务 = 琥珀，藏身处 = 蓝）
+          var kind = r.kind==='task' ? 'task' : (r.kind==='storyline' ? 'storyline' : 'hideout');
+          var tag = kind==='task' ? '任务' : (kind==='storyline' ? '剧情' : '藏身处');
+          // 收集页识物窗口里：任务行按任务名跳，藏身处行按（设施 key + 等级）跳到任务栏「藏身处」那一级
+          var clickable = p.fromCollect && (kind === 'task' ? !!r.name : (kind === 'hideout' && !!r.key));
+          var linkAttr = '';
+          if (clickable) {
+            linkAttr = kind === 'task'
+              ? ' data-task-name="'+esc(r.name)+'" title="点击跳转到这个任务"'
+              : ' data-hideout-key="'+esc(r.key)+'" data-hideout-level="'+(Number(r.level)||0)+'" title="点击跳转到这个藏身处升级"';
+          }
+          nb.push('<div class="need '+kind+(clickable?' task-link':'')+'"'+linkAttr+'>'+
+            '<span class="tag">'+tag+'</span>'+
             '<span class="txt">'+esc(r.text)+(r.fir?'<span class="fir">需战局内带出</span>':'')+'</span></div>');
         }
-        var more = nd.more || {};
-        if (more.tasks) nb.push('<div class="need more">还有 ' + more.tasks + ' 个任务要它</div>');
-        if (more.hideout) nb.push('<div class="need more">还有 ' + more.hideout + ' 处藏身处要它</div>');
         rows.push('<div class="needs">' + nb.join('') + '</div>');
       }
-      document.getElementById('rows').innerHTML=rows.join('');
-      // 量真实高度回报给主进程：窗口高度按内容自适应。
-      // 估算公式（ocrPriceHeight）只算个大概，差几像素就会把卡片底部（连同圆角）切掉。
-      // +12 = 卡片上下各 6px 的 margin（getBoundingClientRect 不含 margin）。
-      var card = document.querySelector('.card');
-      if (card && window.api && window.api.ocrResize) {
-        window.api.ocrResize(Math.ceil(card.getBoundingClientRect().height) + 12);
+      // 右侧计数栏（独立一栏，两行竖排）：和地图底部「收集」窗口共用主进程同一份数量。
+      // 不再塞进 rows 里当横条 —— 那个挤在价格区下面，需求一多就被埋了。
+      var cpBody = document.getElementById('cp-body');
+      if (cpBody) cpBody.innerHTML = '';
+      var cc = nd.collect || null;
+      var hasNeed = !!(cc && (cc.need || cc.firNeed || cc.have || cc.firHave));
+      if (hasNeed) {
+        setCountPanelVisible(true, cc.firNeed > 0);
+        var numLine = function(isFir){
+          var need = isFir ? cc.firNeed : cc.need;
+          var have = isFir ? cc.firHave : cc.have;
+          if (!need && !have) return '';
+          return '<div class="collect-num'+(isFir?' fir':'')+'"><span class="lb">'+(isFir?'战局内找到':'无要求')+'</span>'
+            + '<button data-c="dec" data-fir="'+(isFir?'1':'')+'" title="减 1">-</button>'
+            + '<span class="vl">'+fmtWan(have)+'</span>'
+            + '<span class="nd">/'+fmtWan(need)+'</span>'
+            + '<button data-c="inc" data-fir="'+(isFir?'1':'')+'" title="加 1">+</button></div>';
+        };
+        if (cpBody) cpBody.innerHTML = numLine(false) + numLine(true)
+          + (cc.done ? '<div class="cb-done">已完成</div>' : '');
+      } else {
+        // 搜索中 / 未匹配 / 这件物品不需要收集：红色额外窗口根本不该出现
+        hideCountPanel();
       }
+      document.getElementById('rows').innerHTML=rows.join('');
+      reportOcrHeight();
     }
+    // 量真实高度回报给主进程：窗口高度按内容自适应。
+    // 估算公式（ocrPriceHeight）只算个大概，差几像素就会把卡片底部（连同圆角）切掉。
+    // **必须把下方计数面板也算进去**（用户 2026-12-17：「正常识物窗口的额外窗口出 bug 了」——
+    // 以前只报 card 的高度，计数面板展开时被窗口下沿裁掉）。
+    function reportOcrHeight(){
+      var card = document.querySelector('.card');
+      if (!card || !window.api || !window.api.ocrResize) return;
+      var cr = card.getBoundingClientRect();
+      var bottom = cr.bottom != null ? cr.bottom : (cr.height || 0);
+      // 命中矩形初值 = 卡片本体（用户 2026-12-17：卡片外的透明区要穿透鼠标，别吞下面的点击）
+      var hx = cr.left, hy = cr.top, hxx = cr.right, hxy = cr.bottom;
+      var cp = document.getElementById('count-panel');
+      if (cp && cp.classList && !cp.classList.contains('hidden')) {
+        if (cp.getBoundingClientRect) {
+          var pr = cp.getBoundingClientRect();
+          var pb = pr.bottom != null ? pr.bottom : (pr.height || 0);
+          if (pb > bottom) bottom = pb;
+          // 计数面板也算可交互区（展开/收缩箭头、+/- 都要点得到）
+          hx = Math.min(hx, pr.left); hy = Math.min(hy, pr.top);
+          hxx = Math.max(hxx, pr.right); hxy = Math.max(hxy, pr.bottom);
+        }
+        var hd = cp.querySelector && cp.querySelector('.cp-handle');
+        if (hd && hd.getBoundingClientRect) {
+          var hr = hd.getBoundingClientRect();
+          if (hr.bottom != null && hr.bottom > bottom) bottom = hr.bottom;
+          hxy = Math.max(hxy, hr.bottom);
+        }
+      }
+      if (window.api.ocrHitbox) {
+        window.api.ocrHitbox({ x: hx, y: hy, w: hxx - hx, h: hxy - hy });
+      }
+      // +6 = 最底下那块（卡片或计数面板）的 margin-bottom
+      window.api.ocrResize(Math.ceil(bottom) + 6);
+    }
+    // 收集页弹的浮窗：点任务行跳到主窗口的对应任务，点藏身处行展开对应的藏身处升级
+    document.getElementById('rows').addEventListener('click', function(e){
+      var row = e.target.closest && e.target.closest('.need.task-link');
+      if (!row) return;
+      var hk = row.getAttribute('data-hideout-key');
+      if (hk) {
+        if (!window.api.gotoHideout) return;
+        window.api.gotoHideout({ key: hk, level: Number(row.getAttribute('data-hideout-level')) || 0 });
+        return;
+      }
+      if (!window.api.gotoQuestByName) return;
+      window.api.gotoQuestByName(row.getAttribute('data-task-name'));
+    });
+
     document.getElementById('lib').addEventListener('click', function(){
       if(!lastText) return;
       // 两条路都搜**检测出的字**（lastText）：
@@ -6645,7 +9203,75 @@ function ocrPriceHtml() {
       if (curItem) { window.api.openLibrary({ tab: 'keys', id: curItem.id, q: lastText, mode: curMode }); return; }
       window.api.openLibrary({ q: lastText, mode: curMode });
     });
+    var cpPanel = document.getElementById('count-panel');
+    function setCountPanelVisible(on, fir){
+      if (!cpPanel || !cpPanel.classList) return;   // 单测的极简 DOM 没有 classList
+      cpPanel.classList.toggle('hidden', !on);
+      cpPanel.classList.toggle('fir', !!fir);
+      if (document.body && document.body.classList) document.body.classList.toggle('has-count', !!on);
+    }
+    function hideCountPanel(){ setCountPanelVisible(false, false); }
+
+    // OCR 的 +/- 和收集窗口完全同一套：发增量给主进程原子累加 + 加速长按
+    var holdDelay = 0, holdTimer = 0, holdBtn = null, holdGap = 220;
+    function stopHold(){
+      clearTimeout(holdDelay); clearTimeout(holdTimer);
+      holdBtn = null; holdGap = 220;
+    }
+    function applyOcrStep(b){
+      if (!curCollectId || !window.api.collectSet) return;
+      var isFir = b.dataset.fir === '1';
+      var dir = b.dataset.c === 'inc' ? 1 : -1;
+      window.api.collectSet({
+        id: curCollectId, mode: curMode,
+        field: isFir ? 'firHave' : 'have',
+        value: dir, delta: true
+      });
+    }
+    function tickHold(){
+      if (!holdBtn) return;
+      applyOcrStep(holdBtn);
+      holdGap = Math.max(35, Math.round(holdGap * 0.82));
+      holdTimer = setTimeout(tickHold, holdGap);
+    }
+    var cpBodyForHold = document.getElementById('cp-body');
+    if (cpBodyForHold && cpBodyForHold.addEventListener) {
+      cpBodyForHold.addEventListener('pointerdown', function(e){
+        var b = e.target.closest && e.target.closest('button[data-c="inc"], button[data-c="dec"]');
+        if (!b) return;
+        e.preventDefault();
+        applyOcrStep(b);
+        holdBtn = b;
+        holdDelay = setTimeout(tickHold, 400);
+      });
+      cpBodyForHold.addEventListener('pointerup', stopHold);
+      cpBodyForHold.addEventListener('pointercancel', stopHold);
+      cpBodyForHold.addEventListener('pointerleave', stopHold);
+    }
+
+    // 计数面板整体展开/收缩：顶边那个小箭头
+    var cpToggle = document.getElementById('cp-toggle');
+    function applyCollapsed(){
+      if (cpPanel && cpPanel.classList) cpPanel.classList.toggle('collapsed', ccCollapsed);
+      if (cpToggle) cpToggle.textContent = ccCollapsed ? '▴' : '▾';
+      if (lastPayload && typeof reportOcrHeight === 'function') reportOcrHeight();
+    }
+    applyCollapsed();
+    if (cpToggle) cpToggle.addEventListener('click', function(){
+      ccCollapsed = !ccCollapsed;
+      applyCollapsed();
+    });
+
     window.api.onOcrResult(function(p){ render(p); });
+    // 收集数量 +/- 与展开收缩：和地图底部「收集」窗口写的是同一份主进程记录，
+    // 这里点完主进程会 refreshOcrNeeds() 把新数量重发回来，浮窗自己重绘。
+    // 右键任意位置关闭浮窗（用户 2026-12-17：窗口上方写着「右键关闭」）
+    if (document.addEventListener) {
+      document.addEventListener('contextmenu', function(e){
+        e.preventDefault();
+        if (window.api && window.api.hideOcrPrice) window.api.hideOcrPrice();
+      });
+    }
   </script></body></html>`;
 }
 
@@ -6672,7 +9298,7 @@ function showOcrNotice(notice) {
     // 浮窗在屏幕上这段时间才需要全局钩子（点一下 / 按 Tab 关掉它）
     setInputHook('ocr', true);
   } catch (e) {
-    appLog && appLog('OCR 提示浮窗失败: ' + e.message);
+    appLog && appLog('[查价] 提示浮窗出错：' + e.message);
   }
 }
 
@@ -6688,11 +9314,11 @@ function prewarmOcrOverlays() {
   try {
     ensureOcrBoxWin();
     if (ocrBoxWin && !ocrBoxWin.isDestroyed()) ocrBoxWin.hide();
-  } catch (e) { appLog && appLog('预热虚线框失败: ' + e.message); }
+  } catch (e) { appLog && appLog('[查价] 预热虚线框出错：' + e.message); }
   try {
     showOcrPriceWin({ notice: '', name: '', match: {}, count: 0, text: '' });
     if (ocrPriceWin && !ocrPriceWin.isDestroyed()) ocrPriceWin.hide();
-  } catch (e) { appLog && appLog('预热查价浮窗失败: ' + e.message); }
+  } catch (e) { appLog && appLog('[查价] 预热查价浮窗出错：' + e.message); }
 }
 
 // ---------------------------------------------------------------------------
@@ -6727,9 +9353,10 @@ function showOcrPopup(pt, disp, payload) {
   win.showInactive();
   win.setAlwaysOnTop(true, 'screen-saver');
   win.moveTop();
+  startOcrHitWatch(); // 透明区穿透，卡片区可点（用户 2026-12-17「下方一块区域按不了」）
   try { win.webContents.invalidate(); } catch {}
   // 显示留痕：查价"没反应"时，先看这行有没有 —— 没有就是浮窗压根没走到显示这一步
-  appLog(`[ocr-popup] 显示 ${ww}x${wh} @ ${pos.x},${pos.y}（name=${payload && payload.name ? '有' : '空'}）`);
+  appLog(`[查价] 显示浮窗：${ww}×${wh}，位置 ${pos.x},${pos.y}（${payload && payload.name ? '有物品名' : '无物品名'}）`);
   setInputHook('ocr', true);
   return win;
 }
@@ -6948,12 +9575,15 @@ async function triggerOcrPrice() {
     } else {
       payload = { text, search: searchText, name: '', match: {}, count: 0, mode };
     }
-    // 跳蚤价格数据的时间（"跳蚤价"后面那行小字）：用**上游数据的真实更新时间**
-    // （payload.match.updated，来自 tarkov.dev 的 p.<mode>.updated），而不是我们本地
-    // 抓取的 econFetchedAt —— 用户 2026-11-25 明确要求。拿不到上游时间才退回抓取时间。
+    // 跳蚤价格数据的时间（"跳蚤价"后面那行小字）：显示**我们本地这份价格数据的抓取时间**
+    // （econFetchedAt，来自 economy-dump.json 的 fetchedAt）。
+    // 以前显示的是上游每条价格自己的 p.<mode>.updated（用户 2026-11-25 要求），但那个时间
+    // 按物品各自更新、可能几小时都不动，用户 2026-12-21 反馈"时间没有更新，显示的是开软件时候的时间"。
+    // 上游 updated 仍放进 priceUpstreamAt 挂在悬停提示里，方便想查单件价格新旧时对照。
     const upAt = (payload.match && payload.match.updated) || null;
-    payload.priceAt = upAt || econFetchedAt;
-    payload.priceClock = clockText(upAt || econFetchedAt);
+    payload.priceAt = econFetchedAt || upAt || null;
+    payload.priceClock = clockText(payload.priceAt);
+    payload.priceUpstreamAt = upAt;
     // 浮窗显示在截取区域正下方（DIP 定位，Electron 窗口按 DIP 设置位置）。
     // 位置必须夹进显示器工作区：贴着屏幕右/下边缘按快捷键时，固定偏移会把窗口推出去一半，
     // 用户只会看到"查价没反应"。
@@ -6975,13 +9605,13 @@ async function triggerOcrPrice() {
     // 是"框算小了把名字截断"还是"框算大了读到旁边的东西"。
     // 收敛宽度顶到上限（= m.w）时额外标出来 —— 说明这屏的框可能不够宽。
     const hitMax = lastOcrGoodH === dispPhysH && lastOcrGoodWidth >= m.w;
-    appLog(`[ocr] 查价 ${Date.now() - t0}ms / 1 次 OCR + ${probe.tries} 级文字 / ${trace.join(' ')}`
+    appLog(`[查价] 查价 ${Date.now() - t0}ms / 1 次 OCR + ${probe.tries} 级文字 / ${trace.join(' ')}`
       + ` / 屏高 ${dispPhysH} → 框 ${m.w}x${m.h} k=${m.k.toFixed(3)} 收敛${lastOcrGoodWidth || '-'}${hitMax ? '(顶到上限!)' : ''}`
       + ` / 命中 ${items.length}${items.length ? '：' + items[0].name : ''}`
       + ` / 原文 ${JSON.stringify(String(rawText == null ? '' : rawText).replace(/\r?\n/g, '⏎'))}`);
     // 不再定时消失：改为"鼠标按下就隐藏"（见 uiohook 的 mousedown 监听）
   } catch (e) {
-    appLog && appLog('OCR 查价失败: ' + e.message);
+    appLog && appLog('[查价] 查价失败：' + e.message);
   }
 }
 
@@ -7024,6 +9654,9 @@ const update = {
   progress: null,       // { got, total }
   ready: null,          // 已下载并校验通过的 zip 路径
   lastResult: '',       // 'no-update' | 'available' | 'error'
+  lastCheckedAt: 0,     // 本次运行内上次检查的时间（6 小时节流只在本进程内生效）
+  isPatch: false,       // 当前 ready 的包是不是增量补丁（updateState 要给渲染层看）
+  patchFrom: '',        // 增量补丁的起始版本
 };
 
 /** 给渲染层的快照（不含绝对路径等内部细节，只给用得上的） */
@@ -7043,6 +9676,10 @@ function updateState() {
     latest: r && r.hasUpdate ? r.latest : '',
     notes: r && r.hasUpdate ? String(r.notes || '').slice(0, 4000) : '',
     pageUrl: UPDATE_PAGE,
+    // 渲染层要用的补丁信息（以前没给，设置页一直显示成 undefined）与"已忽略的版本号"
+    isPatch: !!update.isPatch,
+    patchFrom: update.isPatch ? String(update.patchFrom || '') : '',
+    ignoredVersion: settings.ignoredUpdateVersion || '',
   };
 }
 
@@ -7065,17 +9702,17 @@ async function checkForUpdates(opts = {}) {
   // 用户关了自动检查：**手动点按钮**也允许（那是他明确要求联网），但后台定时任务不允许
   if (!opts.manual && settings.autoUpdateCheck === false) return updateState();
 
-  // 限流：非强制时 6 小时内只查一次，避免每次开机都请求
-  if (!opts.force) {
-    const last = Date.parse(settings.lastUpdateCheckAt || '') || 0;
-    if (last && Date.now() - last < UPDATE_CHECK_INTERVAL_MS) {
-      appLog('[update] 距上次检查不足 6 小时，跳过');
-      return updateState();
-    }
+  // 限流：非强制时本次运行内 6 小时只查一次（设置页手动检查走 force）。
+  // 不再用 settings.lastUpdateCheckAt 拦启动检查 —— 以前每次开机都查、但距上次
+  // 不足 6 小时就直接跳过，用户频繁重启时可能一直看不到新版本（用户 2026-12-20）。
+  if (!opts.force && update.lastCheckedAt && Date.now() - update.lastCheckedAt < UPDATE_CHECK_INTERVAL_MS) {
+    appLog('[更新] 6 小时内已检查过，跳过');
+    return updateState();
   }
 
   update.checking = true;
   update.error = '';
+  update.lastCheckedAt = Date.now();
   pushUpdateState();
   try {
     const res = await updateCheck.checkLatest({
@@ -7087,14 +9724,24 @@ async function checkForUpdates(opts = {}) {
       // 没网 / API 出错都算"这次没查到"，不当成错误弹给用户
       update.lastResult = 'error';
       update.error = res.error || 'check-failed';
-      appLog('[update] 检查失败：' + update.error);
+      appLog('[更新] 检查失败：' + update.error);
     } else {
+      // 查到的版本和之前下载好的包不是同一个 -> 旧包作废，等用户点「更新」重新下载
+      const prevLatest = update.release && update.release.hasUpdate ? update.release.latest : '';
+      if (prevLatest && prevLatest !== res.latest) {
+        update.ready = null;
+        update.isPatch = false;
+        update.patchFrom = '';
+        update.progress = null;
+        update.forceFull = false;
+      }
       update.release = res;
       update.lastResult = res.hasUpdate ? 'available' : 'no-update';
+      update.lastCheckedAt = Date.now();
       settings.lastUpdateCheckAt = new Date().toISOString();
       scheduleSettingsSave();
-      appLog(`[update] 当前 ${res.current} / 最新 ${res.latest}`
-        + (res.hasUpdate ? `（有更新，资产 ${res.asset ? res.asset.name : '无'}）` : '（已是最新）'));
+      appLog(`[更新] 当前版本 ${res.current}，最新版本 ${res.latest}`
+        + (res.hasUpdate ? `（有新版本：${res.asset ? res.asset.name : '无安装包'}）` : '（已是最新版本）'));
       if (res.hasUpdate && !res.asset) {
         // 有新版但找不到 zip（发布漏传）：提示用户去页面手下了
         update.error = 'no-asset';
@@ -7104,7 +9751,7 @@ async function checkForUpdates(opts = {}) {
     update.checking = false;
     update.error = (e && e.message) || 'check-failed';
     update.lastResult = 'error';
-    appLog('[update] 检查异常：' + update.error);
+    appLog('[更新] 检查异常：' + update.error);
   }
   pushUpdateState();
   return updateState();
@@ -7125,9 +9772,16 @@ async function downloadUpdate() {
 
   update.downloading = true;
   update.error = '';
-  update.progress = { got: 0, total: r.asset.size || 0 };
+  // 增量包优先（2026-12-12）：Release 里有 AquaMap-<当前版本>-to-<latest>-patch.zip
+  // 就只下补丁。以前这里只会去下 r.asset（全量 900MB+），补丁资产传了也没人用。
+  const patch = (r.patches && r.patches[app.getVersion()]) || null;
+  const usePatch = !update.forceFull && !!(patch && patch.url);
+  const plannedSize = usePatch ? (Number(patch.size) || 0) : (r.asset.size || 0);
+  update.isPatch = usePatch;
+  update.patchFrom = usePatch ? app.getVersion() : '';
+  update.progress = { got: 0, total: plannedSize };
   pushUpdateState();
-  appLog(`[update] 开始下载 ${r.asset.name}（${Math.round((r.asset.size || 0) / 1048576)}MB）`);
+  appLog(`[更新] 开始下载 ${usePatch ? patch.name : r.asset.name}（${Math.round((plannedSize || 0) / 1048576)}MB${usePatch ? '，增量包' : ''}）`);
 
   try {
     fs.mkdirSync(UPDATE_DIR, { recursive: true });
@@ -7140,10 +9794,10 @@ async function downloadUpdate() {
 
     const dest = path.join(UPDATE_DIR, `update-${r.latest}.zip`);
     let lastPush = 0;
-    const res = await updateCheck.downloadAsset(r.asset.browser_download_url, dest, {
-      expectedSha256: r.sha256 || null,
+    const res = await updateCheck.downloadAsset(usePatch ? patch.url : r.asset.browser_download_url, dest, {
+      expectedSha256: usePatch ? (patch.sha256 || null) : (r.sha256 || null),
       onProgress: ({ got, total }) => {
-        update.progress = { got, total: total || r.asset.size || 0 };
+        update.progress = { got, total: total || plannedSize };
         const now = Date.now();
         if (now - lastPush > 400) { lastPush = now; pushUpdateState(); }   // 别把 IPC 刷爆
       },
@@ -7152,19 +9806,20 @@ async function downloadUpdate() {
     update.progress = null;
     if (!res.ok) {
       update.error = res.error || 'download-failed';
-      appLog('[update] 下载失败：' + update.error + (res.sha256 ? `（实际 SHA256 ${res.sha256}）` : ''));
+      appLog('[更新] 下载失败：' + update.error + (res.sha256 ? `（实际 SHA256 ${res.sha256}）` : ''));
       pushUpdateState();
       return { ok: false, error: update.error, state: updateState() };
     }
     update.ready = res.path;
-    appLog(`[update] 下载完成并校验通过：${res.path}（${(res.size / 1048576).toFixed(1)}MB）`);
+    if (!usePatch) update.forceFull = false;   // 成功拿到全量后解除强制
+    appLog(`[更新] 下载完成且校验通过：${res.path}（${(res.size / 1048576).toFixed(1)} MB${usePatch ? '，增量包' : ''}）`);
     pushUpdateState();
     return { ok: true, state: updateState() };
   } catch (e) {
     update.downloading = false;
     update.progress = null;
     update.error = (e && e.message) || 'download-failed';
-    appLog('[update] 下载异常：' + update.error);
+    appLog('[更新] 下载异常：' + update.error);
     pushUpdateState();
     return { ok: false, error: update.error, state: updateState() };
   }
@@ -7194,7 +9849,7 @@ async function applyUpdateAndRestart() {
     if (!app.isPackaged) {
       update.applying = false;
       update.error = 'dev-mode';
-      appLog('[update] 开发态不支持自动替换（exe 就是 electron.exe 本身），请用打包版验证');
+      appLog('[更新] 开发态不支持自动替换（exe 就是 electron.exe 本身），请用打包版验证');
       pushUpdateState();
       return { ok: false, error: 'dev-mode', state: updateState() };
     }
@@ -7203,9 +9858,34 @@ async function applyUpdateAndRestart() {
 
     const ex = updateApply.extractTo(zip, stagingDir);
     if (!ex.ok) throw new Error('解压失败：' + ex.error);
-    appLog(`[update] 已解压 ${ex.files.length} 个文件到暂存目录`);
+    appLog(`[更新] 已解压 ${ex.files.length} 个文件到暂存目录`);
 
-    const built = updateApply.buildPlan(stagingDir, targetDir);
+    // 补丁包（带 patch-manifest.json）只能按 manifest 写/删：套用 buildPlan 会把
+    // 补丁没带的 950MB paddle_ocr、410MB data 全列进"删除清单"。
+    const patchManifest = path.join(stagingDir, 'patch-manifest.json');
+    let built;
+    if (fs.existsSync(patchManifest)) {
+      let meta = null;
+      try { meta = JSON.parse(fs.readFileSync(patchManifest, 'utf8')); } catch (e) { meta = null; }
+      if (!meta) throw new Error('patch-manifest.json 解析失败');
+      built = updateApply.buildPatchPlan(stagingDir, targetDir, meta);
+      appLog(`[更新] 增量包：${meta.from || '未知'} → ${meta.to || '未知'}，共 ${(meta.files || []).length} 个文件`);
+    } else {
+      built = updateApply.buildPlan(stagingDir, targetDir);
+    }
+    if (update.isPatch) {
+      // 补丁打不上（跨版本 / 用户改过程序目录 / 下坏了）→ 清掉 ready 并强制下次走全量。
+      // 不这样做的话按钮会卡在"重启并安装"，再点还是同一个坏补丁。
+      if (!built.ok) {
+        update.ready = null;
+        update.forceFull = true;
+        update.error = 'patch-rejected';
+        update.applying = false;
+        appLog(`[更新] 增量包被拒绝：${built.error} —— 未改动任何文件，请重新下载全量包`);
+        pushUpdateState();
+        return { ok: false, error: 'patch-rejected', state: updateState() };
+      }
+    }
     if (!built.ok) throw new Error('生成替换计划失败：' + built.error);
 
     // 更新器本体：electron-builder 把它放在 `resources/updater/aquamap-updater.exe`
@@ -7229,14 +9909,14 @@ async function applyUpdateAndRestart() {
     };
     const planPath = path.join(UPDATE_DIR, 'plan.json');
     fs.writeFileSync(planPath, JSON.stringify(plan, null, 2));
-    appLog(`[update] 替换计划：写 ${plan.write.length} / 删 ${plan.remove.length} / 保护 ${plan.keep.join(',')}`);
+    appLog(`[更新] 替换计划：写入 ${plan.write.length} 个、删除 ${plan.remove.length} 个、保留 ${plan.keep.join('、') || '无'}`);
 
     const { spawn } = require('child_process');
     const child = spawn(runner, ['--plan', planPath], {
       detached: true, stdio: 'ignore', windowsHide: true, cwd: runnerDir,
     });
     child.unref();
-    appLog(`[update] 已启动更新器 pid=${child.pid}，本进程即将退出`);
+    appLog(`[更新] 已启动更新程序（进程 ${child.pid}），本程序即将退出`);
 
     // 给渲染层一点时间显示"正在重启"，然后硬退出（不要走 quit 的清理流程，
     // 那会写配置和日志，和更新器抢文件句柄）
@@ -7249,7 +9929,7 @@ async function applyUpdateAndRestart() {
   } catch (e) {
     update.applying = false;
     update.error = (e && e.message) || 'apply-failed';
-    appLog('[update] 应用失败：' + update.error);
+    appLog('[更新] 应用失败：' + update.error);
     pushUpdateState();
     return { ok: false, error: update.error, state: updateState() };
   }
@@ -7263,12 +9943,18 @@ async function applyUpdateAndRestart() {
  */
 function scheduleUpdateCheck() {
   if (settings.autoUpdateCheck === false) {
-    appLog('[update] 自动检查已关闭（设置里可开启）');
+    appLog('[更新] 自动检查已关闭（设置里可开启）');
     return;
   }
   setTimeout(() => {
     checkForUpdates({ force: false }).catch(() => {});
   }, 8000);
+  // 应用长时间开着也要能发现新版本（用户 2026-12-20）：之后每 6 小时复查一次。
+  // unref：这个定时器不应阻止进程退出。
+  const timer = setInterval(() => {
+    checkForUpdates({ force: false }).catch(() => {});
+  }, UPDATE_CHECK_INTERVAL_MS);
+  if (timer && typeof timer.unref === 'function') timer.unref();
 }
 
 function setupIpc() {
@@ -7278,26 +9964,117 @@ function setupIpc() {
   // 资料库顶栏的「刷新」：用户手动抓一次最新数据（跳蚤价/商人价，即 economy + market）。
   // 只走价格这一路 —— 任务/地图属于"结构数据"，重抓会触发整页 reload 把用户的页签和搜索词冲掉。
   // 后台正在跑一轮时不排队（两个脚本同时写同一个 dump 会互相覆盖），直接回报 busy。
+  // **局内也照刷**（manual: true）：用户 2026-12-09「手动刷新允许，自动刷新关了就行」——
+  // 局内冻结只针对定时器那条路，按钮点下去就该有反应。
   ipcMain.handle('data:refresh', async () => {
-    const res = await maybeAutoUpdate({ priceOnly: true });
-    appLog('手动刷新：' + (res.busy ? '后台正在刷新，跳过'
+    const res = await maybeAutoUpdate({ priceOnly: true, manual: true });
+    appLog('[价格] 手动刷新：' + (res.busy ? '后台正在刷新，跳过'
       : res.pricesUpdated ? '价格已更新' : '没拿到新数据（离线/超时），保留旧数据'));
     return res;
   });
   // 查价浮窗按内容自适应高度：渲染层量出真实高度后回报。
   // 高度估算公式（ocrPriceHeight）只能算个大概，差的那几像素正好把卡片底部圆角切掉 ——
   // 用户看到的就是"下面被截了一块、没有圆角"。以渲染层量到的为准。
+  /**
+   * 从「收集」窗口点某件物品，直接弹它的识物窗口（用户 2026-12-15）。
+   * 和 F3 用同一套 payload / 同一份数量记录，只是不需要 OCR 截图那一段。
+   */
+  /**
+   * 从「收集」页弹出的识物窗口点任务行 -> 主窗口跳到那个任务。
+   * 名字来自 summarizeNeeds 的 row.name（已完成的任务同样能跳，focusQuest 会切到归档清单）。
+   */
+  ipcMain.handle('quest:goto-by-name', (_e, name) => {
+    const key = foldText(String(name == null ? '' : name));
+    if (!key) return false;
+    let id = '';
+    for (const t of ensureQuestTasks()) {
+      if (!t || !t.name || !t.id) continue;
+      if (foldText(String(t.name)) === key) { id = String(t.id); break; }
+    }
+    if (!id || !mainWin || mainWin.isDestroyed()) return false;
+    // 只有从「收集」页点开的识物浮窗才带 fromCollect（浮窗里也只有那种任务行可点）：
+    // 跳过去时主窗口自动切到「显示全部」（用户 2026-12-17）。
+    const fromCollect = !!(ocrPricePayload && ocrPricePayload.fromCollect === true);
+    const send = () => { try { mainWin.webContents.send('quest:focus', { id, showAll: fromCollect }); } catch {} };
+    if (mainWin.webContents.isLoading()) mainWin.webContents.once('did-finish-load', send);
+    else send();
+    if (typeof focusMainWindow === 'function') focusMainWindow();
+    return true;
+  });
+  /**
+   * 从「收集」页识物窗口点藏身处需求行 -> 主窗口展开任务栏「藏身处」里对应的那一级（用户 2026-12-17）。
+   * target = { key: normalizedName（medstation）, level: 等级 }。
+   */
+  ipcMain.handle('quest:goto-hideout', (_e, target) => {
+    const key = String((target && target.key) || '').trim();
+    if (!key) return false;
+    const level = Math.max(0, Number(target && target.level) || 0);
+    if (!mainWin || mainWin.isDestroyed()) return false;
+    const fromCollect = !!(ocrPricePayload && ocrPricePayload.fromCollect === true);
+    const send = () => { try { mainWin.webContents.send('quest:focus', { hideout: { key, level }, showAll: fromCollect }); } catch {} };
+    if (mainWin.webContents.isLoading()) mainWin.webContents.once('did-finish-load', send);
+    else send();
+    if (typeof focusMainWindow === 'function') focusMainWindow();
+    return true;
+  });
+  ipcMain.handle('ocr:show-item', (_e, msg) => {
+    if (!msg || !msg.id) return false;
+    const mode = isMode(msg.mode) ? msg.mode : resolvedGameMode().mode;
+    ensureEconIndex();
+    noteEconUsed();
+    const it = econById && econById.get(String(msg.id));
+    if (!it) return false;
+    const payload = {
+      text: String(it.name || ''),
+      search: String(it.name || ''),
+      name: String(it.name || ''),
+      short: String(it.short || it.nameEn || ''),
+      match: priceSummary(it, mode),
+      count: 1,
+      needs: needsOfItem(it.id, mode),
+      itemId: it.id,
+      isKey: isKeyItem(it, econKeyIds),
+      mode,
+      fromCollect: msg.fromCollect === true,  // 标记：这个浮窗是从「收集」页点开的，任务行可跳转
+    };
+    const pt = Number.isFinite(msg.x) && Number.isFinite(msg.y)
+      ? { x: Math.round(msg.x), y: Math.round(msg.y) }
+      : screen.getCursorScreenPoint();
+    showOcrPopup(pt, screen.getDisplayNearestPoint(pt), payload);
+    return true;
+  });
+  // 右键关闭查价浮窗（浮窗页面里 contextmenu 触发；只认浮窗自己发的）
+  ipcMain.on('ocr:hide', (e) => {
+    if (!ocrPriceWin || ocrPriceWin.isDestroyed()) return;
+    if (e.sender !== ocrPriceWin.webContents) return;
+    hideOcrPriceWin();
+  });
+  // 浮窗卡片命中矩形（CSS px，相对窗口左上）：透明窗口整块吃鼠标时用它区分"卡片内可点 / 透明区穿透"
+  ipcMain.on('ocr:hitbox', (e, r) => {
+    if (!ocrPriceWin || ocrPriceWin.isDestroyed()) return;
+    if (e.sender !== ocrPriceWin.webContents) return; // 只认浮窗自己报的
+    ocrHitRect = r && Number.isFinite(r.x) && Number.isFinite(r.y)
+      && Number.isFinite(r.w) && Number.isFinite(r.h) && r.w > 0 && r.h > 0
+      ? { x: r.x, y: r.y, w: r.w, h: r.h } : null;
+  });
   ipcMain.on('ocr:resize', (e, h) => {
     if (!ocrPriceWin || ocrPriceWin.isDestroyed()) return;
     if (e.sender !== ocrPriceWin.webContents) return; // 只认浮窗自己报的
-    const want = Math.max(80, Math.min(600, Math.round(Number(h) || 0)));
+    // 渲染层报的是 CSS px，setSize 要 DIP —— 必须乘缩放系数（见 ocrPopupZoom 的注释）。
+    // 上限用工作区高度，不再写死 600：内容比屏幕高时也不许滚动，只能贴满工作区。
+    const z = ocrPopupZoom();
+    const maxH = ocrAnchor && ocrAnchor.workArea && ocrAnchor.workArea.height
+      ? Math.max(120, ocrAnchor.workArea.height - 24)
+      : 900;
+    const want = Math.max(80, Math.min(maxH, Math.round((Number(h) || 0) * z)));
     if (!want) return;
-    const [, curH] = ocrPriceWin.getSize();
-    if (Math.abs(curH - want) < 1) return; // 已经对齐，别白 setSize（会闪）
-    try { ocrPriceWin.setSize(360, want); } catch { return; }
-    // 高度变了要按新尺寸重新夹位置（placePopup 保证整窗落在工作区内）
+    const w = Math.round(OCR_POPUP_W * z);
+    const [curW, curH] = ocrPriceWin.getSize();
+    if (Math.abs(curH - want) < 1 && Math.abs(curW - w) < 1) return; // 已经对齐，别白 setSize（会闪）
+    try { ocrPriceWin.setSize(w, want); } catch { return; }
+    // 尺寸变了要按新尺寸重新夹位置（placePopup 保证整窗落在工作区内）
     if (ocrAnchor) {
-      const pos = placePopup(ocrAnchor.pt, { w: 360, h: want }, ocrAnchor.workArea, { gap: OCR_POPUP_GAP });
+      const pos = placePopup(ocrAnchor.pt, { w, h: want }, ocrAnchor.workArea, { gap: OCR_POPUP_GAP });
       try { ocrPriceWin.setPosition(pos.x, pos.y); } catch {}
     }
   });
@@ -7311,6 +10088,8 @@ function setupIpc() {
   });
   // 藏身处设施清单（设置页「藏身处设施等级」的下拉框）：name 的中文映射只在主进程有一份
   ipcMain.handle('hideout:facilities', () => hideoutFacilityList());
+  // 藏身处升级清单（任务栏「藏身处」筛选）：设施 -> 等级 -> 需求物品
+  ipcMain.handle('hideout:upgrades', () => hideoutUpgradeList());
   // 初次加载也要带上房间快照（broadcast 里就带着它）。
   // 少这一口的话，窗口刚打开/刷新时如果已经在房间里，顶栏胶囊和设置页的提示行
   // 要等到"下一个状态事件"才会出现 —— 队友不动、你也不按截图键，那就一直空着。
@@ -7336,21 +10115,25 @@ function setupIpc() {
           settings.miniPos = { x: pos.x, y: pos.y };
           placeMini(pos.x, pos.y);
           scheduleSettingsSave();
-          miniLog(`换显示器：-> ${d.label || d.id} 的 ${pos.x},${pos.y}`);
+          miniLog(`小地图换到显示器「${d.label || d.id}」，位置 ${pos.x},${pos.y}`);
         }
-      } catch (e) { appLog('[mini] 换屏失败：' + ((e && e.message) || e)); }
+      } catch (e) { appLog('[小地图] 换显示器失败：' + ((e && e.message) || e)); }
     }
     // 软件缩放倍率（用户 2026-11-26）：改完立即生效，只作用于主窗口
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'uiScale')) {
-      const v = Math.max(0.8, Math.min(1.5, Number(patch.uiScale) || 1));
+      const v = Math.max(0.75, Math.min(1.5, Number(patch.uiScale) || 1));
       settings.uiScale = v;
       try { if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.setZoomFactor(v); } catch {}
+    }
+    // 功能开关「仅在塔科夫启动时使用快捷键」（用户 2026-12-20）：勾上/取消立即生效
+    if (patch && Object.prototype.hasOwnProperty.call(patch, 'hookOnlyWhenGameRunning')) {
+      applyHookOnlyWhenGameRunning(patch.hookOnlyWhenGameRunning === true);
     }
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'ocrEnabled')) {
       const on = patch.ocrEnabled !== false;
       settings.ocrEnabled = on;   // 先更新：initPaddleOcr 内部会检查这个值，不先改会被自己拦住
       if (!on) stopPaddleOcr();
-      else initPaddleOcr().catch((e) => appLog('[ocr] 重新启动失败：' + ((e && e.message) || e)));
+      else initPaddleOcr().catch((e) => appLog('[查价] 重新启动失败：' + ((e && e.message) || e)));
     }
     // 大地图常驻（用户 2026-12-01）：**关掉开关时要把藏着的窗口真关掉**。
     // 不然窗口会一直挂在后台占着 ~200MB，用户以为"我明明关了这个选项"。
@@ -7362,9 +10145,9 @@ function setupIpc() {
         try { visible = bigmapWin.isVisible(); } catch {}
         if (visible) {
           // 正开着：等用户下次收起时自然 close（dismissBigMap 会按新设置走 close 分支）
-          appLog('[bigmap] 常驻已关闭：当前窗口仍可见，收起后会正常释放');
+          appLog('[大地图] 常驻已关闭：当前窗口仍可见，收起后会正常释放');
         } else {
-          appLog('[bigmap] 常驻已关闭：释放隐藏中的窗口');
+          appLog('[大地图] 常驻已关闭：释放隐藏中的窗口');
           try { bigmapWin.close(); } catch {}
           bigmapWin = null;
           stopBigmapFocusWatch();
@@ -7397,6 +10180,14 @@ function setupIpc() {
     settings = {
       ...settings,
       ...patch,
+      // **quests 必须浅合并，不能整块换掉**（用户 2026-12-01：选了「只读取转生后日志」，
+      // 重开又全部读一遍）。
+      //
+      // 渲染层的 saveQuestCfg() 每次勾选/取消任务都会把**它自己知道的那部分** quests 发上来，
+      // 里面没有 logCutoff（那是主进程独占的字段，渲染层根本不知道）。
+      // 原来这里是 `...patch` 直接替换，于是刚写好的转生切点被下一句 saveQuestCfg() 冲掉，
+      // 落盘的 settings.json 里永远没有 logCutoff —— 重启就当作没设过，日志全读回来。
+      quests: { ...settings.quests, ...((patch && patch.quests) || {}) },
       markerToggles,
       labelToggles,
       room: { ...settings.room, ...((patch && patch.room) || {}) },
@@ -7412,6 +10203,19 @@ function setupIpc() {
       }
       settings.markerGroupScales = clean;
     }
+    // 目标物品：只收 [{id,name,on}]（去重、扔掉脏值）；空数组 = 清空
+    if (patch && Object.prototype.hasOwnProperty.call(patch, 'wantedItems')) {
+      const src = patch.wantedItems || [];
+      const clean = [];
+      const seen = new Set();
+      for (const x of Array.isArray(src) ? src : []) {
+        if (!x || typeof x.id !== 'string' || !x.id || seen.has(x.id)) continue;
+        seen.add(x.id);
+        clean.push({ id: x.id, name: String(x.name || x.id), on: x.on !== false });
+      }
+      settings.wantedItems = clean;
+      settings.wantedItem = null;
+    }
     // 其它楼层的标记：归一化后回写，并把老字段 showAllMarkers 对齐（雷达还在读它）
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'offFloorStyle')) {
       const v = settings.offFloorStyle;
@@ -7421,6 +10225,27 @@ function setupIpc() {
     // 健身宏延迟：设置页边改边发，主进程每次落盘前都清洗成 15 个 0~60000 的整数
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'fitnessMacroDelays')) {
       settings.fitnessMacroDelays = normalizeFitnessDelays(settings.fitnessMacroDelays);
+    }
+    // 「忽略这个版本的更新提示」：只收字符串版本号（用户 2026-12-20）
+    if (patch && Object.prototype.hasOwnProperty.call(patch, 'ignoredUpdateVersion')) {
+      settings.ignoredUpdateVersion = typeof settings.ignoredUpdateVersion === 'string'
+        ? settings.ignoredUpdateVersion.trim()
+        : '';
+      try { pushUpdateState(); } catch {}   // 让渲染层拿到最新 ignoredVersion
+    }
+    // 「自动获取」开关（用户 2026-12-23）：只收布尔；关掉后不再自动纠正日志目录
+    if (patch && Object.prototype.hasOwnProperty.call(patch, 'autoLogsPath')) {
+      settings.autoLogsPath = patch.autoLogsPath !== false;
+    }
+    // 日志目录"认路"（用户 2026-12-02）：选到游戏安装根目录 / build 目录是常事。
+    // 纠正必须发生在 saveSettings() **之前**，否则错路径照样落盘，
+    // 下次启动又得靠 loadSettings 再救一遍。
+    if (patch && Object.prototype.hasOwnProperty.call(patch, 'logsPath')) {
+      const before = String(patch.logsPath == null ? '' : patch.logsPath);
+      // 用户手动改了目录（不是「自动获取」自己写的）：关掉自动获取，之后不再自动改他的选择
+      if (!Object.prototype.hasOwnProperty.call(patch, 'autoLogsPath')) settings.autoLogsPath = false;
+      settings.logsPath = fixLogsPath(before, '换目录');
+      if (settings.logsPath !== before) logsPathCorrected = { from: before, to: settings.logsPath };
     }
     saveSettings();
     const tSave = Date.now();
@@ -7441,17 +10266,38 @@ function setupIpc() {
     }
     syncWatchers();
     const tWatch = Date.now();
-    if (patch && Object.prototype.hasOwnProperty.call(patch, 'autoShot')) syncAutoShot();
+    if (patch && Object.prototype.hasOwnProperty.call(patch, 'autoShot')) {
+      // 改了截图键：之前按的次数作废，重新计数
+      if (patch.autoShot && Object.prototype.hasOwnProperty.call(patch.autoShot, 'key')) shotKeyPressCount = 0;
+      syncAutoShot();
+    }
     // 截图目录变了要重算"目录在不在"（不在就不按了）
-    if (patch && Object.prototype.hasOwnProperty.call(patch, 'screenshotsPath')) syncAutoShotContext();
+    if (patch && Object.prototype.hasOwnProperty.call(patch, 'screenshotsPath')) {
+      shotKeyPressCount = 0;
+      shotPathPromptShown = false;
+      try { shotEverReceived = !!(shotWatcher && shotWatcher.latest && shotWatcher.latest()); } catch {}
+      syncAutoShotContext();
+    }
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'miniClickThrough')) applyMiniClickThrough();
     // 进图倒计时提示的"提前几秒"：立刻生效（不用重开日志监听）
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'alertLeadSec') && raidAlerts) raidAlerts.setLeadSec(patch.alertLeadSec);
     // 自动开图开关：立刻生效（关掉时状态机自己复位，不会残留"以为在匹配"的状态）
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'autoShowMap') && autoShow) autoShow.setEnabled(patch.autoShowMap);
     // 勾选任务变了：同步给房间（队友的图上就有你的勾选）
-    if (patch && Object.prototype.hasOwnProperty.call(patch, 'quests')) pushQuests();
-    if (patch && Object.prototype.hasOwnProperty.call(patch, 'gameMode')) refreshGameMode();
+    if (patch && Object.prototype.hasOwnProperty.call(patch, 'quests')) {
+      pushQuests();
+      // 次级目标取消勾选也走 quests 这块：OCR 浮窗里那条物品需求要立刻消失
+      refreshOcrNeeds();
+    }
+    if (patch && Object.prototype.hasOwnProperty.call(patch, 'gameMode')) {
+      refreshGameMode();
+      // 切模式后剧情/任务/藏身处三套进度全换了，浮窗开着就得重算
+      refreshOcrNeeds();
+    }
+    // 剧情步骤打勾/取消：查价浮窗里的「剧情」需求要跟着消失/回来
+    if (patch && Object.prototype.hasOwnProperty.call(patch, 'story')) refreshOcrNeeds();
+    // 藏身处等级变了（设置页下拉或任务栏「藏身处」列表勾选）：查价浮窗里的藏身处需求要跟着消失/回来
+    if (patch && Object.prototype.hasOwnProperty.call(patch, 'hideoutLevelsByMode')) refreshOcrNeeds();
     // 小地图开关同理：设置页勾/去勾必须立刻开/关窗口，不能只改配置。
     // 顺手交出自动开图的处置权 —— 用户既然自己设了，局末就别替他关。
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'miniVisible')) {
@@ -7483,11 +10329,17 @@ function setupIpc() {
       restartLocalServer().catch(() => {});
     }
     const tMid = Date.now();
-    broadcast({}); // 立刻把新配置推给所有窗口（雷达的透明度/方向/楼层/穿透等）
+    // 日志目录被纠正过：随这次广播一次性告诉设置页"我给你换到哪儿了"
+    if (logsPathCorrected) {
+      broadcast({ logsPathCorrected });
+      logsPathCorrected = null;
+    } else {
+      broadcast({}); // 立刻把新配置推给所有窗口（雷达的透明度/方向/楼层/穿透等）
+    }
     const tEnd = Date.now();
     // 慢就说明白是哪一段慢：合并配置 / 重建监听器 / 其它分支 / 广播（广播里落 state.json）
     if (tEnd - tStart > 150) {
-      appLog(`[slow] config:set 分段 合并=${tSave - tStart} 监听=${tWatch - tSave} 其余=${tMid - tWatch} 广播=${tEnd - tMid}`);
+      appLog(`[卡顿] 保存设置耗时 ${tEnd - tStart}ms（合并 ${tSave - tStart}、监听 ${tWatch - tSave}、其余 ${tMid - tWatch}、广播 ${tEnd - tMid}）`);
     }
     return settings;
   });
@@ -7495,7 +10347,7 @@ function setupIpc() {
   ipcMain.handle('room:test', async (_e, cfg) => {
     const target = cfg && cfg.url ? cfg : settings.room;
     const res = await probeServer(target.url, Number(target.port) || undefined);
-    appLog(`[room] 测试连接 ${roomTargetText(target)} -> ${res.ok ? `OK ver=${res.ver} proto=${res.proto}` : `失败 ${res.error}`}`);
+    appLog(`[房间] 测试连接 ${roomTargetText(target)}：${res.ok ? `成功（版本 ${res.ver}，协议 ${res.proto}）` : `失败，${res.error}`}`);
     return res;
   });
   ipcMain.handle('room:status', () => (room ? room.snapshot() : null));
@@ -7503,7 +10355,7 @@ function setupIpc() {
     // 已经在连/已连上就不要重来一遍（"加入房间"会先写配置触发连接，再调这里兜底）
     const st = room ? room.snapshot().status : 'off';
     if (st === 'online' || st === 'connecting') return room.snapshot();
-    appLog('[room] 手动重连');
+    appLog('[房间] 手动重连');
     if (room) {
       room.fatal = null;
       room.connect();
@@ -7511,7 +10363,7 @@ function setupIpc() {
     return room ? room.snapshot() : null;
   });
   ipcMain.handle('room:leave', () => {
-    appLog('[room] 手动离开房间');
+    appLog('[房间] 手动离开房间');
     settings = { ...settings, room: { ...settings.room, enabled: false } };
     saveSettings();
     if (room) room.applyConfig({ ...settings.room, ver: app.getVersion() });
@@ -7528,13 +10380,13 @@ function setupIpc() {
     const want = Number(opts && opts.port);
     const port = Number.isFinite(want) && want >= 1 && want <= 65535 ? Math.round(want) : settings.serverPort;
     const res = await localServer.start({ port });
-    appLog(`[local] 启动服务端 :${port} -> ${res.ok ? `OK 实际端口 ${res.state.port}` : `失败 ${res.error}`}`);
+    appLog(`[联机] 启动服务端（端口 ${port}）：${res.ok ? `成功，实际端口 ${res.state.port}` : `失败，${res.error}`}`);
     broadcast({ server: res.state });
     return res;
   });
   ipcMain.handle('server:stop', async () => {
     const st = await localServer.stop();
-    appLog('[local] 停止服务端');
+    appLog('[联机] 停止服务端');
     broadcast({ server: st });
     return st;
   });
@@ -7544,6 +10396,179 @@ function setupIpc() {
     if (msg.op === 'add' && msg.anno) return room.sendAnnoAdd(msg.anno);
     if (msg.op === 'del' && msg.id) return room.sendAnnoDel(msg.map, msg.id);
     return false;
+  });
+
+  // ---------------------------------------------------------------- 手机投影
+  /** 从网卡地址里挑最像"局域网"的那个：192.168 > 10 > 172.16-31 > 其他。
+   *  169.254 是自动分配地址（DHCP 没拿到），手机上基本连不通，排最后。 */
+  function pickLanIp(list) {
+    const ip4 = (list || []).filter((a) => /^\d{1,3}(\.\d{1,3}){3}$/.test(String(a)));
+    const score = (ip) => {
+      if (ip.startsWith('192.168.')) return 4;
+      if (ip.startsWith('10.')) return 3;
+      if (/^172\.(1[6-9]|2\d|3[01])\./.test(ip)) return 2;
+      if (ip.startsWith('169.254.')) return 0;
+      return 1;
+    };
+    return ip4.slice().sort((a, b) => score(b) - score(a))[0] || '';
+  }
+
+  /** 投影房间标识。用户配了房间号就沿用（手机和电脑进同一间），没配就给个本机默认的。
+   *  手机上只带这个哈希，不带明文房间号和口令 —— 扫到码能进，但也就仅此而已。 */
+  function mobileRoomKey() {
+    const cfg = settings.room || {};
+    return roomKeyOf(String(cfg.roomId || '').trim() || 'aquamap-local', cfg.pass || '');
+  }
+
+  ipcMain.handle('mobile:info', async () => {
+    // 服务端没跑就先拉起来。手机连不上时用户只会看到"网页打不开"，
+    // 那种错误没人能自己想到"原来是电脑上的服务端没开"。
+    if (!localServer.running()) {
+      const r = await localServer.start({ port: settings.serverPort });
+      if (!r.ok) return { ok: false, error: r.error || '本机服务端启动失败' };
+      try { broadcast({ server: r.state }); } catch {}
+    }
+    const st = localServer.state();
+    const ip = pickLanIp(st.lan);
+    const key = mobileRoomKey();
+    const nick = String((settings.room && settings.room.nick) || '').trim() || '电脑';
+    const url = ip
+      ? `http://${ip}:${st.port}/m/?k=${encodeURIComponent(key)}&n=${encodeURIComponent(nick)}`
+      : '';
+
+    let qr = '';
+    if (url && QRCode) {
+      try {
+        qr = await QRCode.toString(url, { type: 'svg', margin: 1, width: 220, errorCorrectionLevel: 'M' });
+      } catch { qr = ''; }
+    }
+
+    const roomCfg = settings.room || {};
+    const snap = room ? room.snapshot() : null;
+    const target = roomCfg.enabled ? parseServer(roomCfg.url, Number(roomCfg.port) || undefined) : null;
+    const localTarget = !target || /^(127\.0\.0\.1|localhost)$/i.test(String(target.host || ''));
+    return {
+      ok: !!url,
+      error: url ? '' : '没找到局域网地址（电脑是不是没连 WiFi / 网线？）',
+      url, qr, ip, port: st.port, roomKey: key,
+      lan: st.lan || [],
+      room: {
+        enabled: !!roomCfg.enabled,
+        status: (snap && snap.status) || 'off',
+        peers: (snap && Array.isArray(snap.peers) ? snap.peers.length : 0),
+        local: localTarget,
+        target: roomCfg.enabled ? roomTargetText(roomCfg) : '',
+      },
+    };
+  });
+
+  /**
+   * 把联机切到本机服务端。
+   *
+   * 投影最常见的失败不是二维码扫不出来，而是"手机上只有地图、没有位置"——
+   * 因为用户压根没开联机，电脑不在任何房间里，服务端自然没有位置可转发。
+   * 打开手机投影时渲染层会自动调这一步（用户 2026-12-23：取消原来那个手动按钮）：
+   * 开本机服务端 + 电脑连进去 + 手机跟着进同一间。
+   */
+  ipcMain.handle('mobile:use-local', async () => {
+    if (!localServer.running()) {
+      const r = await localServer.start({ port: settings.serverPort });
+      if (!r.ok) return { ok: false, error: r.error || '本机服务端启动失败' };
+    }
+    const port = localServer.state().port;
+    settings.room = settings.room || {};
+    settings.room.enabled = true;
+    settings.room.url = '127.0.0.1';
+    settings.room.port = port;
+    if (!String(settings.room.roomId || '').trim()) settings.room.roomId = 'aquamap-local';
+    if (!String(settings.room.nick || '').trim()) settings.room.nick = '电脑';
+    saveSettings();
+    const on = syncRoom();
+    appLog(`[手机] 本机联机（端口 ${port}）：${on ? '已启用' : '未启用'}`);
+    broadcast({ roomAt: Date.now() });
+    return { ok: true, port, roomId: settings.room.roomId };
+  });
+
+  /**
+   * 关掉本机服务端（投影弹窗里那个红按钮）。
+   *
+   * 顺手把"连本机的联机"一起断掉：服务端都没了，RoomClient 只会一直重连失败，
+   * 界面上那个房间状态就永远红着 —— 那不是用户点这个按钮想要的结果。
+   * 连**外部**服务器的联机不动：停本机 8787 跟它没关系。
+   */
+  ipcMain.handle('mobile:stop', async () => {
+    const cfg = settings.room || {};
+    const target = cfg.enabled ? parseServer(cfg.url, Number(cfg.port) || undefined) : null;
+    const isLocal = !!target && /^(127\.0\.0\.1|localhost)$/i.test(String(target.host || ''));
+    const st = await localServer.stop();
+    appLog(`[手机] 手动关闭服务端${isLocal ? '，本机联机一并断开' : ''}`);
+    if (isLocal) {
+      settings.room = settings.room || {};
+      settings.room.enabled = false;
+      saveSettings();
+      syncRoom();
+    }
+    broadcast({ server: st, roomAt: Date.now() });
+    return { ok: true, server: st, roomOff: isLocal };
+  });
+
+  // 手机端要显示的标记：任务点（渲染层算好推过来）+ 右键标点（主进程自己就有 state.rightPin）。
+  // 缓存一份任务点，这样右键标点变了也能带着任务点一起重推（不然手机上任务点会闪没）。
+  let mobileMarks = { map: '', items: [] };
+
+  function pushMarksToMobile() {
+    const rp = state.rightPin;
+    const pin = rp && Number.isFinite(rp.x) && Number.isFinite(rp.z)
+      ? { x: rp.x, z: rp.z, path: Array.isArray(rp.path) ? rp.path.slice(-80) : [] }
+      : null;
+    return localServer.setMarks({ map: mobileMarks.map, items: mobileMarks.items, pin });
+  }
+
+  ipcMain.handle('mobile:marks', (_e, data) => {
+    if (!data || typeof data !== 'object') return false;
+    mobileMarks = {
+      map: typeof data.map === 'string' ? data.map : '',
+      items: Array.isArray(data.items) ? data.items : [],
+    };
+    return pushMarksToMobile();
+  });
+  // 收集清单：地图底部窗口和 OCR 查价浮窗共用这一份口径（见 collectList / needsOfItem）
+  ipcMain.handle('collect:list', (_e, mode) => collectList(isMode(mode) ? mode : currentGameMode()));
+  ipcMain.handle('collect:group', (_e, groupId) => {
+    noteEconUsed();
+    return collectGroupItems(groupId);
+  });
+  ipcMain.handle('collect:set', (_e, msg) => {
+    if (!msg || !msg.id) return null;
+    const m = isMode(msg.mode) ? msg.mode : currentGameMode();
+    settings.collectCounts = settings.collectCounts || { regular: {}, pve: {}, pvps: {} };
+    settings.collectCounts[m] = settings.collectCounts[m] || {};
+    const id = String(msg.id);
+    const row = settings.collectCounts[m][id] = settings.collectCounts[m][id] || {};
+    if (msg.field === 'have' || msg.field === 'firHave') {
+      // delta=增量：主进程原子累加，避免两个窗口各自读旧值 +1 导致长按丢步/不同步
+      const cur = Math.max(0, Number(row[msg.field]) || 0);
+      if (msg.delta === true) {
+        const d = Math.round(Number(msg.value) || 0);
+        row[msg.field] = Math.max(0, Math.min(9999, cur + d));
+      } else {
+        row[msg.field] = Math.max(0, Math.min(9999, Math.round(Number(msg.value) || 0)));
+      }
+    } else if (msg.field === 'done') {
+      row.done = !!msg.value;
+    } else {
+      return null;
+    }
+    saveSettings();
+    // 数量只记一份，两边要实时对上（用户 2026-12-17）：
+    //   - OCR 浮窗正开着同一件物品：重发一份新数量（浮窗自己重绘）；
+    //   - 改数量的是 OCR 浮窗（不是主窗口）：通知主窗口的「收集」页立刻刷新（之前漏了这条，浮窗点 +/- 收集页不动）。
+    try { refreshOcrNeeds(); } catch {}
+    const fromOcr = !!(ocrPriceWin && !ocrPriceWin.isDestroyed() && _e && _e.sender === ocrPriceWin.webContents);
+    if (fromOcr && mainWin && !mainWin.isDestroyed()) {
+      try { mainWin.webContents.send('collect:changed', { mode: m }); } catch {}
+    }
+    return collectList(m);
   });
   ipcMain.handle('map:list', () => mapsData.listMaps());
   ipcMain.handle('map:select', (_e, { key, id }) => {
@@ -7578,7 +10603,7 @@ function setupIpc() {
       const send = () => { try { mainWin.webContents.send('map:focus', payload); } catch {} };
       if (mainWin.webContents.isLoading()) mainWin.webContents.once('did-finish-load', send);
       else send();
-      appLog(`[goto] ${detail.name} (${Math.round(x)}, ${Math.round(z)})`);
+      appLog(`[跳转] 定位到 ${detail.name}（${Math.round(x)}, ${Math.round(z)}）`);
     }
     return state;
   });
@@ -7596,13 +10621,64 @@ function setupIpc() {
       ? { x: path[path.length - 1].x, z: path[path.length - 1].z, path }
       : null;
     broadcast({});
+    // 手机端也要看到这条标点路径（低频，走 HTTP 轮询；见 server.js 的 setMarks）
+    try { pushMarksToMobile(); } catch {}
+    // 走房间 pin 协议广播给所有队友（含手机）：这样房间内其他人也能看到电脑的右键标点。
+    // 和手机长按走同一条协议，只是带 path（连续多点）和 from:'pc'。
+    try {
+      if (room && room.sendPin) {
+        if (path.length) {
+          room.sendPin({ map: state.mapId, x: path[path.length - 1].x, z: path[path.length - 1].z, path, from: 'pc' });
+        } else {
+          room.sendPin({ map: state.mapId, clear: true });
+        }
+      }
+    } catch {}
     return true;
   });
   ipcMain.handle('mini:toggle', () => toggleMiniVisible());
+  // 日志目录探测（用户 2026-12-02）：设置页那条红字唯一的数据来源。
+  //
+  // **以前这个 handler 根本不存在** —— preload 里写着 invoke('path:probe-logs')，
+  // 主进程没注册，invoke 直接 reject，渲染层 catch 之后当成 {exists:false}，
+  // 于是不管用户填什么路径，界面永远亮着「游戏日志目录错误或为空」。
+  // 这就是「为什么显示 游戏日志目录错误或为空」的真凶。
+  //
+  // 返回：exists（路径本身在不在）/ hasSessions（里面有没有 log_ 会话目录）/
+  //       fixed（选错层级时应该改成的那个目录，给界面提示用）。
+  ipcMain.handle('path:probe-logs', (_e, p) => {
+    const io = dirIo;   // 注入点：单测里换成假目录树（和 fixLogsPath 一个路数）
+    const cur = String(p == null ? '' : p).trim();
+    if (!cur) return { exists: false, hasSessions: false, fixed: null };
+    let exists = false;
+    try { exists = fs.existsSync(cur) && fs.statSync(cur).isDirectory(); } catch { exists = false; }
+    if (!exists) return { exists: false, hasSessions: false, fixed: null };
+    const hit = resolveLogsRoot(cur, io);
+    if (hit && hit.dir === cur) return { exists: true, hasSessions: true, fixed: null };
+    // 选错了层级（游戏根 / build）：把正确的那一层回给界面，别让用户自己猜
+    return { exists: true, hasSessions: false, fixed: hit ? hit.dir : null };
+  });
+  // 「自动获取」按钮（用户 2026-12-23）：立刻探测一次游戏日志目录。
+  // 成功 → 写入 logsPath 并保持自动获取开启；失败 → 自动关闭开关并如实回报。
+  ipcMain.handle('logs:auto-detect', () => {
+    let det = { logsPath: null, screenshotsPath: null };
+    try { det = detectGameDirs(); } catch (e) { appLog('[日志] 自动获取探测出错：' + ((e && e.message) || e)); }
+    const r = applyAutoLogsDetect(det, '手动自动获取');
+    saveSettings();
+    syncWatchers();
+    broadcast({});
+    return { ok: r.ok, path: settings.logsPath || '', autoLogsPath: settings.autoLogsPath !== false };
+  });
   // 大地图（用户 2026-11-23）
   ipcMain.handle('bigmap:toggle', () => toggleBigMap(false));   // 顶栏按钮：不在局内也允许（用户主动点的）
   // Esc / Tab / 浮层关闭按钮：走同一套收起逻辑（常驻模式只 hide，下次 show 才 11ms）
-  ipcMain.handle('bigmap:close', () => { dismissBigMap('Esc'); return false; });
+  // 快捷键打开的大地图，关掉后把焦点还给游戏（用户 2026-12-07）
+  ipcMain.handle('bigmap:close', () => {
+    const openedByHotkey = bigmapOpenedByHotkey;
+    bigmapOpenedByHotkey = false;
+    dismissBigMap('Esc', { restoreFocus: openedByHotkey });
+    return false;
+  });
   // 雷达大小快捷键（用户 2026-11-23）：改键后立刻重注册
   ipcMain.handle('mini:set-size-hotkeys', (_e, patch) => {
     const p = patch || {};
@@ -7646,9 +10722,9 @@ function setupIpc() {
   ipcMain.handle('mini:drag-end', () => { stopMiniDrag('release'); return settings.miniPos || null; });
   ipcMain.handle('mini:pan-start', () => startMiniPan());
   ipcMain.handle('mini:pan-end', () => { stopMiniPan('release'); return true; });
-  // 渲染层诊断（写进 userData/mini.log）：记按下时看到的修饰键状态，
+  // 渲染层诊断（现在也并进 userData/app.log，带 [mini] 前缀）：记按下时看到的修饰键状态，
   // 万一"Ctrl 拖不动"能一眼看出是 ctrlKey 没送到、还是平移本身没生效
-  ipcMain.handle('mini:probe', (_e, msg) => { miniLog(`probe ${JSON.stringify(msg)}`); return true; });
+  ipcMain.handle('mini:probe', () => true);
   // 诊断用：直接问 Windows"Ctrl 现在是不是按着的"（渲染层拿到的 ctrlKey 实测可能是 false）
   ipcMain.handle('mini:ctrl-state', async () => {
     const real = await ctrlKeyDown();
@@ -7707,9 +10783,24 @@ function setupIpc() {
     return questShotSnapshot();
   });
   ipcMain.handle('quest-shot:ocr', async () => questShotRecognize());
-  // 「日志识别任务」按钮：立刻重扫一次并返回当前快照（渲染层也会收到广播）
-  ipcMain.handle('quest:log-sync', () => {
-    scanQuestLogHistory();
+  // 「通过截图识别截图目录」（用户 2026-12-17）：传 dataURL 图片，返回 { ok, dir, exists }
+  ipcMain.handle('shot-path:ocr', (_e, dataUrl) => recognizeShotPath(dataUrl));
+  // 弹窗里「读取剪贴板」按钮：直接取系统剪贴板里的图片（不依赖页面焦点/粘贴事件）
+  ipcMain.handle('shot-path:clipboard-image', () => {
+    try {
+      const img = clipboard.readImage();
+      if (!img || img.isEmpty()) return { ok: false, error: '剪贴板里没有图片，先在游戏里按 PrintScreen 截图' };
+      return { ok: true, dataUrl: img.toDataURL() };
+    } catch (e) {
+      return { ok: false, error: '读取剪贴板失败：' + ((e && e.message) || e) };
+    }
+  });
+  // 「日志识别任务」开关 / 设置页「重新读取」按钮：立刻重扫一次并返回当前快照（渲染层也会收到广播）。
+  // **只有「重新读取」传 `{all:true}`**（用户 2026-12-11：「读取目录下的所有日志，而不是最近 40 条」）；
+  // 打开开关那条路不传，仍然只读最近 12 个 —— 它会在每次启动时跑，全读等于把几个月前的
+  // "接取"重新灌进任务栏（用户报过"战争迷雾根本没这个任务却被勾上"）。
+  ipcMain.handle('quest:log-sync', (_e, msg) => {
+    scanQuestLogHistory({ all: !!(msg && msg.all) });
     return questLogProgress;
   });
   /**
@@ -7727,6 +10818,7 @@ function setupIpc() {
     if (!mode) return { ok: false, error: '模式不合法' };
     if (!settings.quests) settings.quests = {};
     if (!settings.quests.logCutoff || typeof settings.quests.logCutoff !== 'object') settings.quests.logCutoff = {};
+    if (!settings.quests.prestigeDenied || typeof settings.quests.prestigeDenied !== 'object') settings.quests.prestigeDenied = {};
     const at = Number(msg.at);
     const valid = Number.isFinite(at) && at > 0;
     let deleted = 0;
@@ -7735,8 +10827,16 @@ function setupIpc() {
       deleted = deleteSessionsBefore(settings.logsPath, at, { skip: current, log: (m) => appLog(m) }).deleted;
       if (logWatcher) logWatcher.dirCache = null;   // 目录变了，缓存作废
     }
-    if (valid) settings.quests.logCutoff[mode] = at;
-    else delete settings.quests.logCutoff[mode];
+    if (valid) {
+      settings.quests.logCutoff[mode] = at;
+      settings.quests.logCutoffDir = settings.logsPath || '';
+      // 重新设置转生：清掉否认记录，才谈得上"重新设置后自动弹窗还能再回来"（用户 2026-12-02）
+      delete settings.quests.prestigeDenied[mode];
+    } else {
+      delete settings.quests.logCutoff[mode];
+      // 三个模式都撤销时，目录标记也要删掉，否则下次启动白清一次
+      if (!Object.keys(settings.quests.logCutoff).length) delete settings.quests.logCutoffDir;
+    }
     saveSettings();
     // **清掉切点前的内存事件**（用户 2026-11-30：不管选「只读取转生后」还是「删除转生前」，
     // 勾选 / 已完成 / 失败 都该清空）。光设 cutoff 不够 —— rebuildQuestLogProgress 只重算
@@ -7756,14 +10856,37 @@ function setupIpc() {
       });
       removed = beforeCount - questLogEvents.length;
     }
-    rebuildQuestLogProgress();
+    // 先广播 questReset（让渲染层记下 mode@at），再重算快照 —— 反了会连弹两次提示（用户 2026-12-02）
     if (valid) {
       try { broadcast({ questReset: { mode, at, removed } }); } catch {}
     }
-    appLog(`[questlog] 转生切点：${mode} ${valid ? '设为 ' + new Date(at).toISOString() : '已撤销'}`
+    rebuildQuestLogProgress();
+    appLog(`[任务] 转生切点（${mode}）：${valid ? '设为 ' + new Date(at).toISOString() : '已撤销'}`
       + (removed ? `，清掉 ${removed} 条转生前事件` : '')
       + (deleted ? `，删除 ${deleted} 个转生前的会话目录` : ''));
     return { ok: true, cutoff: settings.quests.logCutoff[mode] || null, deleted, removed };
+  });
+  /**
+   * 「我没转生」（用户 2026-12-02）：软件判断错了。
+   * 撤销该模式的切点 + 记住这次否认（prestigeDenied[mode] = 转生时刻），
+   * 同一个转生时刻以后不再自动弹窗；prestigeDenied 随进度快照下发到每个模式。
+   */
+  ipcMain.handle('quest:prestige-deny', (_e, msg) => {
+    const mode = msg && ['regular', 'pve', 'pvps'].includes(msg.mode) ? msg.mode : null;
+    if (!mode) return { ok: false, error: '模式不合法' };
+    const at = Number(msg.at);
+    if (!Number.isFinite(at) || at <= 0) return { ok: false, error: '时间不合法' };
+    if (!settings.quests) settings.quests = {};
+    if (!settings.quests.prestigeDenied || typeof settings.quests.prestigeDenied !== 'object') settings.quests.prestigeDenied = {};
+    settings.quests.prestigeDenied[mode] = at;
+    if (settings.quests.logCutoff) delete settings.quests.logCutoff[mode];
+    if (settings.quests.logCutoff && !Object.keys(settings.quests.logCutoff).length) delete settings.quests.logCutoffDir;
+    if (settings.quests.cutoffSeen) delete settings.quests.cutoffSeen[mode];
+    pendingCutoffClear = true;
+    saveSettings();
+    try { rebuildQuestLogProgress(); } catch {}
+    appLog(`[任务] 用户否认转生（${mode}）：${new Date(at).toISOString()}，已撤销切点`);
+    return { ok: true };
   });
   // 清空**全部**任务状态（用户 2026-11-28）：不只是"已勾选"，连日志识别出来的
   // 已完成/不想做/失败也一起清。只清渲染层的 Set 没用 —— 下一次 rebuildQuestLogProgress
@@ -7771,8 +10894,8 @@ function setupIpc() {
   ipcMain.handle('quest:clear-all', () => {
     questLogEvents = [];
     questLogSeen.clear();
-    try { rebuildQuestLogProgress(); } catch (e) { appLog('[questlog] 清空后重建失败：' + ((e && e.message) || e)); }
-    appLog('[questlog] 用户清空了全部任务状态（勾选 + 完成 + 失败 + 日志事件）');
+    try { rebuildQuestLogProgress(); } catch (e) { appLog('[任务] 清空后重建失败：' + ((e && e.message) || e)); }
+    appLog('[任务] 用户清空了全部任务状态（勾选 + 完成 + 失败 + 日志事件）');
     return { ok: true };
   });
 
@@ -7815,7 +10938,7 @@ function setupIpc() {
     let st = null;
     try { st = fs.statSync(target); } catch { return { error: `目录不存在：${target}` }; }
     if (st.isDirectory()) {
-      shell.openPath(target).then((err) => { if (err) appLog(`[open-path] 打开失败 ${target}: ${err}`); }).catch(() => {});
+      shell.openPath(target).then((err) => { if (err) appLog(`[打开] 无法打开 ${target}：${err}`); }).catch(() => {});
       return { ok: true };
     }
     if (st.isFile()) { shell.showItemInFolder(target); return { ok: true }; }
@@ -7842,14 +10965,43 @@ function setupIpc() {
     try {
       const st = fs.statSync(target);
       if (st.isDirectory()) {
-        shell.openPath(target).then((err) => { if (err) appLog(`[diag] 打开诊断目录失败 ${target}: ${err}`); }).catch(() => {});
+        shell.openPath(target).then((err) => { if (err) appLog(`[诊断] 无法打开诊断目录 ${target}：${err}`); }).catch(() => {});
         return { ok: true, path: target };
       }
     } catch {}
     // 还没有归档（第一次就黑屏）：退而求其次打开数据目录，至少用户能找到 app.log
     const fallback = USER_DATA_DIR;
-    shell.openPath(fallback).then((err) => { if (err) appLog(`[diag] 打开失败 ${fallback}: ${err}`); }).catch(() => {});
+    shell.openPath(fallback).then((err) => { if (err) appLog(`[诊断] 无法打开 ${fallback}：${err}`); }).catch(() => {});
     return { ok: true, path: fallback, fallback: true };
+  });
+
+  // ---- GPU 只读状态（用户 2026-12-21）：设置页显示，行为不变 ----
+  ipcMain.handle('gpu:status', () => gpuStatusState());
+  ipcMain.handle('gpu:refresh', async () => {
+    try {
+      const info = await app.getGPUInfo('complete');
+      if (info) {
+        if (!gpuInfoSettled) settleGpuInfo(info);
+        else {
+          gpuLastInfo = info;
+          const impl = String(((info.auxAttributes) || {}).glImplementationParts || '');
+          if (impl) gpuImpl = impl;
+        }
+      }
+      // 点「刷新」时按当前合成状态重算一次，别停在启动早期的误判上（用户 2026-12-23）
+      if (!gpuSoftwareMode) {
+        const comp = gpuCompositingNow();
+        const hw = comp === 'enabled' || comp === 'enabled_force';
+        const sw = /software|disabled/i.test(comp);
+        if (hw || sw) {
+          const kind = hw ? 'hardware' : 'software';
+          if (gpuMonitorLast !== kind) setGpuMonitorTransition(kind, '手动刷新');
+          else gpuSoftwareRender = !hw;
+        }
+      }
+    } catch {}
+    gpuStatusLastCheck = Date.now();
+    return pushGpuStatus();
   });
 
   // ---- 自动更新（用户 2026-12-01）----
@@ -7874,7 +11026,7 @@ function setupIpc() {
     annoSaveTimer = setTimeout(() => {
       annotations.save(ANNOTATIONS_FILE);
       const st = annotations.stats();
-      appLog(`annotations saved: ${st.maps} 图 / ${st.strokes} 笔 / ${st.points} 点`);
+      appLog(`[标注] 已保存：${st.maps} 张图，${st.strokes} 笔手绘，${st.points} 个标点`);
     }, 500);
     // 标注变了要让小地图知道：雷达只在收到这个时间戳变化时才去重取（不做每秒 IPC）
     broadcast({ annosAt: Date.now() });
@@ -7902,7 +11054,88 @@ function setupIpc() {
 let logWatcher = null;
 let shotWatcher = null;
 
+// ---------------------------------------------------------------------------
+// 「按了 5 次截图键，但一张截图都没收到」提示（用户 2026-12-17）：
+// 截图目录选错时截图键按了也白按。连续按 5 次截图键、且软件从来没收到过任何新截图
+// （不管有没有解析出坐标 —— 只要收到过截图就永远不提示）→ 弹窗问要不要用
+// 「通过截图识别地址」自动认截图目录。本次运行只提示一次。
+// ---------------------------------------------------------------------------
+const SHOT_KEY_PROMPT_AT = 5;
+let shotKeyPressCount = 0;        // 启动以来按了几次截图键
+let shotKeyHeldKeycode = null;    // 按住不放时系统重复 keydown 只算一次
+let shotEverReceived = false;     // 收到过任何一张新截图（或目录里本来就有游戏截图）
+let shotPathPromptShown = false;  // 本次运行只提示一次
+
+/** DOM 的 e.code（如 KeyP / Digit1 / F12 / PrintScreen）→ uiohook 键码 */
+function uiohookKeyOfCode(domCode) {
+  if (!uiohook || !uiohook.UiohookKey) return null;
+  const K = uiohook.UiohookKey;
+  const code = String(domCode || '');
+  if (!code) return null;
+  if (code === 'PrintScreen') return K.PrintScreen;
+  if (/^F\d{1,2}$/.test(code)) return K[code];
+  if (/^Key[A-Z]$/.test(code)) return K[code.slice(3)];
+  if (/^Digit[0-9]$/.test(code)) return K[code.slice(5)];
+  if (/^Numpad[0-9]$/.test(code)) return K[code];
+  const named = {
+    Enter: 'Enter', Escape: 'Escape', Space: 'Space', Tab: 'Tab', Backspace: 'Backspace',
+    CapsLock: 'CapsLock', Insert: 'Insert', Delete: 'Delete', Home: 'Home', End: 'End',
+    PageUp: 'PageUp', PageDown: 'PageDown',
+    ArrowLeft: 'ArrowLeft', ArrowUp: 'ArrowUp', ArrowRight: 'ArrowRight', ArrowDown: 'ArrowDown',
+    Semicolon: 'Semicolon', Equal: 'Equal', Comma: 'Comma', Minus: 'Minus', Period: 'Period',
+    Slash: 'Slash', Backquote: 'Backquote', BracketLeft: 'BracketLeft', Backslash: 'Backslash',
+    BracketRight: 'BracketRight', Quote: 'Quote',
+    NumpadAdd: 'NumpadAdd', NumpadSubtract: 'NumpadSubtract', NumpadMultiply: 'NumpadMultiply',
+    NumpadDivide: 'NumpadDivide', NumpadDecimal: 'NumpadDecimal', NumpadEnter: 'NumpadEnter',
+  }[code];
+  return named && K[named] != null ? K[named] : null;
+}
+
+/** 这次 keydown 是不是配置里的截图键（只匹配 Ctrl/Alt/Super，不读 Shift；鼠标侧键在 mousedown 里另算） */
+function isShotKeyDown(e) {
+  if (!e) return false;
+  const combo = String((settings && settings.autoShot && settings.autoShot.key) || 'PrintScreen');
+  const parts = comboKeys(combo);
+  if (!parts.length) return false;
+  const main = parts[parts.length - 1];
+  if (main === 'Mouse4' || main === 'Mouse5') return false;
+  const want = new Set(parts.slice(0, -1));
+  if (want.has('Control') !== !!e.ctrlKey) return false;
+  if (want.has('Alt') !== !!e.altKey) return false;
+  if (want.has('Super') !== !!e.metaKey) return false;
+  const code = uiohookKeyOfCode(main);
+  return code != null && code === e.keycode;
+}
+
+/**
+ * 弹「软件未能接收到截图」提示（用户 2026-12-17 / 2026-12-23）：
+ * 触发条件两条 —— ① 游戏里按了 5 次截图键；② 自动截图连续没效果（被暂停）且从没收到过截图。
+ * 本次运行只弹一次；收到过任何截图（shotEverReceived）就不再提示。
+ */
+function triggerShotPathHint(source, extra) {
+  if (shotEverReceived || shotPathPromptShown) return;
+  shotPathPromptShown = true;
+  const why = source === 'auto-shot'
+    ? `自动截图连续 ${(extra && extra.noEffect) || 0} 次没拿到截图`
+    : `已按下 ${shotKeyPressCount} 次截图键`;
+  appLog(`[截图目录] ${why}但一张截图都没收到 → 弹窗提示截图目录可能设置错误`);
+  try {
+    if (mainWin && !mainWin.isDestroyed()) {
+      mainWin.webContents.send('shot-path:hint', { count: shotKeyPressCount, source: source || 'key' });
+    }
+  } catch {}
+}
+
+function noteShotKeyPress() {
+  if (shotEverReceived || shotPathPromptShown) return;
+  shotKeyPressCount += 1;
+  if (shotKeyPressCount < SHOT_KEY_PROMPT_AT) return;
+  triggerShotPathHint('key', { count: shotKeyPressCount });
+}
+
 function syncWatchers() {
+  // 换过日志目录就重置转生切点（用户 2026-12-02）
+  try { ensureCutoffDirMatches(); } catch {}
   // 只有路径**真的变了**才重建监听器。
   // 以前是无条件 setRoot()：而 setRoot() = stop()+start()，stop() 会关掉文件尾巴，
   // 但 currentDir 没变 -> scan() 不会走"切换会话"分支 -> 不会重新打开日志文件 ->
@@ -7928,6 +11161,8 @@ function syncWatchers() {
 }
 
 function startWatchers() {
+  // 启动时对一遍日志目录：上次退出后目录被自动探测改掉就漏了（用户 2026-12-02）
+  try { ensureCutoffDirMatches(); } catch {}
   // 战局提示音（匹配等待服务器 / 匹配到了 / 进图倒计时最后几秒）：纯状态机，日志事件喂给它
   raidAlerts = createRaidAlerts({
     leadSec: settings.alertLeadSec,
@@ -7941,10 +11176,25 @@ function startWatchers() {
     if (s.state === 'watching') {
       // 顺带报一下"这个会话最后写了多久以前"：用户 2026-11-22 报「不会自动切图 / 自动开小图
       // 没效果」，查下来是一直盯着 11-20 的旧会话 —— 有这一行下次就不用再猜了。
-      appLog(`log session: ${s.session} (${s.version}) root=${s.root}${sessionAgeNote(s.root, s.session)}`);
+      appLog(`[日志] 正在监听游戏日志会话：${s.session}（版本 ${s.version}），目录 ${s.root}${sessionAgeNote(s.root, s.session)}`);
     }
-    else if (s.state === 'unknown-map') appLog(`UNKNOWN map bundle: ${s.bundle} (rcid=${s.rcid}) sample=${s.sample}`);
-    else appLog(`log watcher: ${s.state}${s.message ? ' ' + s.message : ''}`);
+    else if (s.state === 'unknown-map') {
+      // 只是诊断信息（认不出的地图 bundle）：不进状态栏，也别把「日志: 监听中」顶掉
+      appLog(`[日志] 认不出的地图编号：${s.bundle}（对局编号 ${s.rcid}），日志片段：${s.sample}`);
+      return;
+    }
+    else appLog(`[日志] 日志监听状态：${({ watching: '监听中', 'no-session': '没有找到日志会话', 'unknown-map': '认不出地图', error: '出错' }[s.state] || s.state)}${s.reason ? `（${s.reason}）` : ''}${s.message ? '，' + s.message : ''}`);
+    // 读不到会话 = 目录选错了（选成游戏根 / build）。**必须说人话**：
+    // 以前这里只写一行 "log watcher: no-session"，界面上就是「日志: no-session」，
+    // 用户完全不知道该怎么办（用户 2026-12-02：「为什么显示 游戏日志目录错误或为空」）。
+    if (s.state === 'no-session') {
+      const why = s.reason === 'empty' ? '目录是空的'
+        : s.reason === 'no-logs' ? '目录里没有找到 log_日期_时间_版本 会话目录 / application_*.log 这类日志文件'
+          : s.reason === 'unset' ? '还没有设置日志目录'
+            : '目录不存在';
+      appLog(`[日志] 这个目录里没有任何游戏日志会话（${why}）：${s.root || settings.logsPath}`
+        + ' —— 请选到游戏根目录下的 Logs（或 build\\Logs），不是游戏安装目录本身');
+    }
     // 换会话（重新开游戏）/日志目录没了：这一局的印象作废，自动截图先别按。
     // 自动开图的状态机也要复位：上一局要是异常退出（没走到 CompleteSelectedProfile），
     // phase 会一直停在 in-raid，下一局的 MatchingCompleted 就被"同一局去重"挡掉，
@@ -7967,6 +11217,9 @@ function startWatchers() {
   shotWatcher = new ScreenshotWatcher(settings.screenshotsPath, (pos) => applyPosition(pos), (s) => {
     broadcast({ shotWatcherStatus: s });
   }, (info) => {
+    // 只要收到过任何一张新截图（不管文件名能不能解析出坐标）就不再提示「截图目录可能选错了」
+    shotEverReceived = true;
+    shotKeyPressCount = 0;
     // 任意新截图（不管带不带坐标）：正在收集"截图添加任务"就收下
     const collecting = !!questShot;
     questShotTakeFile(info.file);
@@ -7987,14 +11240,16 @@ function startWatchers() {
   });
   logWatcher.start();
   shotWatcher.start();
+  // 目录里本来就有游戏截图（文件名带坐标）→ 说明目录没选错，不用提示
+  try { if (shotWatcher.latest()) shotEverReceived = true; } catch {}
   // 任务日志：先扫一遍历史（同步完成/失败都在里面），之后实时跟最新会话的推送文件。
   questLogWatcher = new QuestLogWatcher(settings.logsPath, (evs) => addQuestLogEvents(evs), (s) => {
-    if (s.state === 'watching') appLog(`[questlog] 监听 ${s.session}`);
+    if (s.state === 'watching') appLog(`[任务] 开始监听任务日志：${s.session}`);
   }, (msg) => appLog(msg));
   questLogWatcher.start();
   setTimeout(() => {
     const n = scanQuestLogHistory();
-    if (n) appLog(`[questlog] 历史同步 ${n} 条任务事件`);
+    if (n) appLog(`[任务] 历史日志同步了 ${n} 条任务事件`);
   }, 1200);
   refreshGameMode(); // 启动就判定一次 PVE/PVP（日志里 Session mode 那一行）
 }
@@ -8040,18 +11295,26 @@ const HOLD_BLOCK_VK = 0x46; // 'F'
 
 /** 局内吗：认出过地图 + 当前会话里出现过进图行 */
 let inRaidWhyLogged = null;   // 上一次记过的"为什么不算局内"，只在变化时写日志
+// 上一次算出来的原因，留给自动截图写进跳过日志（用户 2026-12-02）：
+// 原来跳过只写 `inRaid=false dirOk=true`，看不出到底是"没进图"还是"日志目录选错了"。
+let lastInRaidWhy = '';
 
 function inRaidNow() {
   // 逐条列出不满足的原因，方便排查"功能开了但就是不按"（用户 2026-11-27）
-  const why = !state.mapId ? 'no-map'
-    : (!raidSeen || !countdownSeen) ? (raidSeen ? 'no-countdown' : 'no-raid-seen')
-      : (raidSeenAt && Date.now() - raidSeenAt < AUTOSHOT_START_DELAY_MS) ? 'too-early'
-        : (!enteredMap && (!raidSeenAt || Date.now() - raidSeenAt < ENTERED_MAP_FALLBACK_MS)) ? 'not-entered'
-          : null;
+  // 第一条最重要：一个会话都没读到 = 日志目录选错了（游戏根目录 / build 目录），
+  // 这时后面所有判断都没有意义，必须单独报出来（用户 2026-12-02 的实际症状）。
+  const why = !raidSession ? 'no-log-session'
+    : !state.mapId ? 'no-map'
+      : (!raidSeen || !countdownSeen) ? (raidSeen ? 'no-countdown' : 'no-raid-seen')
+        : (raidSeenAt && Date.now() - raidSeenAt < AUTOSHOT_START_DELAY_MS) ? 'too-early'
+          : (!enteredMap && (!raidSeenAt || Date.now() - raidSeenAt < ENTERED_MAP_FALLBACK_MS)) ? 'not-entered'
+            : null;
+  lastInRaidWhy = why || '';
   if (why !== inRaidWhyLogged) {
     inRaidWhyLogged = why;
-    if (why) appLog(`[autoshot] 不算局内（${why}）mapId=${state.mapId || 'null'} raidSeen=${raidSeen} countdown=${countdownSeen} entered=${enteredMap}`);
-    else appLog('[autoshot] 判定为局内，可以按键');
+    const whyCn = { 'no-log-session': '没读到游戏日志会话', 'no-map': '还没认出地图', 'no-countdown': '还没开始倒计时', 'no-raid-seen': '日志里还没出现进局', 'too-early': '刚进局，稍等', 'not-entered': '还没真正进场' }[why] || why;
+    if (why) appLog(`[自动截图] 当前不算局内（${whyCn}）：地图 ${state.mapId || '未知'}，已见进局 ${raidSeen ? '是' : '否'}，倒计时 ${countdownSeen ? '是' : '否'}，已进场 ${enteredMap ? '是' : '否'}，会话 ${raidSession || '无'}`);
+    else appLog('[自动截图] 判定为局内，可以按键');
   }
   return !why;
 }
@@ -8060,18 +11323,26 @@ function ensureAutoShot() {
   if (autoShotRunner) return autoShotRunner;
   autoShotRunner = new AutoShotRunner({
     dryRun: dryRunRequested(),
-    log: (msg) => appLog(`[autoshot] ${msg}`),
-    onStatus: () => scheduleAutoShotBroadcast(),
+    log: (msg) => appLog(`[自动截图] ${msg}`),
+    onStatus: (st) => {
+      scheduleAutoShotBroadcast();
+      // 自动截图连续无效果被暂停，且从没收到过截图 → 多半截图目录选错了（用户 2026-12-23）
+      try {
+        if (st && st.paused && st.pauseReason === 'no-effect' && !shotEverReceived) {
+          triggerShotPathHint('auto-shot', { noEffect: st.noEffect });
+        }
+      } catch {}
+    },
     press: ({ key }) => {
       // 助手死过就重建（被系统杀掉后 dead=true，不重建就永远按不出去）
       if (autoShotHelper && !autoShotHelper.alive()) {
         try { autoShotHelper.stop(); } catch {}
         autoShotHelper = null;
-        appLog('[autoshot] 助手已失效，重建后再按');
+        appLog('[自动截图] 助手已失效，重建后再按');
       }
       if (!autoShotHelper) {
         autoShotHelper = createKeyPressHelper({
-          log: (msg) => appLog(`[autoshot] ${msg}`),
+          log: (msg) => appLog(`[自动截图] ${msg}`),
         });
       }
       // 按之前先问一句"F 现在按着吗"：按着就不按（游戏里正在捡物/搜包）。
@@ -8109,6 +11380,9 @@ function syncAutoShotContext() {
   const runner = ensureAutoShot();
   runner.setContext({
     inRaid: inRaidNow(),
+    // "为什么不算局内"一起喂下去：自动截图的跳过日志会带上 why=no-log-session，
+    // 一眼能看出是"日志目录选错"而不是"没进图"（用户 2026-12-02）。
+    inRaidWhy: lastInRaidWhy,
     // 目录不存在就**建出来**（用户 2026-11-27：有人自动截图完全不按 ——
     // 游戏装在别的盘、或从没在游戏里按过截图键时，这个目录压根不存在，
     // 原来直接 dirOk=false 就静默跳过，日志里一个字都没有）。
@@ -8116,10 +11390,10 @@ function syncAutoShotContext() {
       try {
         if (fs.existsSync(settings.screenshotsPath)) return true;
         fs.mkdirSync(settings.screenshotsPath, { recursive: true });
-        appLog(`[autoshot] 截图目录不存在，已创建：${settings.screenshotsPath}`);
+        appLog(`[自动截图] 截图目录不存在，已创建：${settings.screenshotsPath}`);
         return true;
       } catch (e) {
-        appLog(`[autoshot] 截图目录不可用：${settings.screenshotsPath} · ${e.message}`);
+        appLog(`[自动截图] 截图目录不可用：${settings.screenshotsPath} · ${e.message}`);
         return false;
       }
     })(),
@@ -8165,7 +11439,7 @@ function syncRoom() {
   if (!room) {
     room = new RoomClient({
       onState: () => broadcast({ roomAt: Date.now() }),
-      onLog: (msg) => appLog(`[room] ${msg}`),
+      onLog: (msg) => appLog(`[房间] ${msg}`),
       onOnline: () => {
         // 刚进房（含重连）：把"我在哪张图"和最近一次定位补一遍，队友不用等下一次换图/截图。
         // 标注的补发在渲染层做（见 renderer/map.js 的 pushMyAnnosToRoom）：主进程手里那份
@@ -8180,7 +11454,7 @@ function syncRoom() {
   const on = room.applyConfig({ ...settings.room, ver: app.getVersion() });
   // 日志里写**解析后的** host:port：地址栏允许直接写 `host:端口`，那时再拼一遍 room.port
   // 就会出现 `frp-dog.com:26676:25565` 这种看不懂的串（排查时最容易被它带偏）
-  appLog(`[room] ${on ? `联机中 -> ${roomTargetText(settings.room)}` : '未联机（房间功能关闭）'}`);
+  appLog(`[房间] ${on ? `已联机：${roomTargetText(settings.room)}` : '未联机（房间功能已关闭）'}`);
   broadcast({ roomAt: Date.now() });
   return on;
 }
@@ -8203,18 +11477,18 @@ function syncLocalServer() {
   if (!settings.serverAutoStart) return;
   localServer.start({ port: settings.serverPort })
     .then((res) => {
-      if (!res.ok) appLog(`[local] 开机自动开房失败：${res.error}`);
-      else appLog(`[local] 开机自动开房成功，监听 :${res.state.port}`);
+      if (!res.ok) appLog(`[联机] 开机自动开房失败：${res.error}`);
+      else appLog(`[联机] 开机自动开房成功，监听端口 ${res.state.port}`);
       try { broadcast({ server: res.state }); } catch {}
     })
-    .catch((e) => appLog(`[local] 开机自动开房异常：${(e && e.message) || e}`));
+    .catch((e) => appLog(`[联机] 开机自动开房异常：${(e && e.message) || e}`));
 }
 
 /** 换端口：先停干净再按新端口起（close() 是异步的，不等它会让新监听撞 EADDRINUSE） */
 async function restartLocalServer() {
   await localServer.stop();
   const res = await localServer.start({ port: settings.serverPort });
-  appLog(`[local] 按新端口重起服务端 -> ${res.ok ? `:${res.state.port}` : `失败 ${res.error}`}`);
+  appLog(`[联机] 按新端口重启服务端：${res.ok ? `端口 ${res.state.port}` : `失败，${res.error}`}`);
   try { broadcast({ server: res.state }); } catch {}
   return res;
 }
@@ -8515,204 +11789,7 @@ async function runVisualTest() {
     broadcastMiniStatus();
   }, 9500);
 
-  setTimeout(async () => {
-    try {
-      // 截图4: 灯塔（1.1.5.0 新增 BTR 站点 8 个 + 赛季文件刷点 32 个）
-      const lh = mapsData.getByKey('lighthouse');
-      if (lh) broadcast({ mapId: lh.id, mapKey: lh.key, floor: 'auto', lastMapSource: 'logs' });
-      // 等待切图与标记渲染完成（rAF 节流，需等实际绘制帧）
-      await new Promise((r) => setTimeout(r, 900));
-      const ready = await mainWin.webContents.executeJavaScript(`({
-        dom: document.querySelectorAll('.map-marker').length,
-        key: window.__view.detail?.key,
-        cache: (window.__view.markerCache || []).length,
-      })`);
-      console.log('[visual] lighthouse ready', JSON.stringify(ready));
-      const season = await mainWin.webContents.executeJavaScript(`(() => {
-        // getLegend() 会在缓存为空时重建，避免刚好撞上 setSeasonDocuments 清缓存导致统计为 0
-        const legend = window.__view.getLegend();
-        const groups = {};
-        for (const m of (window.__view.markerCache || [])) groups[m.group] = (groups[m.group] || 0) + 1;
-        return {
-          legendSections: Array.from(document.querySelectorAll('.legend-group-name')).map((t) => t.textContent),
-          legendGroupStates: Array.from(document.querySelectorAll('.legend-group')).map((h) => ({
-            name: h.querySelector('.legend-group-name').textContent,
-            state: h.querySelector('.legend-count').textContent,
-            checked: h.querySelector('input').checked,
-            indeterminate: h.querySelector('input').indeterminate,
-          })),
-          legendIcons: document.querySelectorAll('.legend-icon').length,
-          seasonRows: Array.from(document.querySelectorAll('.legend-item'))
-            .filter((r) => r.querySelector('input').dataset.group.startsWith('season:'))
-            .map((r) => r.innerText.replace(/\\s+/g, ' ')),
-          legendSeasonCount: ((legend.find((g) => g.id === 'g-season') || {}).items || [])
-            .reduce((a, c) => a + c.count, 0),
-          seasonCount: (groups['season:pmc'] || 0) + (groups['season:technical'] || 0),
-          btrStops: groups.btrStop,
-        };
-      })()`);
-      console.log('[visual] LIGHTHOUSE:', JSON.stringify(season));
-      const img = await mainWin.webContents.capturePage();
-      fs.writeFileSync(path.join(outDir, 'lighthouse.png'), img.toPNG());
-      console.log('[visual] lighthouse.png saved');
-      // 关掉全部"赛季文件"图钉 -> 标记数应正好减少 seasonCount（验证图钉开关生效）
-      // 注意：setMap 内部有 await（读图标清单），此刻 DOM 可能正好是空的，先强制重绘一次再数
-      const settleMarkers = async () => {
-        await mainWin.webContents.executeJavaScript(`(() => { const v = window.__view; v.setViewport(v.getViewport()); return true; })()`);
-        await new Promise((r) => setTimeout(r, 250));
-        return mainWin.webContents.executeJavaScript(`document.querySelectorAll('.map-marker').length`);
-      };
-      const before = await settleMarkers();
-      await mainWin.webContents.executeJavaScript(`(() => {
-        const rows = Array.from(document.querySelectorAll('.legend-item'))
-          .filter((r) => r.querySelector('input').dataset.group.startsWith('season:'));
-        for (const r of rows) { const i = r.querySelector('input'); if (i.checked) i.click(); }
-        return true;
-      })()`);
-      await new Promise((r) => setTimeout(r, 400));
-      const after = await mainWin.webContents.executeJavaScript(`document.querySelectorAll('.map-marker').length`);
-      console.log('[visual] season 图钉开关: ' + before + ' -> ' + after + ' (应减少 ' + season.seasonCount + ')');      const img2 = await mainWin.webContents.capturePage();
-      fs.writeFileSync(path.join(outDir, 'season-off.png'), img2.toPNG());
-      // 恢复图钉
-      await mainWin.webContents.executeJavaScript(`(() => {
-        const rows = Array.from(document.querySelectorAll('.legend-item'))
-          .filter((r) => r.querySelector('input').dataset.group.startsWith('season:'));
-        for (const r of rows) { const i = r.querySelector('input'); if (!i.checked) i.click(); }
-        return true;
-      })()`);
-      await new Promise((r) => setTimeout(r, 300));
-      // 大类批量开关：点"物资箱 · 散落物资"组头 -> 该组全部关闭，标记数应正好减少该组数量
-      const markersBeforeGroup = await settleMarkers();
-      const groupBefore = await mainWin.webContents.executeJavaScript(`(() => {
-        const h = Array.from(document.querySelectorAll('.legend-group'))
-          .find((x) => x.querySelector('.legend-group-name').textContent.includes('物资'));
-        if (!h) return null;
-        const items = Array.from(document.querySelectorAll('.legend-item'))
-          .filter((r) => r.querySelector('input').dataset.group.startsWith('loot:') || r.querySelector('input').dataset.group === 'loose');
-        const sum = items.reduce((a, r) => a + Number(r.querySelector('.legend-count').textContent || 0), 0);
-        return { name: h.querySelector('.legend-group-name').textContent, state: h.querySelector('.legend-count').textContent, items: items.length, sum, markers: document.querySelectorAll('.map-marker').length };
-      })()`);
-      await mainWin.webContents.executeJavaScript(`(() => {
-        const h = Array.from(document.querySelectorAll('.legend-group'))
-          .find((x) => x.querySelector('.legend-group-name').textContent.includes('物资'));
-        h.querySelector('input').click();
-        return true;
-      })()`);
-      await new Promise((r) => setTimeout(r, 500));
-      const groupAfter = await mainWin.webContents.executeJavaScript(`(() => {
-        const h = Array.from(document.querySelectorAll('.legend-group'))
-          .find((x) => x.querySelector('.legend-group-name').textContent.includes('物资'));
-        const el = document.getElementById('legend-none');
-        return {
-          state: h.querySelector('.legend-count').textContent,
-          checked: h.querySelector('input').checked,
-          indeterminate: h.querySelector('input').indeterminate,
-          markers: document.querySelectorAll('.map-marker').length,
-        };
-      })()`);
-      console.log('[visual] LEGEND-GROUP 批量开关:', JSON.stringify({
-        before: { ...groupBefore, markers: markersBeforeGroup },
-        after: groupAfter,
-        expectDrop: groupBefore && groupBefore.sum,
-        actualDrop: groupBefore ? markersBeforeGroup - groupAfter.markers : null,
-      }));
-      // 组内单个开关 -> 组头应变三态（部分选中）；再恢复整组
-      const partial = await mainWin.webContents.executeJavaScript(`(() => {
-        const r = Array.from(document.querySelectorAll('.legend-item'))
-          .find((x) => x.querySelector('input').dataset.group === 'loose');
-        if (!r) return null;
-        r.querySelector('input').click();
-        const h = Array.from(document.querySelectorAll('.legend-group'))
-          .find((x) => x.querySelector('.legend-group-name').textContent.includes('物资'));
-        return { state: h.querySelector('.legend-count').textContent, checked: h.querySelector('input').checked, indeterminate: h.querySelector('input').indeterminate };
-      })()`);
-      console.log('[visual] LEGEND-GROUP 组头三态:', JSON.stringify(partial));
-      // 组头小三角：折叠该组（面板很长时用），折叠后组内行不可见
-      const collapse = await mainWin.webContents.executeJavaScript(`(() => {
-        const secs = Array.from(document.querySelectorAll('.legend-section'));
-        const sec = secs.find((s) => s.querySelector('.legend-group-name').textContent.includes('物资'));
-        const visibleRows = () => Array.from(sec.querySelectorAll('.legend-item')).filter((r) => r.offsetParent !== null).length;
-        const total = sec.querySelectorAll('.legend-item').length;
-        const before = visibleRows();
-        sec.querySelector('.legend-caret').click();
-        const after = visibleRows();
-        const collapsed = sec.classList.contains('collapsed');
-        sec.querySelector('.legend-caret').click();
-        return { total, before, after, collapsed, restored: visibleRows(), stillCollapsed: sec.classList.contains('collapsed') };
-      })()`);
-      console.log('[visual] LEGEND-GROUP 折叠:', JSON.stringify(collapse));
-      await mainWin.webContents.executeJavaScript(`(() => {
-        const h = Array.from(document.querySelectorAll('.legend-group'))
-          .find((x) => x.querySelector('.legend-group-name').textContent.includes('物资'));
-        if (h.querySelector('.legend-count').textContent.split('/')[0] !== h.querySelector('.legend-count').textContent.split('/')[1]) h.querySelector('input').click();
-        return true;
-      })()`);
-      await new Promise((r) => setTimeout(r, 300));
-      // 截图5: 放大到某个赛季文件刷点 + 真实点击标记查看信息卡片
-      const zoomed = await mainWin.webContents.executeJavaScript(`(() => {
-        const v = window.__view;
-        const m = (v.markerCache || []).find((x) => String(x.group).startsWith('season:'));
-        if (!m) return null;
-        const p = v.proj.project(m.x, m.z);
-        v.follow = false;
-        v.view.cx = p.x; v.view.cy = p.y; v.view.scale = 7;
-        v.setViewport(v.getViewport());
-        return { group: m.group, label: m.label };
-      })()`);
-      console.log('[visual] season zoom ->', JSON.stringify(zoomed));
-      await new Promise((r) => setTimeout(r, 400));
-      const img3 = await mainWin.webContents.capturePage();
-      fs.writeFileSync(path.join(outDir, 'season-detail.png'), img3.toPNG());
-      const clicked = await mainWin.webContents.executeJavaScript(`(() => {
-        const el = Array.from(document.querySelectorAll('.map-marker'))
-          .find((e) => (e.querySelector('title')?.textContent || '').startsWith('赛季文件'));
-        if (!el) return false;
-        el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-        return true;
-      })()`);
-      await new Promise((r) => setTimeout(r, 300));
-      const cardText = await mainWin.webContents.executeJavaScript(
-        `document.getElementById('info-card').innerText.replace(/\\s+/g, ' ').slice(0, 200)`
-      );
-      console.log('[visual] season card clicked=' + clicked + ' card=' + JSON.stringify(cardText));
-      const img4 = await mainWin.webContents.capturePage();
-      fs.writeFileSync(path.join(outDir, 'season-card.png'), img4.toPNG());
-      // 参考截图缩略图是否真的加载（打包后 app:// + webp 关键路径）
-      const thumb = await mainWin.webContents.executeJavaScript(`(() => {
-        const i = document.getElementById('ref-shot');
-        return i ? { src: i.getAttribute('src'), ok: i.complete && i.naturalWidth > 0, w: i.naturalWidth, h: i.naturalHeight } : null;
-      })()`);
-      console.log('[visual] ref-shot thumb =', JSON.stringify(thumb));
-      // 点击缩略图 -> 打开大图查看器（真实鼠标事件）
-      const viewerOpen = await mainWin.webContents.executeJavaScript(`(() => {
-        const i = document.getElementById('ref-shot');
-        if (!i) return false;
-        i.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-        const v = document.getElementById('shot-viewer');
-        return !v.classList.contains('hidden');
-      })()`);
-      await new Promise((r) => setTimeout(r, 700));
-      const viewerState = await mainWin.webContents.executeJavaScript(`(() => {
-        const i = document.getElementById('shot-viewer-img');
-        return { open: !document.getElementById('shot-viewer').classList.contains('hidden'), ok: i.complete && i.naturalWidth > 0, w: i.naturalWidth, h: i.naturalHeight, caption: document.getElementById('shot-viewer-caption').textContent };
-      })()`);
-      console.log('[visual] shot viewer open=' + viewerOpen + ' state=' + JSON.stringify(viewerState));
-      const img5 = await mainWin.webContents.capturePage();
-      fs.writeFileSync(path.join(outDir, 'season-shot.png'), img5.toPNG());
-      // 滚轮放大 + Esc 关闭
-      const zoomedShot = await mainWin.webContents.executeJavaScript(`(() => {
-        const v = document.getElementById('shot-viewer');
-        v.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, bubbles: true, cancelable: true }));
-        v.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, bubbles: true, cancelable: true }));
-        return document.getElementById('shot-viewer-img').style.transform;
-      })()`);
-      await mainWin.webContents.executeJavaScript(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); true`);
-      await new Promise((r) => setTimeout(r, 200));
-      const closed = await mainWin.webContents.executeJavaScript(`document.getElementById('shot-viewer').classList.contains('hidden')`);
-      console.log('[visual] shot viewer transform=' + JSON.stringify(zoomedShot) + ' closedByEsc=' + closed);
-      console.log('[visual] season-detail.png / season-card.png / season-shot.png saved');
-    } catch (e) { console.error('[visual] lighthouse capture failed', e); }
-  }, 10000);
+
 
   // 小地图"消失"自愈验证：把用户遇到的三类触发方式真跑一遍
   setTimeout(async () => {
@@ -8876,7 +11953,7 @@ ipcMain.handle = (channel, fn) => rawIpcHandle(channel, async (...args) => {
     return await fn(...args);
   } finally {
     const ms = Date.now() - t0;
-    if (ms >= 150) { try { appLog(`[slow] ipc ${channel} ${ms}ms`); } catch {} }
+    if (ms >= 150) { try { appLog(`[卡顿] 处理 ${channel} 耗时 ${ms}ms`); } catch {} }
   }
 });
 
@@ -8884,29 +11961,32 @@ app.whenReady().then(async () => {
   // 兼容模式：argv 里没有 --no-sandbox 就先带参数重启自己（appendSwitch 对渲染进程沙箱无效）。
   // 这一步在**建任何窗口之前**，所以用户不会看到闪一下的窗口。
   if (relaunchForSandbox) {
-    crashLog('[sandbox] 兼容模式：argv 里没有 --no-sandbox，带参数重启自己'
+    crashLog('[沙箱] 兼容模式：argv 里没有 --no-sandbox，带参数重启自己'
       + '（Electron 33 上 appendSwitch 改不动渲染进程沙箱）');
     if (await relaunchApp({ sandbox: true })) return;
-    crashLog('[sandbox] 自动重启失败，继续初始化；可手动带 --no-sandbox --disable-gpu-sandbox 启动');
+    crashLog('[沙箱] 自动重启失败，继续初始化；可手动带 --no-sandbox --disable-gpu-sandbox 启动');
   }
-  // 启动分段计时（用户 2026-11-25 报「打开就黑」，日志里 [lag] 卡了 84 秒但看不出卡在哪）：
+  // 启动分段计时（用户 2026-11-25 报「打开就黑」，日志里 [卡顿] 卡了 84 秒但看不出卡在哪）：
   // 每完成一步打一行耗时，下次直接定位。
   const __boot = Date.now();
-  const __lap = (label) => { try { appLog(`[startup] ${label} +${Date.now() - __boot}ms`); } catch {} };
+  // 分段计时用 crashLog（同步直写）：appLog 是 200ms 缓冲 + 异步 append，
+  // 一旦启动段冻死/崩掉，缓冲里的 [启动] 行就永远看不到（2026-12-15 白屏日志正是如此）。
+  const LAP_CN = { recovery: '恢复检查', splash: '启动画面', loadSettings: '读取设置', 'mapsData.load': '加载地图数据', setupIpc: '注册窗口通信', createMainWindow: '创建主窗口' };
+  const __lap = (label) => { try { crashLog(`[启动] 阶段「${LAP_CN[label] || label}」完成，累计 ${Date.now() - __boot}ms`); } catch {} };
 
   // **第一行必须是版本 + 构建时间**（2026-11-30 血的教训）：
   // package.json 的 version 一直没升，于是"今天编的包"和"11-26 编的包"都叫 2.6.6 ——
   // 用户报 bug 时拿着日志根本分不清跑的是哪份代码，白排查一轮。
   // 构建时间取 app.asar 的 mtime（打包后 app.getAppPath() 就是这个文件），源码运行时取 main.js。
-  appLog(`[app] 版本 ${app.getVersion()} | 构建 ${buildStamp()} | Electron ${process.versions.electron}`
-    + ` | ${process.platform}-${process.arch} | 数据目录 ${USER_DATA_DIR}`);
+  appLog(`[启动] 版本 ${app.getVersion()}，构建 ${buildStamp()}，Electron ${process.versions.electron}`
+    + `，平台 ${process.platform}-${process.arch}，数据目录 ${USER_DATA_DIR}`);
 
   // 子进程日志落点的结论（见上面 isolateChildCwd 那段）：用户报"根目录冒数字文件"时，
   // 这两行就能说清是"已经修好了"还是"这台机器上目录不可用、还在漏"。
   for (const m of childLogMsgs.splice(0)) appLog(m);
   appLog(CHILD_LOG_SETUP.chdir
-    ? `[chromium] 子进程日志目录：${CHILD_LOG_SETUP.dir}（PID 命名的文件会落在这里，不再污染软件目录）`
-    : '[chromium] 子进程日志目录未启用：PID 命名的文件仍会落在当前工作目录');
+    ? `[日志] 子进程日志目录：${CHILD_LOG_SETUP.dir}（按进程号命名的文件都落在这里，不再污染软件目录）`
+    : '[日志] 子进程日志目录未启用：按进程号命名的文件仍会落在当前工作目录');
 
   // 上次异常退出（崩了/被强杀）：Chromium 的缓存和 Local State 可能只写了一半，
   // 换回任何版本都会接着崩（用户 2026-11-25「黑屏之后所有版本都用不了」）。
@@ -8926,14 +12006,15 @@ app.whenReady().then(async () => {
     if (!cacheCleared) {
       cacheCleared = true;
       try { fs.writeFileSync(CACHE_CLEARED_FLAG, new Date().toISOString()); } catch {}
-      appLog('[renderer] 检测到上次异常退出，清理 Chromium 缓存（Cache/GPUCache/Code Cache/Local State）后重启');
+      appLog('[界面] 上次异常退出，已清理 Chromium 缓存并准备重启');
       clearChromiumCache();
       if (await relaunchApp()) return;
-      appLog('[renderer] 缓存恢复重启失败，继续初始化当前进程');
+      appLog('[界面] 缓存恢复重启失败，继续初始化当前进程');
     }
-    appLog('[renderer] 上次异常退出，但缓存已经清过一次，不再重复清理');
+    appLog('[界面] 上次异常退出，但缓存已经清过一次，不再重复清理');
     // 本次仍在运行，必须保留 running.flag；否则再崩一次也检测不到。
   }
+  __lap('recovery');
 
   // GPU 诊断（用户 2026-11-25 黑屏）：把显卡/驱动/硬件加速状态记下来，崩溃时能直接判断
   // 是不是 GPU 层的问题，不用再猜。child-process-gone 专门抓 GPU 进程崩溃 —— 以前只监听
@@ -8942,44 +12023,52 @@ app.whenReady().then(async () => {
     app.on('child-process-gone', (_e, details) => {
       const code = details && details.exitCode;
       const hex = Number.isFinite(code) ? '0x' + (code >>> 0).toString(16).toUpperCase() : '?';
-      appLog(`[child] ${(details && details.type) || '?'} 进程结束：${(details && details.reason) || '?'} exitCode=${code} (${hex})`);
+      appLog(`[子进程] ${(details && details.type) || '未知'} 进程结束：原因 ${(details && details.reason) || '未知'}，退出码 ${code}（${hex}）`);
       // 只有 GPU 进程崩了才算 GPU 问题；渲染进程崩是沙箱/CHECK 问题
       if (details && details.type === 'GPU' && details.reason === 'crashed') {
         gpuProcessCrashed = true;
         // GPU 进程崩了 = 接下来只能软件合成：把结论直接钉死，别再等下一次 getGPUInfo
         gpuInfoSettled = true;
         gpuSoftwareRender = true;
-        appLog('[gpu] GPU 进程崩溃 —— 这才可能是真的 GPU 问题（已按软件合成处理）');
+        appLog('[显卡] GPU 进程崩溃，已改用软件渲染');
+        if (gpuMonitorLast !== 'software') setGpuMonitorTransition('software', 'GPU 进程崩溃');
       }
       // GPU 进程崩了 → 之后是软件合成。**不需要重建浮窗**：实测软件合成下透明窗口
       // 照样正常显示（见 shouldUseOpaqueWindows 的说明），浮窗透不透明也不再由它决定。
     });
-    appLog('[gpu-status] ' + JSON.stringify(app.getGPUFeatureStatus()));
+    const gfs = app.getGPUFeatureStatus(); appLog(`[显卡] 渲染功能：2D 画布 ${gpuFeatCn(gfs['2d_canvas'])}，GPU 合成 ${gpuFeatCn(gfs.gpu_compositing)}，光栅化 ${gpuFeatCn(gfs.rasterization)}，WebGL ${gpuFeatCn(gfs.webgl)}`);
     // 先把当前合成方式定下来，别等第一个浮窗建出来才现算
     shouldUseOpaqueWindows(true);
-    app.getGPUInfo('basic').then((info) => {
-      appLog('[gpu-info] ' + JSON.stringify(info));
-      // 先定结论：此时 GPU 状态才是真实的（settle 之前 getGPUFeatureStatus 一律报 software）。
-      // 结论和建小地图时不一样会顺手重建一次。
-      settleGpuInfo(info);
+    // 首次 GPU 结论延后到进程就绪后（用户 2026-12-23）：whenReady 第一时间 GPU 进程还没
+    // 初始化完，getGPUFeatureStatus 一律报 disabled_software，立刻 settle 会把硬件加速误钉成
+    // 静默降级。等到 ~2s 后用 **basic** 定论：实测硬件加速下 complete 要 1091ms（枚举双显卡
+    // 驱动/GL 扩展）、basic 仅 32ms，而判定只认 gpu_compositing、设备指纹 basic 也全有 ——
+    // 用 complete 就是"开软件卡一秒、卡完才显示渲染模式"的元凶（用户 2026-12-23）。
+    // 真实 GL 串只在用户手动点「刷新」时才用 complete 取（见 gpu:refresh）。
+    setTimeout(() => {
+      app.getGPUInfo('basic').then((info) => {
+        settleGpuInfo(info);
       // 笔记本双显卡诊断（用户 2026-11-25 定位到的共同点：出问题的全是笔记本 GPU）：
       // Optimus 架构下 Chromium 常常一个 GPU 都激活不了（active 全 false），
       // GPU 进程初始化失败 → 沙箱 CHECK 崩（0x80000003）。台式机单卡不会有这问题。
       try {
         const devs = (info && info.gpuDevice) || [];
-        const real = devs.filter((d) => d && d.vendorId !== 0x1414); // 排除 Microsoft 基本显示适配器
-        const activeCount = devs.filter((d) => d && d.active).length;
+        const real = uniqueGpuDevices(devs); // 按 vendor/device/driver 去重，排除 Microsoft 基本显示适配器
+        // basic 的 active 标志在 Optimus 双卡硬件加速下也可能全 false（实测 basic 报 0、complete 才报 1），
+        // 不能拿它当"双卡都没激活"告警的依据；既然判定认 gpu_compositing，激活数也按合成状态推：
+        // 硬件加速 = 至少 1 块在干活，软件合成 = 0 块。
+        const activeCount = gpuSoftwareRender ? 0 : Math.max(1, real.filter((d) => d.active).length);
         const vendors = [...new Set(real.map((d) => d.vendorId))]
           .map((v) => ({ 0x10de: 'NVIDIA', 0x1002: 'AMD', 0x8086: 'Intel' }[v] || ('0x' + v.toString(16))));
         const laptop = real.length >= 2;
-        appLog(`[gpu] 显卡 ${devs.length} 个（真实 ${real.length}: ${vendors.join('+') || '无'}），已激活 ${activeCount} 个${laptop ? ' ← 疑似笔记本双显卡（Optimus）' : ''}`);
+        appLog(`[显卡] 检测到 ${real.length} 块显卡（${vendors.join('、') || '未知'}），已激活 ${activeCount} 块${laptop ? '，疑似笔记本双显卡' : ''}`);
         // **软件合成时所有设备都 active:false，这是必然的，不是"高危场景"**（2026-11-30 修）。
         // 原来不看合成方式就报"双显卡一个都没激活"，于是每条软件模式的日志都在喊高危 ——
         // 纯噪声，排查时反而会把人往错误方向带。
         if (laptop && activeCount === 0 && !gpuSoftwareRender) {
-          appLog('[gpu] ⚠ 双显卡但一个都没激活：这就是黑屏的高危场景。建议在显卡控制面板把本程序指定为「高性能独显」');
+          appLog('[显卡] 双显卡都没有激活，容易黑屏：请在显卡控制面板把本程序设为「高性能独显」');
         } else if (laptop && activeCount === 0) {
-          appLog('[gpu] 双显卡但一个都没激活 —— 当前是软件合成，active 全 false 属正常，不作判据');
+          appLog('[显卡] 双显卡都未激活，但当前是软件渲染，属正常现象');
         }
         // 记下显卡指纹：下次崩溃写沙箱标记时带进去，驱动一换标记就自动失效
         try {
@@ -8991,7 +12080,7 @@ app.whenReady().then(async () => {
             //   用户会以为更新驱动没用，所以这里主动作废一次。）
             if (prev && prev !== sig && fs.existsSync(SANDBOX_FLAG)) {
               try { fs.unlinkSync(SANDBOX_FLAG); } catch {}
-              appLog('[sandbox] 显卡/驱动已变化（' + prev + ' -> ' + sig + '）：兼容模式标记作废，下次启动重新尝试沙箱');
+              appLog('[沙箱] 显卡或驱动有变化（' + prev + ' → ' + sig + '）：兼容模式标记已作废，下次启动会重新尝试正常沙箱');
             }
             fs.writeFileSync(GPU_DRIVER_FILE, JSON.stringify({ at: new Date().toISOString(), sig }));
           }
@@ -8999,23 +12088,24 @@ app.whenReady().then(async () => {
       } catch {}
       // 静默降级留痕（GPU 起不来但进程没崩的那种）
       noteGpuDegradedIfNeeded(info);
-    }).catch((e) => appLog('[gpu-info] 获取失败：' + ((e && e.message) || e)));
+      }).catch((e) => appLog('[显卡] 获取失败：' + ((e && e.message) || e)));
+    }, 2000);
   } catch (e) {
-    appLog('[gpu] 诊断信息收集失败：' + ((e && e.message) || e));
+    appLog('[显卡] 诊断信息收集失败：' + ((e && e.message) || e));
   }
   // 系统内存（软件渲染也崩时，V8 内存不足同样报 0x80000003，这条能排除 OOM）
   try {
     const gb = (n) => (n / 1073741824).toFixed(1);
-    appLog(`[sys] 内存 ${gb(os.totalmem())}GB（空闲 ${gb(os.freemem())}GB）| ${os.release()} | ${os.cpus().length} 核`);
+    appLog(`[系统] 内存 ${gb(os.totalmem())} GB（空闲 ${gb(os.freemem())} GB），系统 ${os.release()}，${os.cpus().length} 核`);
   } catch {}
   // 软件渲染时明确告诉用户怎么恢复（更新驱动后标记还在，等于白更新）
   if (gpuSoftwareMode) {
-    appLog(`[gpu] 当前是软件渲染（上次崩溃留下的标记）。更新显卡驱动后，删掉 ${GPU_CRASH_FLAG} 再启动即可恢复硬件加速`);
+    appLog(`[显卡] 当前是软件渲染（之前崩溃后自动切换的）。更新显卡驱动后，删掉 ${GPU_CRASH_FLAG} 再启动即可恢复硬件加速`);
   }
   // 沙箱状态（用户 2026-11-25 黑屏的真凶：沙箱初始化失败 → 0x80000003）
   // **按真实状态打印**（2026-11-30 修）：原来只要 argv 里没有 --enable-sandbox 就打印"已禁用"，
   // 沙箱明明开着也这么写 —— 排查时被这句话带偏过不止一次。
-  appLog(`[sandbox] ${sandboxDisabled
+  appLog(`[沙箱] ${sandboxDisabled
     ? (safeMode ? '已禁用（安全模式）'
       : sandboxFromCrash ? '已禁用（崩溃兜底标记，7 天或换驱动后自动恢复）'
         : '已禁用（命令行 --no-sandbox）')
@@ -9024,16 +12114,16 @@ app.whenReady().then(async () => {
   ensureAppContainerAcl();
   // 缓存状态（诊断"升级用户旧缓存损坏"）：有缓存 + 首帧崩 = 高度可疑
   try {
-    const parts = ['Cache', 'GPUCache', 'Code Cache'].map((d) => d + '=' + (fs.existsSync(path.join(USER_DATA_DIR, d)) ? '有' : '无'));
-    appLog('[cache] ' + parts.join(' '));
+    const parts = ['Cache', 'GPUCache', 'Code Cache'].map((d) => d + (fs.existsSync(path.join(USER_DATA_DIR, d)) ? '有' : '无'));
+    appLog('[缓存] 缓存目录：' + parts.join('、'));
   } catch {}
   // 安全模式（上次连首帧都没画出来）：必须写进日志，否则用户只会觉得"这次怎么这么卡/这么丑"
   if (safeMode) {
-    appLog('[safe-mode] 上次启动没画出首帧就退出了：本次强制软件渲染 + 不透明浮窗。'
-      + '如果这次能正常打开，说明问题在图形栈；正常退出后会自动解除');
+    appLog('[安全模式] 上次启动没显示出窗口就退出了，本次改用软件渲染和不透明浮窗。'
+      + '如果这次能正常打开，说明问题出在显卡渲染；正常退出后会自动解除');
   }
   // 静默验收实例：留一行证据，验收脚本/排查时能确认这次确实没抢用户焦点
-  if (VERIFY_QUIET) appLog('[verify] 静默实例：窗口透明(0)、不可聚焦、鼠标穿透，不会干扰当前窗口');
+  if (VERIFY_QUIET) appLog('[自检] 静默实例：窗口透明(0)、不可聚焦、鼠标穿透，不会干扰当前窗口');
   // app:// 的处理器必须**先于任何窗口创建**：启动图窗口一创建就 loadURL('app://…')，
   // 那时若还没有处理器，Chromium 不认这个自定义 scheme，会把这次顶层导航当**外部协议**
   // 甩给 Windows ShellExecute，弹出「获取打开此'app'链接的应用」——
@@ -9043,7 +12133,9 @@ app.whenReady().then(async () => {
   // 应用前就销毁了，到主窗口画出来之间这一段只有这张应用内启动图能顶上。
   // registerAppProtocol() 只是登记一个处理器、不碰磁盘，所以它不会推迟启动图出现。
   createSplashWindow();
+  __lap('splash');
   settings = loadSettings();
+  __lap('loadSettings');
   // 把 loadSettings 里的一次性迁移（尤其 quests.filtersRev）立刻落盘：
   // 否则老存档每次启动都被 migrateQuestFilters 当成"还没搬过"，任务筛选会被反复重置。
   saveSettings();
@@ -9064,20 +12156,23 @@ app.whenReady().then(async () => {
   __lap('mapsData.load');
   // 人工补录点位（上游缺漏，见 data/manual-extracts.json）
   const manual = mapsData.manualStats();
-  if (manual && manual.applied) appLog(`manual overlay: +${manual.applied} 个点位（${manual.maps.join(', ')}）`);
-  else if (manual && manual.skipped) appLog(`manual overlay: 上游已补全，跳过 ${manual.skipped} 条`);
+  if (manual && manual.applied) appLog(`[数据] 人工补录点位：+${manual.applied} 个（${manual.maps.join('、')}）`);
+  else if (manual && manual.skipped) appLog(`[数据] 人工补录点位：上游已补全，跳过 ${manual.skipped} 条`);
   // 撤离点条件标注（储备站 D-2 拉闸这类，见 data/extract-conditions.json）
   const cond = mapsData.conditionsStats();
-  if (cond) appLog(`撤离点条件: 标注 ${cond.applied} 条（${(cond.maps || []).join(', ') || '无'}）${cond.tableMissing ? ' ⚠ 条件表缺失' : ''}`);
+  if (cond) appLog(`[数据] 撤离点条件：标注 ${cond.applied} 条（${(cond.maps || []).join('、') || '无'}）${cond.tableMissing ? '（条件表缺失）' : ''}`);
   // 手动标注（世界坐标，独立文件）
   annotations.load(ANNOTATIONS_FILE);
-  appLog(`annotations loaded: ${JSON.stringify(annotations.stats())}`);
+  const ast = annotations.stats(); appLog(`[数据] 手动标注已加载：${ast.maps} 张图，${ast.strokes} 笔手绘，${ast.points} 个标点`);
   // 不再为了取 fetchedAt 把 6.2MB 的 maps-dump 再读再解析一遍（load() 已经解析过了，
   // 现在从返回值里拿）。这一行以前在启动时白花两三百毫秒。
   // 启动就把查价索引踢到后台建（worker，不阻塞）：等用户第一次查价/看任务物资时它已经好了
   warmEconIndex();
   state.mapsVersion = (mapsLoaded && mapsLoaded.fetchedAt) || null;
   state.appVersion = app.getVersion();
+  // 构建时间也发下去（关于弹窗里显示）：验证"自动更新到底有没有把文件换掉"时，
+  // 光看版本号不够 —— 版本号是手写的，构建时间是文件本身的 mtime，骗不了人。
+  state.buildStamp = buildStamp();
 
   // 启动地图（用户 2026-11-21）：「每次打开默认是上一次开启的地图，第一次打开就放中心区」。
   // 放在 createMainWindow() 之前：窗口一建好就会来拉一次 state，这里先摆好就不会先闪一下空图。
@@ -9087,28 +12182,34 @@ app.whenReady().then(async () => {
     const start = last || mapsData.getByKey('ground-zero') || (first && mapsData.getById(first.id)) || null;
     if (start) {
       broadcast({ mapId: start.id, mapKey: start.key, floor: 'auto', lastMapSource: 'startup' });
-      appLog(`启动地图：${start.name}（${last ? '上次打开的' : '首次打开，默认中心区'}）`);
+      appLog(`[主地图] 启动地图：${start.name}（${last ? '上次打开的' : '首次打开，默认中心区'}）`);
     }
   }
 
   Menu.setApplicationMenu(null); // app:// 的协议处理器已在 whenReady 第一句注册（见上面的说明）
   startKeyHelper(); // 常驻"Ctrl 是否按着"助手（雷达的 Ctrl 拖动用它判定）
   setupIpc();
+  __lap('setupIpc');
   createMainWindow();
   __lap('createMainWindow');
-  // 走到这里 = 主进程活到了建窗。如果下次启动时 app.log 没有 `[boot] 主窗口首帧已显示`，
+  // 首帧之后再跑耗时的游戏目录探测（loadSettings 里只记标记，避免卡启动）
+  if (pendingGameDirDetect) setTimeout(runDeferredGameDirDetect, 3000);
+  // 走到这里 = 主进程活到了建窗。如果下次启动时 app.log 没有 `[启动] 主窗口首帧已显示`，
   // 就说明死在"建窗之后、首帧之前"——那是 safeMode 的判据。
-  appLog('[boot] 主窗口已建，等待首帧');
+  appLog('[启动] 主窗口已建，等待首帧');
   // startWatchers() 挪到主窗口 ready-to-show 之后（见 createMainWindow 里）：
   // LogWatcher 首次要同步扫几百个会话目录（readdirSync + 每个 statSync），慢盘上能卡
-  // 几十秒（用户 2026-11-25 报「打开就黑」，日志里 [lag] 主进程卡了 84 秒）。
+  // 几十秒（用户 2026-11-25 报「打开就黑」，日志里 [卡顿] 主进程卡了 84 秒）。
   // 卡在首屏之前，主进程不响应 IPC，前端拿不到数据 —— 表现就是黑屏。
   syncAutoShot(); // 定时自动截图（默认关：关闭时只是把状态推给界面）
   syncRoom(); // 房间功能（默认关：settings.room.enabled = false 时这里什么都不做）
   syncLocalServer(); // 本机服务端（默认关：勾了「开机自动开房」才会起）
   if (settings.miniVisible) createMiniWindow('startup');
   startMiniWatchdog();
-  startInputHook(); // 钩子常驻：启动装一次、退出卸（按需启停会让全屏游戏按 F3 掉焦点）
+  // 全局输入钩子：默认跟原来一样启动就装；勾了「仅在塔科夫启动时使用快捷键」才改成
+  // 只在塔科夫运行期间装（见 syncInputHookForGame / applyHookOnlyWhenGameRunning）
+  if (settings.hookOnlyWhenGameRunning) startInputHookGameWatch();
+  else startInputHook();
 
   // OCR 查价（快捷键可在设置页改，默认 F3）：截取鼠标上方小区域识别物品名，查跳蚤价+商人价
   applyOcrHotkey(settings.ocrHotkey);
@@ -9117,10 +12218,11 @@ app.whenReady().then(async () => {
   // 小地图雷达开关（默认 F6）：按一下等同顶栏「小地图雷达」按钮
   applyMiniHotkey(settings.miniHotkey);
   applyHotkey('bigMapHotkey', settings.bigMapHotkey, 'F7', (o) => { toggleBigMap(true, o); });
-  // 大地图热键跟随游戏前台状态：前台才占用，切出去立刻释放（用户 2026-11-26）
-  syncSystemHotkeysForForeground();
+  // 大地图热键跟随「鼠标是否锁定」：锁着（正在操作角色）才占用，解锁立刻释放（用户 2026-12-07）。
+  // 轮询 800ms：globalShortcut 是"先注册才拦得住"，间隔太大就会漏掉刚锁上那一下的按键。
+  syncSystemHotkeysForLock(true).catch(() => {});
   if (!systemHotkeyTimer) {
-    systemHotkeyTimer = setInterval(syncSystemHotkeysForForeground, 2000);
+    systemHotkeyTimer = setInterval(() => { syncSystemHotkeysForLock().catch(() => {}); }, 800);
   }
   // **启动就预热前台检测助手**（用户 2026-11-29：多人反馈"刚开始 F7 按不了、自动截图不生效，
   // 打两局后自己好了"）。根因是 PowerShell 助手首次 spawn 要好几秒，这期间
@@ -9137,7 +12239,7 @@ app.whenReady().then(async () => {
 
   // OCR 引擎：**延后到首屏之后再启动**（用户 2026-11-25 连报两个「打开就黑」）。
   // 原来一打开就拉：onefile 解包 880MB + 清理 9000 个残留文件，慢盘上直接把磁盘 IO
-  // 占满几十秒（日志里 [lag] 主进程卡 84 秒），主进程读数据、渲染进程加载资源全被拖死，
+  // 占满几十秒（日志里 [卡顿] 主进程卡 84 秒），主进程读数据、渲染进程加载资源全被拖死，
   // 最后渲染进程还崩了（0x80000003）。先让界面出来，OCR 晚 5 秒再慢慢加载。
   setTimeout(() => {
     (async () => {
@@ -9149,9 +12251,9 @@ app.whenReady().then(async () => {
   // 预热 OCR 浮窗（建好但不显示）：第一次按查价快捷键不再现建窗口，
   // 否则 Windows 建窗那一下会抢激活，把任务栏顶出来、塔科夫掉焦点。
   setTimeout(() => {
-    appLog('[boot] 预热 OCR 浮窗');
+    appLog('[启动] 预热 OCR 浮窗');
     prewarmOcrOverlays();
-    appLog('[boot] 预热完成');
+    appLog('[启动] 预热完成');
   }, 1500);
 
   // 兜底自检：不改环境，直接触发"渲染进程 launch-failed"那条分支。
@@ -9162,10 +12264,10 @@ app.whenReady().then(async () => {
   //   预期：写 no-sandbox.flag → 带 --no-sandbox 重启 → 新进程以「已禁用（命令行）」起来
   if (process.argv.includes('--simulate-launch-failed')) {
     setTimeout(() => {
-      appLog('[test] 模拟渲染进程 launch-failed（直接触发兜底分支，不改系统环境）');
+      appLog('[测试] 模拟渲染进程启动失败（直接触发兜底分支，不改系统环境）');
       try {
         mainWin.webContents.emit('render-process-gone', {}, { reason: 'launch-failed', exitCode: 18 });
-      } catch (e) { appLog('[test] 触发失败：' + ((e && e.message) || e)); }
+      } catch (e) { appLog('[测试] 触发失败：' + ((e && e.message) || e)); }
     }, 3000);
   }
 
@@ -9205,13 +12307,13 @@ app.on('before-quit', () => {
   // 日志也是异步缓冲的：退出前把队列里最后那点同步落盘，否则最近 200ms 的诊断信息会丢
   try {
     if (appLogQueue.length) { fs.appendFileSync(path.join(app.getPath('userData'), 'app.log'), appLogQueue.join('')); appLogQueue = []; }
-    if (miniLogQueue.length) { fs.appendFileSync(path.join(app.getPath('userData'), 'mini.log'), miniLogQueue.join('')); miniLogQueue = []; }
   } catch {}
   if (lagWatchdog) { clearInterval(lagWatchdog); lagWatchdog = null; }
   if (miniWatchdog) { clearInterval(miniWatchdog); miniWatchdog = null; }
   questShotCleanup(); // 截图添加任务的临时目录别留在 %TEMP% 里
   stopMiniDrag('quit');
   stopMiniPan('quit');
+  try { restoreMouseAfterBigMap('程序退出'); } catch {}
   stopKeyHelper();
   stopAutoShot();
   stopFitnessMacro();
@@ -9219,9 +12321,11 @@ app.on('before-quit', () => {
   stopEconIdleWatch();
   cancelOverlayIdle();
   try { globalShortcut.unregisterAll(); } catch {}
+  disarmBigmapCloseKeys();
   // 系统级键鼠钩子也要显式卸掉：留着的话进程退出阶段还可能回调进来，
   // 对着已经销毁的窗口发消息就是一条 "Object has been destroyed"（用户报的关闭报错之一）。
-  try { if (uIOhook) uIOhook.stop(); } catch {}
+  if (inputHookGameTimer) { clearInterval(inputHookGameTimer); inputHookGameTimer = null; }
+  stopInputHook('程序退出');
   if (ocrBoxWin && !ocrBoxWin.isDestroyed()) { try { ocrBoxWin.close(); } catch {} }
   if (ocrPriceWin && !ocrPriceWin.isDestroyed()) { try { ocrPriceWin.close(); } catch {} }
   // 常驻 OCR 进程要显式杀掉：Windows 上父进程退出不一定带走子进程，
