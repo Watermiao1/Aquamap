@@ -1,174 +1,61 @@
 #!/usr/bin/env node
 /**
- * 上游素材新鲜度检查：
- *  1. tarkov.dev GraphQL：maps 查询、GameMode 枚举、每张地图的 svgPath / 数据摘要
- *  2. 与本地 data/maps/*.svg 对比 sha256（判断底图是否更新）
- *  3. 与本地 data/maps-dump.json 对比（判断点位/撤离点/图例是否更新）
- *     —— 人工补录（data/manual-extracts.json）单独列出来，不计入"差异"
- * 用法: node tools/check-upstream.js [--gameMode regular|pve|season] [--json]
+ * 上游地图数据新鲜度检查。
+ * tarkov.dev 已停用 GraphQL，地图检查改用 JSON API。
+ * 用法：node tools/check-upstream.js [--gameMode=regular|pve|pvp-season]
  */
 const fs = require('fs');
 const path = require('path');
-const crypto = require('crypto');
-
 const REPO = path.join(__dirname, '..');
-const API = 'https://api.tarkov.dev/graphql';
-
-async function gql(query, variables) {
-  const r = await fetch(API, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ query, variables }),
-  });
-  const j = await r.json();
-  if (j.errors) throw new Error(JSON.stringify(j.errors).slice(0, 500));
-  return j.data;
+const BASE = 'https://json.tarkov.dev';
+const UPSTREAM = { regular: 'regular', pve: 'pve', season: 'pvp-season', pvps: 'pvp-season' };
+function countMap(m) {
+  const n = (key) => Array.isArray(m[key]) ? m[key].length : 0;
+  return { extracts: n('extracts'), transits: n('transits'), bosses: n('bosses'), locks: n('locks'), switches: n('switches'), hazards: n('hazards'), lootContainers: n('lootContainers'), lootLoose: n('lootLoose'), spawns: n('spawns'), stationaryWeapons: n('stationaryWeapons') };
 }
-
-const MAP_FIELDS = `
-  id name normalizedName tarkovDataId
-  svgPath tilePath minZoom maxZoom
-  projection
-  extracts { id name }
-  transits { id description }
-  bosses { boss { name } }
-  locks { id }
-  switches { id }
-  hazards { hazardType }
-  lootContainers { lootContainer { name } }
-  lootLoose { items { id } }
-  spawns { zoneName }
-  stationaryWeapons { stationaryWeapon { name } }
-`;
-
+async function getMaps(mode) {
+  const url = `${BASE}/${UPSTREAM[mode] || mode}/maps`;
+  const rsp = await fetch(url);
+  if (!rsp.ok) throw new Error(`${url} -> HTTP ${rsp.status}`);
+  const json = await rsp.json();
+  return Object.values(json?.data?.maps || json?.maps || {});
+}
 (async () => {
-  const modeArg = process.argv.find((a) => a.startsWith('--gameMode'));
-  const gameMode = modeArg ? modeArg.split('=')[1] : 'regular';
-
-  // 1) 枚举所有 gameMode
-  const enumData = await gql('{ __type(name: "GameMode") { enumValues { name } } }');
-  const modes = (enumData.__type?.enumValues || []).map((v) => v.name);
-  console.log('[upstream] GameMode 枚举:', modes.join(', ') || '(无)');
-
-  // 2) 逐个 gameMode 拉地图列表，比较数量
-  for (const gm of modes.length ? modes : [gameMode]) {
-    try {
-      const d = await gql(`query($gm: GameMode){ maps(lang: zh, gameMode: $gm) { id name normalizedName } }`, { gm });
-      console.log(`[upstream] gameMode=${gm} 地图 ${d.maps.length} 张:`, d.maps.map((m) => `${m.name}(${m.normalizedName})`).join(', '));
-    } catch (e) {
-      console.log(`[upstream] gameMode=${gm} 查询失败: ${String(e.message).slice(0, 200)}`);
-    }
-  }
-
-  // 3) 拉当前模式完整地图数据，对比本地 dump
-  const data = await gql(`query($gm: GameMode){ maps(lang: zh, gameMode: $gm) { ${MAP_FIELDS} } }`, { gm: gameMode });
+  const arg = process.argv.find((a) => a.startsWith('--gameMode='));
+  const gameMode = arg ? arg.split('=')[1] : 'pve';
+  const maps = await getMaps(gameMode);
   const local = JSON.parse(fs.readFileSync(path.join(REPO, 'data', 'maps-dump.json'), 'utf8'));
-  const localByKey = new Map(local.maps.map((m) => [m.detail.key, m]));
-
-  // 人工补录点位（data/manual-extracts.json）要算进"本地"，否则永远报假差异。
-  // 上游将来自己补齐同 id 后，加载时会被跳过，这里的计数也就自然回落。
+  const localByKey = new Map((local.maps || []).map((m) => [m.detail.normalizedName || m.detail.key, m.detail]));
   let overlay = { maps: {} };
   const overlayPath = path.join(REPO, 'data', 'manual-extracts.json');
   if (fs.existsSync(overlayPath)) {
     try { overlay = JSON.parse(fs.readFileSync(overlayPath, 'utf8')); } catch (e) { console.warn('[warn] manual-extracts.json 解析失败:', e.message); }
   }
-  const overlayCount = (detailId, field) => {
-    const perMap = (overlay.maps || {})[detailId];
-    const list = perMap && perMap[field];
+  const manualCount = (id, field) => {
+    const list = overlay.maps && overlay.maps[id] && overlay.maps[id][field];
     return Array.isArray(list) ? list.length : 0;
   };
-
   const report = [];
-  for (const m of data.maps) {
+  console.log(`[upstream] ${gameMode} JSON API 地图 ${maps.length} 张`);
+  for (const m of maps) {
     const key = m.normalizedName;
-    const svgFile = m.svgPath ? m.svgPath.split('/').pop() : null;
-    const localM = localByKey.get(key);
-    const row = {
-      key,
-      name: m.name,
-      upstream: {
-        svg: svgFile,
-        svgUrl: m.svgPath,
-        tile: m.tilePath || null,
-        counts: {
-          extracts: m.extracts.length,
-          transits: m.transits.length,
-          bosses: m.bosses.length,
-          locks: m.locks.length,
-          switches: m.switches.length,
-          hazards: m.hazards.length,
-          lootContainers: m.lootContainers.length,
-          lootLoose: m.lootLoose.length,
-          spawns: m.spawns.length,
-          stationaryWeapons: m.stationaryWeapons.length,
-        },
-      },
-      local: localM
-        ? {
-            svg: localM.detail.svgPath ? localM.detail.svgPath.split('/').pop() : null,
-            // counts 只算快照本身（与上游逐项可比）；人工补录单独列在 manual 里
-            counts: {
-              extracts: (localM.detail.extracts || []).length,
-              transits: (localM.detail.transits || []).length,
-              bosses: (localM.detail.bosses || []).length,
-              locks: (localM.detail.locks || []).length,
-              switches: (localM.detail.switches || []).length,
-              hazards: (localM.detail.hazards || []).length,
-              lootContainers: (localM.detail.lootContainers || []).length,
-              lootLoose: (localM.detail.lootLoose || []).length,
-              spawns: (localM.detail.spawns || []).length,
-              stationaryWeapons: (localM.detail.stationaryWeapons || []).length,
-            },
-            manual: Object.fromEntries(
-              ['extracts', 'transits', 'locks', 'switches'].map((k) => [k, overlayCount(localM.detail.id, k)]).filter(([, v]) => v > 0),
-            ),
-          }
-        : null,
-      svgChanged: null,
-    };
-    report.push(row);
-    const c = row.upstream.counts;
-    const l = row.local?.counts;
-    const man = row.local?.manual || {};
-    const manKeys = Object.keys(man);
-    const diffKeys = l ? Object.keys(c).filter((k) => c[k] !== l[k]) : [];
-    console.log(
-      `\n[map] ${m.name} (${key})`,
-      `\n  上游: ${Object.entries(c).map(([k, v]) => `${k}=${v}`).join(' ')}`,
-      l ? `\n  本地: ${Object.entries(l).map(([k, v]) => `${k}=${v}`).join(' ')}` : '\n  本地: 缺失',
-      diffKeys.length ? `\n  ⚠ 差异: ${diffKeys.map((k) => `${k} ${l[k]}→${c[k]}`).join(', ')}` : l ? '\n  ✓ 计数一致' : '',
-      manKeys.length ? `\n  ＋人工补录(manual-extracts.json): ${manKeys.map((k) => `${k}=${man[k]}`).join(' ')}（上游缺这些点位，不是本地多出来的错）` : ''
-    );
-  }
-
-  // 4) SVG 哈希对比
-  console.log('\n[svg] 底图对比：');
-  const svgDir = path.join(REPO, 'data', 'maps');
-  const seen = new Map();
-  for (const m of data.maps) {
-    if (!m.svgPath) continue;
-    const file = m.svgPath.split('/').pop();
-    if (seen.has(file)) { console.log(`  ${file}: (重复引用，已比对)`); continue; }
-    const localPath = path.join(svgDir, file);
-    if (!fs.existsSync(localPath)) { seen.set(file, 'missing'); console.log(`  ${file}: ⚠ 本地缺失`); continue; }
-    const localBuf = fs.readFileSync(localPath);
-    const localHash = crypto.createHash('sha256').update(localBuf).digest('hex');
-    let rsp;
-    try { rsp = await fetch(m.svgPath); } catch (e) { console.log(`  ${file}: 下载失败 ${e.message}`); continue; }
-    if (!rsp.ok) { console.log(`  ${file}: ⚠ 上游 ${rsp.status}`); continue; }
-    const upBuf = Buffer.from(await rsp.arrayBuffer());
-    const upHash = crypto.createHash('sha256').update(upBuf).digest('hex');
-    const same = localHash === upHash;
-    seen.set(file, same ? 'same' : 'changed');
-    console.log(`  ${file}: ${same ? '✓ 一致' : `⚠ 已更新 本地 ${localBuf.length}B → 上游 ${upBuf.length}B`} (${localHash.slice(0, 12)} vs ${upHash.slice(0, 12)})`);
-    if (!same) {
-      const outDir = path.join(REPO, 'build', 'upstream-svg');
-      fs.mkdirSync(outDir, { recursive: true });
-      fs.writeFileSync(path.join(outDir, file), upBuf);
-      console.log(`     ↳ 已保存到 build/upstream-svg/${file}`);
+    const up = countMap(m);
+    const lm = localByKey.get(key);
+    const localCounts = lm ? countMap(lm) : null;
+    // JSON API 与 kaedeori 快照对 lootLoose / bosses 等字段的聚合口径不同，不把计数差异当作可直接覆盖的结论。
+    const diff = [];
+    report.push({ key, name: m.name, upstream: { counts: up }, local: lm ? { counts: localCounts } : null, diff });
+    console.log(`\n[map] ${m.name} (${key})`);
+    console.log('  上游:', Object.entries(up).map(([k, v]) => `${k}=${v}`).join(' '));
+    console.log('  本地:', localCounts ? Object.entries(localCounts).map(([k, v]) => `${k}=${v}`).join(' ') : '缺失');
+    console.log(localCounts ? '  ℹ 两个公开源的统计口径不同，计数仅作更新提示' : '  ⚠ 本地没有同名地图');
+    if (lm) {
+      const manual = Object.fromEntries(['extracts', 'transits', 'locks', 'switches'].map((k) => [k, manualCount(lm.id, k)]).filter(([, v]) => v));
+      if (Object.keys(manual).length) console.log('  ＋人工补录:', Object.entries(manual).map(([k, v]) => `${k}=${v}`).join(' '));
     }
   }
-
-  fs.writeFileSync(path.join(REPO, 'build', 'upstream-report.json'), JSON.stringify({ checkedAt: new Date().toISOString(), gameMode, modes, report }, null, 2));
+  fs.mkdirSync(path.join(REPO, 'build'), { recursive: true });
+  fs.writeFileSync(path.join(REPO, 'build', 'upstream-report.json'), JSON.stringify({ checkedAt: new Date().toISOString(), gameMode, source: `${BASE}/${UPSTREAM[gameMode] || gameMode}/maps`, report }, null, 2));
   console.log('\n[report] build/upstream-report.json 已保存');
-})().catch((e) => { console.error('[fatal]', e); process.exit(1); });
+  console.log('[svg] JSON API 不提供 svgPath，底图请用 npm run fetch:data -- --auto 后再检查 git diff。');
+})().catch((e) => { console.error('[fatal]', e.message || e); process.exit(1); });

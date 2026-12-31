@@ -36,6 +36,7 @@ const HIDEOUT_NAMES = {
   'air-filtering-unit': '空气过滤单元',
   'scav-case': 'Scav宝箱',
   'cultist-circle': '仪式圈',
+  'christmas-tree': '圣诞树',
 };
 
 /** normalizedName -> 中文名；认不出来就退回原名（宁可显示英文，也别显示空） */

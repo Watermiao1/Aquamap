@@ -58,7 +58,7 @@ for pkg in ['skimage', 'scipy']:
 #    而 setuptools 的 build_ext import 时会尝试加载 Cython.Compiler，其 Code.py 初始化会去读
 #    Cython/Utility/CppSupport.cpp 等源码文件。onefile 模式默认只收 .py/.pyc，这些 .cpp/.h 没进去，
 #    导致 predictor 初始化时报 FileNotFoundError。collect_all 会把 Utility/*.cpp 等数据文件一并打包。
-for pkg in ['Cython']:
+for pkg in ['Cython', 'jinja2']:
     d, b, h = collect_all(pkg)
     datas += d
     binaries += b
@@ -81,6 +81,8 @@ a = Analysis(
         # scipy/skimage 已在上方显式 collect（anomaly_detection 需要），所以这里不再排除 scipy。
         'modelscope', 'transformers', 'timm', 'tensorboardX', 'uvicorn',
         'yt_dlp', 'websockets', 'curl_cffi', 'mutagen', 'brotli',
+        # 本机开发环境可能同时装有多个 Qt 绑定，Paddle OCR 不需要它们。
+        'PyQt5', 'PyQt6', 'PySide2', 'PySide6',
     ],
     noarchive=False,
 )

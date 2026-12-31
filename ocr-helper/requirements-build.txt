@@ -46,6 +46,9 @@ requests==2.34.2
 pyclipper==1.4.0
 shapely==2.1.2
 
+# PaddleOCR 3.x 的 tokenizer 运行时依赖（缺失时会在模型初始化前报 No module named jinja2）
+Jinja2>=3.1,<4
+
 # 打包工具
 pyinstaller==6.22.3
 setuptools==78.1.0

@@ -141,6 +141,15 @@ async function getJson(url) {
     total,
     maps,
   };
+  // 站台的类型详情接口可能仍返回上一赛季的展示名（例如“(Season 1)”），
+  // 但刷点接口已经明确返回当前赛季编号。以刷点接口为准，避免离线资料库显示旧赛季。
+  if (seasonSeen) {
+    for (const item of Object.values(result.types)) {
+      if (item && typeof item.name === 'string') {
+        item.name = item.name.replace(/\s*\(Season\s+\d+\)/ig, ` (Season ${seasonSeen})`);
+      }
+    }
+  }
   fs.writeFileSync(path.join(REPO, 'data', 'season-documents.json'), JSON.stringify(result, null, 2));
   console.log(`\n[done] 赛季 ${result.season}，共 ${total} 个刷点，覆盖 ${Object.keys(maps).length} 张地图 -> data/season-documents.json`);
   console.log('       mapId->key 对照:', [...byMapId.entries()].slice(0, 3).map(([i, d]) => `${i}=${d.key}`).join(' '), '...');

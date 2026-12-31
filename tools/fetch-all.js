@@ -70,6 +70,19 @@ const LANG = arg('lang', 'zh');
     maps.push({ id: m.id, name: m.name, detail: res.data });
     console.log('[map]', m.name, 'bounds=', JSON.stringify(res.data.bounds), 'svg=', res.data.svgPath ? 'yes' : 'no');
   }
+  // 站台会下线活动变体（factory_event / laboratory_event），但日志映射和任务数据仍需要它们。
+  // 保留上一次快照里的变体，避免每次更新主图时把可按 id 精确访问的活动图删掉。
+  const legacyIds = new Set(['halloween-factory', 'halloween-laboratory']);
+  const oldPath = path.resolve(REPO, OUT);
+  if (fs.existsSync(oldPath)) {
+    try {
+      const old = JSON.parse(fs.readFileSync(oldPath, 'utf8'));
+      const have = new Set(maps.map((m) => m.detail && m.detail.id));
+      for (const m of old.maps || []) {
+        if (m.detail && legacyIds.has(m.detail.id) && !have.has(m.detail.id)) maps.push(m);
+      }
+    } catch (e) { console.warn('[maps] 旧快照变体读取失败（忽略）：', e.message); }
+  }
   fs.writeFileSync(path.resolve(REPO, OUT), JSON.stringify({ fetchedAt: new Date().toISOString(), source: BASE, version: VERSION, gameMode: GAME_MODE, lang: LANG, maps }, null, 2));
   console.log('[data] saved ->', OUT);
 

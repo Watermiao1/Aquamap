@@ -121,6 +121,22 @@ async function main() {
     console.log('没有可写的分支');
     return;
   }
+  // 分支页面里的图片不一定出现在默认剧情页，必须把 resolver 收集到的
+  // 新图片一起落盘，否则分支数据会引用不存在的 storyline-images 文件。
+  const shotDir = path.join(REPO, 'data', 'storyline-images');
+  fs.mkdirSync(shotDir, { recursive: true });
+  let shotOk = 0, shotFail = 0;
+  for (const rec of resolver.seen.values()) {
+    const dst = path.join(shotDir, rec.local);
+    if (fs.existsSync(dst) && fs.statSync(dst).size > 0) { shotOk++; continue; }
+    try {
+      const r = await fetch(`${BASE}${rec.remote}`, { headers: { 'user-agent': UA } });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      fs.writeFileSync(dst, Buffer.from(await r.arrayBuffer()));
+      shotOk++;
+    } catch (e) { shotFail++; console.warn(`[branch-image] ${rec.local} 失败: ${e.message}`); }
+  }
+  console.log(`[branch-image] 本地 ${shotOk}，失败 ${shotFail}`);
   const payload = {
     fetchedAt: new Date().toISOString(),
     source: 'www.eftarkov.com/storyline（preview_choices 分支）',

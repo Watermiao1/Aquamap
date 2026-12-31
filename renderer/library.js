@@ -255,6 +255,7 @@ const HIDEOUT_NAMES = {
   'solar-power': '太阳能', 'weapon-rack': '武器架', 'gear-rack': '装备架',
   'hall-of-fame': '荣耀展柜', 'air-filtering-unit': '空气过滤单元', 'scav-case': 'Scav宝箱',
   'cultist-circle': '仪式圈',
+  'christmas-tree': '圣诞树',
 };
 
 // 口径：dump 里是 Caliber762x51 这种 graphql 枚举名，直接显示不好读
