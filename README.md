@@ -39,9 +39,9 @@
 2. 游戏里把**截图键设为 F2 并截图**
 3. 第一次启动**以管理员身份运行**
 
-<img width="767" height="47" alt="image" src="https://github.com/user-attachments/assets/c68acf1e-3597-4381-b60b-3231dfe4f68f" />
+<img width="692" height="42" alt="image" src="https://github.com/user-attachments/assets/62006450-92d1-43c6-a078-8d34d78ee8e7" />
 
-第一次打开后看看软件下方状态栏是否与图片类似，正常就可以用了。如果不对，到设置里核对**游戏截图目录**和**日志目录**
+第一次打开后看看软件下方状态栏是否与图片类似，正常就可以用了。如果不对，或者出现截图后不更新地图的情况，到设置里核对**游戏截图目录**和**日志目录**
 
 <img width="661" height="234" alt="image" src="https://github.com/user-attachments/assets/ab259978-6f90-4ec3-8d9f-37cc4ea2decf" />
 
